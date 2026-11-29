@@ -2,6 +2,16 @@
 
 Reviewed baseline and initial local/remote: `05c592d30faa9ace6cdb589d0a771f7031f01a0a`, branch `codex/phase-1-v1-raw`, clean working tree/index.
 
+## Current Analytics Overview delivery checkpoint — 2026-11-29
+
+The owner approved G-CAL `traffic_pressure_e2_stage_a_v1` and isolated disposable publication. The [metric contract](metric-contract.md#g-cal-owner-approval--isolated-analytics-overview-2026-11-29) records the exact 80/20 definition, 60s/300s thresholds, strict population and empty handling. The immutable definition and holdout report are retained in `de/gold/pressure_definitions/`. The report hash is `4d1cf14082ee0c3aa3a90ec6a58bedf540266a549deab2c201089816cd094048`; its seven source prefixes and reference hashes are pinned. Holdout false-high is 5/75 at 60s and 7/73 at 300s, with 0/8 and 0/6 missed bottlenecks. This supersedes earlier pending-G-CAL entries for isolated Overview only.
+
+The qualified fixed-E2 nominal capture has 3,000 real V1 events over 600s, 10,200 valid Occupancy samples and 10,200 valid Queue samples. The full calibrated source-to-Reader verification is in progress on separate disposable stores. Its target is ten 60s windows plus two 300s windows, each with 17 Direction, five Intersection and one Network row (276 physical rows). Pressure publication is not yet credited as physically verified here.
+
+The first attempt against the retained 1,500-event physical store was rejected by Raw's `topic_identity` reconciliation. Its faulted checkpoint remains unchanged at `.pytest_cache/stage-a-e2e-e2-8d902990`; it contains one `PERSISTENCE_ATTEMPTED` record and no committed delivery. All three broker partitions had no committed history. The retained 3,000-event broker is now paired with its own owned ClickHouse disposable store at loopback port 18125 and fresh checkpoint root `.pytest_cache/stage-a-e2e-e2-8d902990-isolated`. Raw's fixed `smart_traffic` namespace and consumer group are unchanged. The old 1,500-event broker, ClickHouse data, checkpoint and verification evidence are preserved. This is physical test isolation, with no additional production pipeline or modified transport guards.
+
+Actual Adaptive experiment execution/acceptance remains **DEFERRED_EXTERNAL_DEPENDENCY** by owner decision. Trained models are unavailable; no training, random treatment or AI-controller change is authorized. Representative performance, coexistence qualification, production throughput tuning, operational cutover, Spring API and React Dashboard remain deferred. The current delivery milestone is isolated Analytics Overview data and available functional correctness; it does not close original full Stage A acceptance.
+
 ## Approval record
 
 On 2026-11-27 (Asia/Bangkok), the Project Owner and Performance Acceptance Owner extended D-A14 to UP-01, UP-02A/B and A-I01–A-I07 functional implementation and correctness in isolated, disposable development environments. A finite source workload may drain sequentially. Physical source-to-Gold verification and approved metric/coverage semantics remain mandatory. Phase 4A performance qualification, representative performance tests, coexistence, resource capacity and operational acceptance remain open for the later milestone. See the [authoritative amendment](../performance/acceptance-result.md).

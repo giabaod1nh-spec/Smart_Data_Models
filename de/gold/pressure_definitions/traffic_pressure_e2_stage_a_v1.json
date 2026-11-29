@@ -1,0 +1,11 @@
+{
+  "approval_reference": "Owner G-CAL approval 2026-11-29; isolated Analytics Overview; report 4d1cf14082ee0c3aa3a90ec6a58bedf540266a549deab2c201089816cd094048",
+  "empty_policy": "MEASURED_ZERO",
+  "high_threshold": 25,
+  "high_threshold_300": 20.4,
+  "holdout_sha256": "4d1cf14082ee0c3aa3a90ec6a58bedf540266a549deab2c201089816cd094048",
+  "moderate_threshold": 20,
+  "occupancy_method": "e2_percent_v2",
+  "occupancy_weight_pct": 80,
+  "version": "traffic_pressure_e2_stage_a_v1"
+}

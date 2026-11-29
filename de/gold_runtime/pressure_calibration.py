@@ -2,7 +2,9 @@
 
 import argparse
 import json
+import sqlite3
 from collections import Counter
+from contextlib import closing
 from hashlib import sha256
 from pathlib import Path
 
@@ -15,16 +17,18 @@ FALSE_HIGH_LIMIT = 0.10
 MISSED_LIMIT = 0.20
 
 
-def evidence(outbox, reference, *, validate_identity=True, source_profiles=None):
+def evidence(outbox, reference, *, validate_identity=True, source_profiles=None, input_lineage=None):
+    outbox = Path(outbox).resolve(strict=True)
     raw = reference.read_bytes()
     if len(raw) > 1024 * 1024:
         raise ValueError("Calibration reference exceeds its safety cap")
     document = json.loads(raw)
-    schedule, cutoff, samples, _ = read_source(outbox)
+    schedule, cutoff, samples, counts = read_source(outbox)
     if (document["run_id"], document["manifest"]) != (schedule.run_id, schedule.manifest_digest):
         raise ValueError("Calibration reference belongs to another retained run")
     if validate_identity:
         from de.silver.archive_resolver import ArchiveResolver
+        from de.silver.observation_archive import VerifiedObservationArchive
 
         context = ArchiveResolver(outbox.parent).resolve(schedule.run_id, schedule.topology_digest, schedule.generation)
         if context.manifest.get("stage_a_detector_profile", {}).get("version") == "stage_a_detector_geometry_v3_fixed_lane":
@@ -38,6 +42,23 @@ def evidence(outbox, reference, *, validate_identity=True, source_profiles=None)
                 or context.manifest.get("demand_scale") != document["demand_scale"]
                 or not context.manifest.get("stage_a_detector_profile")):
             raise ValueError("Calibration reference lacks the pinned source definition")
+        archive = VerifiedObservationArchive(outbox.parent, context)
+        with closing(sqlite3.connect(outbox.as_uri() + "?mode=ro", uri=True)) as db:
+            measurement = db.execute("SELECT sequence,index_digest FROM observation_measurement_revision "
+                                     "ORDER BY sequence DESC LIMIT 1").fetchone()
+            journal = db.execute("SELECT sequence,digest FROM observation_schedule_journal "
+                                 "ORDER BY sequence DESC LIMIT 1").fetchone()
+        if (measurement != (counts["measurement_objects"], archive.head["measurementDigest"])
+                or archive.head["measurementSequence"] != counts["measurement_objects"]
+                or journal != (archive.head["sequence"], archive.head["segmentDigest"])):
+            raise ValueError("Calibration source changed or has an unexported archive prefix")
+        archive.revalidate()
+        if input_lineage is not None:
+            input_lineage.append(dict(run_id=schedule.run_id, generation=schedule.generation,
+                manifest=schedule.manifest_digest, schedule_id=schedule.schedule_id,
+                archive_head_digest=sha256(archive.head_bytes).hexdigest(),
+                measurement_sequence=measurement[0], measurement_index_digest=measurement[1],
+                schedule_sequence=journal[0], schedule_digest=journal[1]))
         if source_profiles is not None:
             profile = context.manifest["stage_a_detector_profile"]
             source_profiles[profile["digest"]] = profile.get("occupancy", {}).get("method")
@@ -96,7 +117,9 @@ def main():
     if args.high_300 is not None and (not args.candidate or not 0 < args.high_300 <= 100):
         parser.error("--high-300 requires a fixed candidate and a threshold in (0,100]")
     source_profiles = {}
-    calibration, holdout = [[evidence(*(Path(p).resolve(strict=True) for p in pair), source_profiles=source_profiles)
+    input_lineage = []
+    calibration, holdout = [[evidence(*(Path(p).resolve(strict=True) for p in pair), source_profiles=source_profiles,
+                                     input_lineage=input_lineage)
                             for pair in group]
                             for group in (args.calibration, args.holdout)]
     if len(source_profiles) != 1:
@@ -128,6 +151,7 @@ def main():
             result[-1]["occupancy_method"] = occupancy_method
     print(json.dumps(dict(reference_inputs=[(seed, scale, digest) for seed, scale, digest, _ in calibration + holdout],
                           source_profile_digest=profile_digest,
+                          source_input_lineage=input_lineage,
                           false_high_limit=FALSE_HIGH_LIMIT, missed_limit=MISSED_LIMIT, candidates=result), sort_keys=True))
     return 0
 

@@ -1,6 +1,6 @@
 # Proposed metric contract
 
-**Status:** review candidate, not approved. Definitions follow `phase4b-business-spec/02-metric-specification.md`. No official result may rely on a candidate formula until G-METRIC and its source/coverage dependencies are approved.
+**Status:** the original candidate record below is retained. The scoped G-CAL approval at the end of this document supersedes its blocked Pressure disposition for isolated Analytics Overview only. Definitions follow `phase4b-business-spec/02-metric-specification.md`; broader source adoption and operational gates remain applicable.
 
 ## Registry and identity
 
@@ -64,3 +64,13 @@ Reducer xử lý slot duplicate/conflict trước metric arithmetic theo [covera
 ## Owner freeze — isolated adoption
 
 Approved for isolated fixtures: weighted moving speed, stopped ratio and observed load on independent expected population, slot coverage/dispositions, exact nearest-rank P95 algorithm. Algorithm approval does not validate source method or trigger official outputs. UP-02A gates occupancy and then pressure calibration; UP-02B plus independent oracle gates source queue. Comparability gates experiment outputs. Throughput/completed-trip waiting and unsupported optional metrics remain outside required initial implementation. [Source prerequisites](up-02-implementation-plan.md).
+
+## G-CAL owner approval — isolated Analytics Overview, 2026-11-29
+
+The owner approved `traffic_pressure_e2_stage_a_v1` and disposable publication after the preregistered independent holdout. The immutable [definition](../../../../de/gold/pressure_definitions/traffic_pressure_e2_stage_a_v1.json) pins the exact [holdout report](../../../../de/gold/pressure_definitions/traffic_pressure_e2_stage_a_v1.holdout.json), SHA256 `4d1cf14082ee0c3aa3a90ec6a58bedf540266a549deab2c201089816cd094048`. Definition digest: `6dc7c0aca64d8f1dfedff1c1132ad18c96f836298b3f556cbb1b91c57727f8de`.
+
+- Direction score: `0.80 × mean E2 occupancy (%) + 0.20 × stopped vehicle ratio (%)`; fixed `e2_percent_v2`, no lane fallback. Intersection score is the maximum qualified approach score, with stable approach-ID tie-breaking.
+- Moderate starts at 20. High starts at 25 for 60s and 20.4 for 300s. Classification uses the unrounded score. Duration is part of the definition; scores of different durations must not be classified using the other threshold.
+- Measured empty traffic has score 0 only with full joint coverage and measured `V = H = occupancy = 0`. Other unavailable/non-applicable components remain N/A. All five intersections and 17 archived approaches remain required; no weakening of strict coverage or measured-value domains.
+- Holdout false-high: 5/75 (6.67%) at 60s and 7/73 (9.59%) at 300s. Missed bottlenecks: 0/8 and 0/6. Every reference case was scored. The previously approved 10% false-high and 20% missed limits are unchanged. Development and holdout runs have separate seeds; all seven source prefixes, manifests and reference hashes are pinned in the report.
+- Queue, discharge, residual green-phase queues and spillback provide independent reference evidence; they are not extra score inputs. The approved scope is this source profile and isolated Overview population. Shared V1 and existing Realtime measurements remain unchanged. Adaptive experiment, representative performance and operational acceptance remain deferred.
