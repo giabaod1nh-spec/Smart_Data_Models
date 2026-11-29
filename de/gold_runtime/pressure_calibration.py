@@ -114,7 +114,7 @@ def main():
     else:
         candidates = [(w, h) for w in WEIGHTS for h in HIGH_THRESHOLDS]
     for weight, threshold in candidates:
-        if weight not in WEIGHTS or not 0 < threshold <= 100:
+        if not 0 <= weight <= 100 or not 0 < threshold <= 100:
             raise ValueError("Candidate is outside the evaluation contract")
         scores = {split: {duration: evaluate(
             [row for _, _, _, windows in group for row in windows[duration]], weight,
