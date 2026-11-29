@@ -43,8 +43,8 @@ sequenceDiagram
     G->>Q: BEGIN read snapshot, validate identity, pin full union
     Q-->>G: Headers, epochs, exact expected manifests, timeline metadata
     G->>Q: Close read snapshot
-    loop batches of at most 12 result IDs
-        G->>H: Exact result IDs, all grains, bounded bytes and rows
+    loop groups of at most 12 result IDs
+        G->>H: Serial existing read(id, limit=47) calls; exact grains and collective sentinel
         H-->>G: Physical rows
         G->>G: Verify every manifest and result, derive compatible data
     end
@@ -57,9 +57,9 @@ sequenceDiagram
     S-->>C: ApiResponse success / typed v1 error
 ```
 
-The linearization point is the last successful authority validation, not HTTP delivery. A later publication can occur immediately after that point; metadata polling detects it. Do not claim a permanently immutable current-effective view from a completed query.
+The linearization point is the last successful authority validation, not HTTP delivery. A later publication can occur immediately after that point; metadata polling detects it. Do not claim a permanently immutable current-effective view from a completed query. Each authority phase retains a raw audit fence (file/runtime/registry identity, both metadata cursors, schedule/lifecycle and pointer/epoch/work/hold headers) and separately computes the canonical effective selection fingerprint. Raw cursor movement forces bounded re-derivation of affected gap/lifecycle states; it is not by itself a data invalidation when the effective fingerprint and physical identities remain unchanged. Stable `publicationToken` is an HMAC of selector scope plus that fingerprint. `/publication` ETag is separately derived from all stable returned metadata fields, including progress cursors and latest summary; it excludes only transport `requestId` and `verifiedAt`. Thus ETag may change while a Historical selection token stays stable.
 
-An unconditioned first request may retry the **whole** pin/read/revalidate attempt once, within the overall deadline. A request conditioned on a publication token, or a cursor/cache hit, must never switch to a new fence silently: return 409 on change. SQLite closes before ClickHouse calls; no long transaction protects pagination. Cursor pages revalidate the entire original selector, not only the visible slice. Any row-integrity failure aborts the composite; no partially verified session is cached.
+An unconditioned first request may retry the **whole** pin/read/revalidate attempt once, within the overall deadline. A request conditioned on a publication token, or a cursor/cache hit, must never switch to a changed effective selection silently: return 409 on effective fingerprint change. Cursor-only progress with unchanged derived selection states does not invalidate the page. SQLite closes before ClickHouse calls; no long transaction protects pagination. Cursor pages revalidate the entire original selector, not only the visible slice. Any row-integrity failure aborts the composite; no partially verified session is cached.
 
 ## Checkpoint registry and file identity
 
@@ -116,4 +116,4 @@ No physical startup is performed by this planning task. If resource reserve or f
 
 `/health` is authenticated process liveness: config valid and event loop alive; no network store scan. `/ready` probes bounded RO authority/schema/runtime binding for all configured entries and CH ping/table schema/privileges; records per-entry dependency state. It does not load all Gold rows or prove metric coverage. New public `/readiness` forwards a sanitized readiness report; legacy health/ledger readiness is separate. Global ready 503 if any entry is unready; entry queries can succeed for their own healthy target. Readiness success uses a two-second soft memoization maximum, not stale data authorization; data cache hits still require fresh authority checks and a bounded CH health probe if no physical read occurs.
 
-Dependency recovery is request-driven: release failed clients and retry a new connection on later request/readiness after short backoff. Never run continuous catalog/row scans. Missing/locked SQLite → 503 authority code; CH unavailable → 503; exhausted I/O deadline → 504; unchanged authority plus incomplete/divergent physical row → 502 integrity code; changed selection → 409; expired session → 410; invalid request → 400/422; missing identity → 404. [API contract](api-contract.md) defines exact mappings and successful domain states. No failure is mapped to zero, prior result fallback or unqualified `OK`.
+Dependency recovery is request-driven: release failed clients and retry a new connection on later request/readiness after short backoff. Never run continuous catalog/row scans. Missing/locked SQLite → 503 authority code; CH unavailable → 503; exhausted request deadline → 504 `QUERY_TIMEOUT`; declared row/byte work budget exceeded → 422 `QUERY_BUDGET_EXCEEDED`; unchanged authority plus incomplete/divergent physical row → 502 integrity code; changed selection → 409; expired session → 410; invalid request → 400/422; missing identity → 404. [API contract](api-contract.md) defines exact mappings and successful domain states. No failure is mapped to zero, prior result fallback or unqualified `OK`.

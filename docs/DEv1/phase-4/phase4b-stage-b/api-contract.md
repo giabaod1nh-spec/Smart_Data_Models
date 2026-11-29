@@ -38,6 +38,9 @@ type SourceProfile = {
   status: "VERIFIED" | "UNKNOWN" | "UNQUALIFIED";
   digest: string | null; qualificationReference: string | null;
 };
+type VerifiedSourceProfile = {
+  status: "VERIFIED"; digest: string; qualificationReference: string;
+};
 type RunIdentity = {
   runKey: string; simulationRunId: string; runGeneration: number;
   topologyDigest: string; manifestIdentity: string; sourceNamespace: "live";
@@ -87,19 +90,28 @@ Relative ranges end at selected end for an initial historical query and latest e
 
 A requested start inside the known run timeline with no Gold row is a **domain state** (missing/processing/reprocessing), not 404. Exact start outside a terminal run (start≥cutoff) or beyond the known running/open interval →404 `WINDOW_NOT_FOUND`. A terminal partial interval starting before cutoff is valid selection with `TERMINAL_PARTIAL`; no finalized KPI. CUSTOM may include the current open/terminal partial slot but cannot extend beyond the last interval intersecting known source horizon; out-of-scope range →422 `RANGE_OUTSIDE_RUN`. Max 120 windows applies even if all missing. Misalignment/reversed/incomplete bounds →400 `INVALID_RANGE`. FULL_RUN beyond cap →422 `RANGE_TOO_LARGE`, never silent truncation.
 
-Later `GET /overview?cursor=<cursor>` accepts **only cursor**; all original selectors/page size/token are already bound. Repeating or changing them is invalid. First request's `selectionToken` is reused for detail and historical revalidation; it is not authorization or an arbitrary historical-as-of capability.
+Later `GET /overview?cursor=<cursor>` accepts **only cursor**; all original selectors/page size/tokens are already bound. Repeating or changing them is invalid. `selectionToken` is the short-lived verified response-session handle reused for detail/pages; `publicationToken` is the effective-selection condition used for metadata comparison and conditioned reload. Neither token is authorization or an arbitrary historical-as-of capability.
 
 ## Identity, quality and publication DTOs
 
 ```typescript
 type DefinitionIdentity = {
   definitionSet: string; sourceSemantics: string; coveragePolicy: string;
-  pressure: {
-    version: string | null; digest: string | null; applicability: SourceProfile;
-    occupancyWeightPct: 80; stoppedRatioWeightPct: 20;
-    moderateThreshold: 20; highThreshold: 25 | 20.4;
-    emptyPolicy: "MEASURED_ZERO"; occupancyMethod: "e2_percent_v2";
-  };
+  pressure: ActivePressureDefinition | InactivePressureDefinition;
+};
+type ActivePressureDefinition = {
+  state: "ACTIVE"; reasonCode: null; version: string; digest: string;
+  applicability: VerifiedSourceProfile;
+  occupancyWeightPct: 80; stoppedRatioWeightPct: 20;
+  moderateThreshold: 20; highThreshold: 25 | 20.4;
+  emptyPolicy: "MEASURED_ZERO"; occupancyMethod: "e2_percent_v2";
+};
+type InactivePressureDefinition = {
+  state: "INACTIVE" | "UNAVAILABLE"; reasonCode: string;
+  version: null; digest: null; applicability: SourceProfile;
+  occupancyWeightPct: null; stoppedRatioWeightPct: null;
+  moderateThreshold: null; highThreshold: null;
+  emptyPolicy: null; occupancyMethod: null;
 };
 type WindowIdentity = {
   startSec: number; endSec: number; duration: 60 | 300;
@@ -138,24 +150,28 @@ type Context = {
   incidentObservedCount: number | null; spillbackValidCount: number | null;
   spillbackDetectedCount: number | null; evidenceKind: "WINDOW_SAMPLES";
 };
-type Publication = Header & {
+type Publication = {
+  contractVersion: "gold-serving-v1";
   run: RunIdentity; duration: 60 | 300; mode: "FOLLOW_LATEST" | "HISTORICAL";
   selectionState: SelectionState; selected: TimelineWindow | null;
   analysis: { fromSec:number|null; toSec:number|null; expectedWindows:number };
   latest: TimelineWindow | null; publicationToken: string; selectionFence: string;
+  progress: { scheduleCursor: string | null; measurementCursor: string | null };
   sourceLifecycle: string; sourceFinality: "TERMINAL" | "OPEN" | "UNKNOWN";
   sourceObservedThroughTick: number | null; cutoffTick: number | null;
   definition: DefinitionIdentity; physicalVerification: "NOT_CHECKED";
 };
 ```
 
-Freeze implemented `definitionSet/sourceSemantics/coveragePolicy` from stored lineage; return their actual identities, not candidate registry names. `definitionRef` identifies that set plus metric key; Pressure includes its separate digest/version. Threshold metadata comes from the verified frozen definition and selected duration, never client calibration. If a registered run uses no approved Pressure definition, pressure version/digest are null, pressure metrics `CALIBRATION_REQUIRED`, with no classification. Known but unqualified profile uses `UNAVAILABLE/SOURCE_PROFILE_UNQUALIFIED` instead.
+Freeze implemented `definitionSet/sourceSemantics/coveragePolicy` from stored lineage; return their actual identities, not candidate registry names. `definitionRef` identifies that set plus metric key. Pressure is explicitly discriminated: `ACTIVE` is allowed only when the stored version/digest match the approved frozen definition and verified source-profile attestation, runtime binding and duration applicability all pass. Only then return the actual verified version/digest, `applicability.status=VERIFIED`, qualification reference/evidence identity, and approved weights 80/20, Moderate 20, High 25 at 60s or 20.4 at 300s, `MEASURED_ZERO` and `e2_percent_v2`. For a missing/unapproved Pressure definition return `INACTIVE` with `PRESSURE_DEFINITION_UNAVAILABLE`; for unknown/unqualified/source-inapplicable profile return `UNAVAILABLE` with `SOURCE_PROFILE_UNQUALIFIED`. Both inactive states return null for version, digest, weights, thresholds, empty policy and method: numeric constants must never look active. Withhold Pressure score/severity, pressure ranking/order, Pressure-dependent persistence and high-pressure count according to existing qualification rules, while retaining independently qualified speed, stopped ratio and queue. No profile evidence or calibration is inferred or created by this API.
 
 Metric expected/valid count units depend on metric/grain: source approach slots for speed/stops/queue; approaches for intersection Pressure; intersections for high count. Units and scope must not be conflated. For missing window no metric denominator is fabricated; null expected/valid plus timeline reason is valid. Structural `slotStates` is forwarded as named counters after verifying the stored tuple layout; do not invent unavailable/invalid counts that were not persisted. `Metric.status=NOT_APPLICABLE` is not transport error; measured zero remains `value:0,status:OK`. Gaps use `Metric.status=UNAVAILABLE` with exact window reason. Stored source statuses are preserved in reason fields where normalization occurs.
 
 For this composite API, `selectionState` describes the **selected** window: AVAILABLE iff it is PUBLISHED; REPROCESSING iff it is REPROCESSING; otherwise NO_PUBLISHED_RESULT. It is not copied from the existing range-level `windows().state`, which may be AVAILABLE because other windows in the range are published. Nonpublished selected states remain in `selected.state` and per-metric reason codes, even when the range contains valid charts. A missing entire selected window cannot borrow cards from a published range neighbor.
 
-`selectionFence` is an opaque integrity fingerprint; public clients never generate it. `publicationToken` is an opaque signed selector-identity condition suitable for metadata reload, not a database revision number. `/publication` uses an ETag derived from this metadata fingerprint and changes on relevant revisions/invalidation, including unchanged latest end. Before 304, check authority. It does not certify CH availability or exact physical rows.
+`selectionFence` is an opaque integrity fingerprint of the complete authority audit snapshot; public clients never generate or compare it to decide whether to reload data. It may change when raw cursors or unrelated returned metadata change. The **effective selection fingerprint** is SHA-256 over canonical selector/range, relevant registry-entry/file/runtime/namespace/target-binding identity, selected and exact predecessor identities, each expected range window's current effective result/revision/manifest identity or explicit gap/reprocessing state, relevant definition/source-profile applicability, lifecycle/finality and relevant derived cursor/schedule states. It excludes raw cursor values and unrelated latest metadata in Historical mode. `publicationToken` is a stable opaque HMAC over the selector scope plus this fingerprint; it contains no wall-clock or expiry component, so raw cursor progress alone cannot change it. It changes on same-window revision replacement, cleared pointer, relevant gap/lifecycle/finality/applicability change or any in-scope correction, even when latest end is unchanged.
+
+`/publication` also returns informational `progress.scheduleCursor` and `progress.measurementCursor`, plus `latest` even in Historical mode. The `Publication` entity omits per-request `requestId` and wall-clock `verifiedAt`; those are sent only as response headers (`X-Request-Id`, `X-Verified-At`). Its strong HTTP ETag is computed from canonical JSON for the complete stable `Publication` data object (and stable `ApiResponse` envelope), including cursor values, latest metadata, effective token, selection fence, run/registry/runtime identities and resolved range. Return 304 only on exact ETag equality after reopening/revalidating SQLite and recomputing the full projection. A cursor-only advance or later unrelated publication can therefore change the ETag while leaving Historical `publicationToken` unchanged: update metadata without reloading physical Overview rows. If the selection token changes, fetch a conditioned full Overview. Authority unavailable/locked/replaced returns a typed failure, never 304 or a successful stale-current response. Neither ETag nor token certifies ClickHouse availability or exact physical rows.
 
 ## Overview response shape
 
@@ -291,7 +307,7 @@ Error schema: `status` equals HTTP status; `error.code` stable string; safe mess
 | 429 | `GOLD_SERVING_BUSY` | Data/metadata admission or upstream-pool saturation; Retry-After:1, bounded retry |
 | 502 | `GOLD_MANIFEST_INCOMPLETE`, `GOLD_MANIFEST_DIVERGENT`, `GOLD_AUTHORITY_INTEGRITY`, `GOLD_UPSTREAM_PROTOCOL`, `GOLD_UPSTREAM_AUTH_FAILED` | Stable-authority exact-row mismatch, unsafe/changed file identity, malformed upstream contract, internal auth rejection seen by Spring; fail closed, no normal automatic retry |
 | 503 | `GOLD_AUTHORITY_UNAVAILABLE`, `GOLD_AUTHORITY_LOCKED`, `GOLD_CLICKHOUSE_UNAVAILABLE`, `GOLD_SERVING_UNAVAILABLE`, `GOLD_NOT_READY` | Missing/unreadable/locked dependency, connection refusal, adapter absent, readiness not met; Retry-After:2 where useful |
-| 504 | `GOLD_QUERY_TIMEOUT` | Metadata/full/CH operation deadline exhausted; fail entire composite |
+| 504 | `QUERY_TIMEOUT` | Metadata/full/CH request deadline exhausted; fail entire composite |
 | 500 | `GOLD_INTERNAL_ERROR` | Unexpected implementation defect only, safe correlated message |
 
 Catch `DivergentResult` separately from base `CoreStateFault`, then map explicit causes; source validation exceptions need typed subclasses, not string heuristics. Existing `_verify_canonical` raises `CoreStateFault`, so stable durable-byte corruption maps authority integrity. SQLite OperationalError locked/busy maps 503 locked; missing/permission maps 503 unavailable; confirmed wrong schema/hash/identity maps 502 integrity. CH transport failure maps 503, deadline 504, malformed/divergent returned bytes 502. Different CH driver exceptions must be covered beyond the current `OperationalError` wrapper.
