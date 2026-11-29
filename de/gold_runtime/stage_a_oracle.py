@@ -370,7 +370,8 @@ def main():
         pressure_pairs = [(row["occupancy_mean"]["value"], row["stopped_ratio"]["value"]) for row in directions
                           if row["occupancy_mean"]["status"] == row["stopped_ratio"]["status"] == "OK"]
         comparisons[duration] = dict(windows=len(windows), rows=sum(len(rows) for _, rows in windows),
-            calibration=dict(status="CALIBRATION_REQUIRED", joint_direction_windows=len(pressure_pairs),
+            calibration=dict(status="OWNER_APPROVED_ISOLATED" if definition else "CALIBRATION_REQUIRED",
+                joint_direction_windows=len(pressure_pairs),
                 occupancy_extent=[min(p[0] for p in pressure_pairs), max(p[0] for p in pressure_pairs)]
                     if pressure_pairs else None,
                 stopped_ratio_extent=[min(p[1] for p in pressure_pairs), max(p[1] for p in pressure_pairs)]

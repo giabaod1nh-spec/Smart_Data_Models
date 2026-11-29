@@ -6,11 +6,53 @@ Reviewed baseline and initial local/remote: `05c592d30faa9ace6cdb589d0a771f7031f
 
 The owner approved G-CAL `traffic_pressure_e2_stage_a_v1` and isolated disposable publication. The [metric contract](metric-contract.md#g-cal-owner-approval--isolated-analytics-overview-2026-11-29) records the exact 80/20 definition, 60s/300s thresholds, strict population and empty handling. The immutable definition and holdout report are retained in `de/gold/pressure_definitions/`. The report hash is `4d1cf14082ee0c3aa3a90ec6a58bedf540266a549deab2c201089816cd094048`; its seven source prefixes and reference hashes are pinned. Holdout false-high is 5/75 at 60s and 7/73 at 300s, with 0/8 and 0/6 missed bottlenecks. This supersedes earlier pending-G-CAL entries for isolated Overview only.
 
-The qualified fixed-E2 nominal capture has 3,000 real V1 events over 600s, 10,200 valid Occupancy samples and 10,200 valid Queue samples. The full calibrated source-to-Reader verification is in progress on separate disposable stores. Its target is ten 60s windows plus two 300s windows, each with 17 Direction, five Intersection and one Network row (276 physical rows). Pressure publication is not yet credited as physically verified here.
+The qualified fixed-E2 nominal capture has 3,000 real V1 events over 600s, 10,200 valid Occupancy samples and 10,200 valid Queue samples. The actual calibrated source-to-Reader drain, physical oracle and Reader verification passed on separate disposable stores: ten 60s windows plus two 300s windows, each with 17 Direction, five Intersection and one Network row (276 physical rows: 204 Direction, 60 Intersection, 12 Network). All 12 effective revisions are 1. Restart retained the exact replay capture and 276 effective rows without any canonical change/member read or recomputation. Separate-checkpoint frozen replay also passed, including its physical oracle and exact equality of all 12 Core proof, payload and row-manifest hashes. The owner-prioritized isolated Analytics Overview functional milestone is complete; original full Stage A acceptance remains open for deferred requirements.
+
+| Latest published KPI | 60s, 540–600s | 300s, 300–600s |
+|---|---|---|
+| High-Pressure Intersection Count | 0 of 5, `OK` | 1 of 5 (C), `OK` |
+| Average Moving Speed | 43.3441651613235 km/h, `OK` | 43.73115628583342 km/h, `OK` |
+| Stopped Vehicle Ratio | 64.26116838487972%, `OK` | 68.00766283524904%, `OK` |
+| Worst Queue P95 | 9.5 m, B–East, `OK` | 17 m, C–South, `OK` |
+
+At each duration the Reader returns five qualified ranking rows. The 60s/300s ranges contain 50/10 qualified heatmap cells and 200/40 per-intersection trend metric points. Pressure varies from 0 to 34.90789610389611 over the 60s cells and from 9.060309677419355 to 20.85160459770115 over 300s cells. High counts by 60s window are `[0,0,0,0,0,0,1,0,0,0]`, and by 300s window `[0,1]`; the demo includes genuine traffic variation. Independent derivations checked stable ranking, adjacent absolute/relative changes, high-window share, first high, peak and contiguous persistence. These are logical Gold Reader datasets; Spring/React implementation remains deferred.
+
+The physical oracle verified all 230 typed 60s rows and 46 typed 300s rows, metric values including calibrated Pressure/severity/argmax/count, 3,000 original event IDs and payload hashes, and exactly 3,000 source memberships at each duration. Drain ended with zero pending Core/Business work, no holds or faults, all 12 publications `PUBLISHED`, both source/metadata at tail and no oldest pending age. Diagnostics recorded 775 bounded materialization page reads, 6,000 verified members and 115,883,361 encoded proof bytes. Materialization wall times were 19.923–21.823s for 60s windows and 101.654–102.279s for 300s windows. These finite-workload diagnostics are not representative performance qualification. Restart made zero change/invalidation reads and only one discovery, schedule-tail and measurement-tail request, with no materialization work.
+
+Retained evidence is under `.pytest_cache/stage-a-e2e-e2-8d902990-isolated/`: `gold-drain.json`, `gold-oracle.json`, `gold-overview.json`, `gold-overview-derivations.json`, `gold-restart.json`, `replay-capture.json`, `gold-checkpoint.txt` and `replay-checkpoint.txt`. The nominal source remains `.pytest_cache/stage-a-schedule-2xvrnf5p`, run `stage-a-8d902990812544689b9f4668b823c525`, manifest `2ae5089b08359d9756acbdef48a27d360930112d2a92911e1575ed8a566c6690`. Archive-head SHA256 is `9b218f622e2c13a108460ed6ce37434caf85817cb5338b6338ac810861dd8a66`, and the fixed-E2 profile digest is `3ada79ad168b56f1b60f29de9b9221ebaa61df7c1cb3c9a0151f989fc649a789`. The Gold checkpoint is identified by its allocation file; its disposable identity marker must remain intact.
+
+Replay ID is `fdce6a14b54f0794aa8c9f20514ff3f4e319435d21dfe2f652d0f7ef531c22a7`. `gold-replay.json`, `gold-replay-oracle.json` and `gold-replay-equality.json` retain the completed rebuild and comparison. Replay also ended with 12 `PUBLISHED` results, 276 typed physical rows, 6,000 verified memberships and zero pending work, holds or faults. It used the same 775 bounded materialization page reads and 115,883,361 proof bytes as the original drain. The owned disposable ClickHouse service was stopped after verification; both source fixtures, brokers, physical stores and all checkpoints remain retained.
 
 The first attempt against the retained 1,500-event physical store was rejected by Raw's `topic_identity` reconciliation. Its faulted checkpoint remains unchanged at `.pytest_cache/stage-a-e2e-e2-8d902990`; it contains one `PERSISTENCE_ATTEMPTED` record and no committed delivery. All three broker partitions had no committed history. The retained 3,000-event broker is now paired with its own owned ClickHouse disposable store at loopback port 18125 and fresh checkpoint root `.pytest_cache/stage-a-e2e-e2-8d902990-isolated`. Raw's fixed `smart_traffic` namespace and consumer group are unchanged. The old 1,500-event broker, ClickHouse data, checkpoint and verification evidence are preserved. This is physical test isolation, with no additional production pipeline or modified transport guards.
 
+On that isolated store, Kafka delivery ACKed all 3,000 events, Raw committed all 3,000, and Bronze completed all 3,000 as `ACCEPTED_NEW`, with no pending intent, reconciliation or integrity fault. Silver reached `(CHANGE=3000, INVALIDATION=0)` with exactly 3,000 `VALID` events. Silver resumed its retained prefix after the fixture's 900s stage budget and an HTTP transport interruption; Raw and Bronze were not rerun. ClickHouse remained running without an OOM, with host memory above the approved floor. The retained checkpoint completed on the next bounded Silver-only invocation. The HTTP interruption's cause is not established by the available server log; no transport guard, memory limit or pipeline implementation was changed to complete it. Raw, Bronze and Silver results are retained as `raw-stats.json`, `bronze-stats.json` and `silver-stats.json` in the new checkpoint root.
+
 Actual Adaptive experiment execution/acceptance remains **DEFERRED_EXTERNAL_DEPENDENCY** by owner decision. Trained models are unavailable; no training, random treatment or AI-controller change is authorized. Representative performance, coexistence qualification, production throughput tuning, operational cutover, Spring API and React Dashboard remain deferred. The current delivery milestone is isolated Analytics Overview data and available functional correctness; it does not close original full Stage A acceptance.
+
+### Reading the retained calibrated data
+
+Use the existing dependencies/PYTHONPATH described below and run from the repository root. The owned disposable ClickHouse store is `stage-a-physical-e2-8d902990`, loopback port 18125, Gold database `stage_a_probe_8d90299081254468`. Keep the original 1,500-event store separate. Apply the 2.5 GB startup reserve before starting it and the 1 GiB runtime floor while using it. After `docker start`, wait for HTTP 200 from `http://127.0.0.1:18125/ping` before issuing the Reader commands. Only this ClickHouse service is needed to serve the completed Gold selection; Reader does not rescan source, Raw, Bronze or Silver.
+
+```powershell
+$evidence = Join-Path (Get-Location) '.pytest_cache/stage-a-e2e-e2-8d902990-isolated'
+$gold = (Get-Content (Join-Path $evidence 'gold-checkpoint.txt')).Trim()
+$env:STAGE_A_CH_PROBE = '1'
+$env:STAGE_A_CH_PROBE_HOST = '127.0.0.1'
+$env:STAGE_A_CH_PROBE_PORT = '18125'
+$env:STAGE_A_CH_PROBE_USER = 'default'
+$env:STAGE_A_CH_PROBE_PASSWORD = ''
+$env:STAGE_A_CH_PROBE_SECURE = '0'
+$env:STAGE_A_CH_PROBE_DATABASE = 'stage_a_probe_8d90299081254468'
+docker start stage-a-physical-e2-8d902990
+# Wait for the readiness response above before reading.
+$catalog = python -m de.gold_runtime.stage_a catalog --checkpoint $gold | ConvertFrom-Json
+$runKey = $catalog.runs[0].run_key
+python -m de.gold_runtime.stage_a read --checkpoint $gold --run-key $runKey --duration 60 --start 0 --end 600
+python -m de.gold_runtime.stage_a read --checkpoint $gold --run-key $runKey --duration 300 --start 0 --end 600
+docker stop stage-a-physical-e2-8d902990
+```
+
+For a future drain/replay of this calibrated checkpoint, supply both `--pressure-definition de/gold/pressure_definitions/traffic_pressure_e2_stage_a_v1.json` and `--pressure-holdout de/gold/pressure_definitions/traffic_pressure_e2_stage_a_v1.holdout.json`, with the exact original run coordinates and Silver checkpoint/archive environment. Runtime binding rejects a changed definition. The approved holdout's exact bytes are preserved by the directory's LF Git attribute; both index and Windows checkout-filter hashes were verified against the owner's approved SHA256. The oracle diagnostic now reports `OWNER_APPROVED_ISOLATED` when this definition is supplied, retaining `CALIBRATION_REQUIRED` when none is supplied.
 
 ## Approval record
 
@@ -22,14 +64,17 @@ On 2026-11-27 (Asia/Bangkok), the requester confirmed both the project owner and
 
 | Package | Current status | Evidence / next dependency |
 |---|---|---|
-| A-I01a | Implemented, verified on isolated fixtures | Pure schedule/slot reducer and independent metrics in `de/gold/business.py`; `python -m pytest de/tests/gold/test_stage_a_fixture_oracle.py -q`: 12 passed. Fixture oracle covers both durations, three grains, quality, weighted rollups, direction P95 and network max, missing/conflict/waiting/invalid, deterministic bytes and member cap. No official canonical input or publication. |
-| UP-01 | Isolated producer, Silver contract and Gold cursor fixtures verified | Integer-microsecond schedule, participant-complete atomic settlement with V1 Outbox, sparse failures, bounded pause/resume and terminal journal. Windows-safe archive export retries without a SQLite write transaction. Silver receipts stop at delayed canonical evidence. Gold separately commits metadata only after applicable change and invalidation watermarks. Integrated source/replay and source adoption remain open. |
-| UP-02A/B | Isolated source and metadata fixtures verified | Opt-in raw detector and stopped-length components produce corrected values in the archive sidecar. Shared V1 facts retain legacy values. Silver recomputes values, matches the original or linked suppression, and validates revision lineage. Gold fences correction and withdrawal. Sampled independent SUMO oracle covered all 17 approaches. Source adoption and broader scenarios remain open. |
-| A-I02 | Isolated SQLite state and work handoff verified | Disposable v1→v2 migration, lease-bound reservation, atomic Core proof and durable Business projection, metadata-only wake-up and stale-generation rejection. Fixture work reuses the Core stream interface and can republish a new revision against unchanged completed Core proof after a correction. Live coordinator integration and capacity qualification remain open. |
-| A-I03 | Isolated publication state machine and adapter fixtures verified | Immutable result bytes, exact row-set verification, retry after partial write and SQLite fence. The three-grain ClickHouse adapter is isolated by database name and has an opt-in physical test. Physical execution remains open. |
-| A-I04–07, functional integration | Authorized, correctness open | Proceed on the isolated development path under the revised D-A14 scope. Source and metric acceptances and source-to-Gold correctness remain required. Representative performance and operational qualification are deferred and open. |
+| A-I01a | Implemented; isolated source-to-Gold arithmetic verified | The 12 independent reducer fixtures retain quality, empty, alignment, exact P95 and deterministic-byte evidence. The calibrated 3,000-event physical oracle additionally verified all required metrics at both durations and all three grains. |
+| UP-01 | Isolated end-to-end path and recovery verified | Integer schedule, atomic participant-complete Outbox, durable Windows-safe sidecar export outside writer transactions, Silver authority and separate Gold metadata cursors. Actual Kafka→Raw→Bronze→Silver drain passed for 3,000 genuine events. Original source/Gold process-recovery and revision evidence is retained. Live source activation remains gated. |
+| UP-02A/B | Qualified fixed-E2/queue source and Silver verification completed for isolated Overview | Raw native units, topology, detector geometry and qualified route membership are verified before public Silver exposure. The actual 600s run has all 10,200 Occupancy and Queue samples. Shared V1 retains original bytes/values. Unqualified lane profiles and out-of-domain evidence are rejected. Broader source adoption remains open. |
+| A-I02 | Isolated durable handoff verified physically | Atomic Core proof and durable bounded Business projection completed 12 windows and 6,000 verified memberships. Existing lease, migration, metadata-only wake-up and correction fixtures remain valid. Capacity qualification and operational deployment are deferred. |
+| A-I03 | Immutable three-grain physical publication verified | All 276 typed rows, exact row manifests, publication fences, lineage and effective revisions passed independent physical verification. Existing partial-write/retry and correction evidence is retained. Publication remains disposable only. |
+| A-I04 | Analytics Overview Reader completed and physically verified | Four `OK` cards, five-row calibrated ranking, heatmap and historical trends at both durations, with independent change/persistence derivations. Existing Intersection Detail is preserved. No Spring/React work is included. |
+| A-I05 | Implementation preserved; actual Adaptive acceptance deferred | Experiment comparability and treatment contracts remain. Actual Fixed-Time versus Adaptive execution is **DEFERRED_EXTERNAL_DEPENDENCY** by owner decision; trained checkpoints are unavailable. |
+| A-I06 | Physical restart and calibrated frozen replay passed | Restart made zero canonical/member reads or recomputation. The new approved-definition 12-window replay passed physical oracle and all proof/payload/manifest hashes matched. Original actual withdrawal/replacement recovery evidence is preserved. |
+| A-I07 | Analytics Overview physical correctness passed; remaining qualification deferred | Source→Kafka→Raw→Bronze→Silver→Gold→ClickHouse→Reader reconciled at both durations. Finite-workload drain passed with no pending/hold/fault. Representative performance, coexistence and operational qualification remain deferred and carry no acceptance credit here. |
 
-Host Python lacked the repository-pinned `rfc8785==0.1.4`. Tests use the unchanged dependency installed in ignored `.pytest_cache/phase4b-deps` (add to PYTHONPATH). Phase 4A Performance Acceptance remains ENVIRONMENT BLOCKED. These fixture results carry no PA-01–12 credit.
+Host Python lacked the repository-pinned `rfc8785==0.1.4`. Tests use the unchanged dependency installed in ignored `.pytest_cache/phase4b-deps` (add to PYTHONPATH). Phase 4A representative Performance Acceptance remains deferred and unqualified. These fixture and finite-workload results carry no PA-01–12 credit.
 
 ## Realtime compatibility evidence
 
@@ -59,7 +104,7 @@ On 2026-11-27 the first isolated SUMO run stopped at the 2.5 GB host guard (2,49
 
 The isolated Gold reducer profile used five intersections, 17 approaches, 23 result rows and 12 repeated computations at each duration. Every run matched independent output values and produced byte-identical results. At 60 s, 300 members took a median 15.23 ms and a maximum 15.92 ms, with a 14,341-byte result and 105,156 peak newly traced bytes. At 300 s, 1,500 members took a median 70.99 ms and a maximum 80.35 ms, with a 14,675-byte result and 584,080 peak newly traced bytes. This profile measures computation and encoding. DE I/O, backlog stability and drain need representative integrated evidence.
 
-The Docker Linux API was unavailable and WSL listed only the Docker Desktop system distro. No disposable ClickHouse endpoint was available. The physical adapter fixture remains skipped. Official source-adoption and Phase 4A paced performance gates remain open.
+At that earlier checkpoint, the Docker Linux API was unavailable and WSL listed only the Docker Desktop system distro. No disposable ClickHouse endpoint was available, so the physical adapter fixture was skipped then. The subsequent physical adapter and source-to-Reader results above supersede that environment blocker. Official source-adoption and Phase 4A paced performance gates remain open.
 
 ## Isolated A-I02/A-I03 recovery verification
 
