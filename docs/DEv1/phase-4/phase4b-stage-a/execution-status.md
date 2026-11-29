@@ -54,6 +54,50 @@ docker stop stage-a-physical-e2-8d902990
 
 For a future drain/replay of this calibrated checkpoint, supply both `--pressure-definition de/gold/pressure_definitions/traffic_pressure_e2_stage_a_v1.json` and `--pressure-holdout de/gold/pressure_definitions/traffic_pressure_e2_stage_a_v1.holdout.json`, with the exact original run coordinates and Silver checkpoint/archive environment. Runtime binding rejects a changed definition. The approved holdout's exact bytes are preserved by the directory's LF Git attribute; both index and Windows checkout-filter hashes were verified against the owner's approved SHA256. The oracle diagnostic now reports `OWNER_APPROVED_ISOLATED` when this definition is supplied, retaining `CALIBRATION_REQUIRED` when none is supplied.
 
+### Stage B/C handover of the implemented Gold port
+
+This is the actual isolated Stage A interface at the verified delivery checkpoint, complementing the [logical serving contract](serving-contract.md). It records existing capabilities and prerequisites; Stage B/C implementation and operational cutover remain deferred.
+
+```text
+Isolated Fixed-Time SUMO -> original V1 Outbox -> Kafka -> Raw -> Bronze
+                                                              |
+Original-event-linked archive sidecars -> Silver verification <-+
+                                            |
+                    public canonical feed --+--> Gold Core
+                    public metadata feed ---+--> Gold Business metadata
+                                                  |
+                           Core proof + durable Business projection
+                                                  |
+                      immutable Direction / Intersection / Network rows
+                                                  |
+                  SQLite PUBLISHED pointer + epoch / exact row verification
+                                                  |
+                              GoldReader -> future Stage B/C adapter
+```
+
+The available physical products are `gold_v1_direction_window`, `gold_v1_intersection_window` and `gold_v1_network_window`, with 204/60/12 effective rows respectively in this run's original Gold `live` selection. Physical tables also retain separate immutable replay results; those are outside that selection. Rows retain immutable `result_id`, row hash and canonical payload plus typed metric values, valid/expected counts and sufficient statistics. No chart-specific tables are required. SQLite is the publication authority; a raw ClickHouse table query cannot establish whether rows are currently effective. Incomplete/staged results remain outside the published selector. Bounded admission/hold states and durable obligations retain unfinished work; restart reconciles immutable results, while replay pins the source boundary/archive head and uses a separate namespace.
+
+The actual metric definition set is `stage_a_verified_v2`, source-semantics identifier `silver_observation_metadata_v1`, and coverage identifier `isolated_strict_v1`. Pressure separately pins `traffic_pressure_e2_stage_a_v1` and its digest recorded above. Consumers must retain these returned identities rather than substitute the candidate registry names in earlier design records. M-01/02/03/04/07 carry their sufficient statistics; M-05/06 use the approved fixed-E2 definition; M-08 is derived from compatible adjacent effective windows. Preserve metric status and denominator, including N/A for zero numerical exposure and the explicitly approved fully measured empty-Pressure rule. Classification uses the stored unrounded score and duration-specific thresholds.
+
+| Existing Python interface | Supported selection / output | Current bound or limitation |
+|---|---|---|
+| `GoldReader(checkpoint, physical_rows, namespace="live")` | Read-only isolated SQLite authority plus the existing ClickHouse rows adapter | The Gold `live` namespace is local to this isolated store; it does not select or alter the protected Realtime current run. Replay uses its explicit separate namespace. |
+| `reader.runs(after="", limit=10)` | Historical run identities, topology/manifest, archived participants and lifecycle; cursor pagination | Maximum 25 runs per page. Scenario/profile search filters in the logical contract are not implemented by this method. |
+| `reader.windows(run_key, duration)` | Latest effective published selection for an explicit historical run | Duration 60 or 300; no dependency on an active simulation. Returns an explicit no-result/reprocessing state if appropriate. |
+| `reader.windows(run_key, duration, start, end)` | Aligned half-open simulation-second range, physical rows, visible gaps, lineage and fence | Both bounds required, nonnegative and aligned to duration; at most 12 windows. Current demo range is `[0,600)`. |
+| `overview(selection, selected_start=None)` | Four cards, stable Pressure ranking, Heatmap, network/intersection trends, change and persistence from the same selection | Ranking is the bounded participant set sorted by Pressure and stable ID; arbitrary sort/page arguments are not part of this function. |
+| `historical_trend(selection, metric=..., grain=..., intersection=..., direction=...)` | Network, intersection or direction points for existing speed/stops/load/queue/occupancy/Pressure/count metrics | Scope arguments must match grain; preserve missing intervals and applicability. |
+| `intersection_detail(selection, intersection)` | Existing topology-backed direction breakdown and trends | Preserved implementation; additional optional Detail qualification/enhancements are deferred. |
+| `business_experiments.compare(...)` / CLI `compare` | Two qualified pinned runs, both manifests and actual treatment evidence, common duration/range; weighted speed/stops/load and worst-window queue summaries/deltas | Metadata mismatches fail closed. Actual Adaptive acceptance is `DEFERRED_EXTERNAL_DEPENDENCY`; this comparison implementation still returns Pressure as `CALIBRATION_REQUIRED`. Overview G-CAL approval does not qualify paired Pressure experiments. |
+
+`GoldReader.windows` returns selection states such as `AVAILABLE`, `REPROCESSING` and `NO_PUBLISHED_RESULT`. Each interval retains its own `PUBLISHED` or coverage/hold state, including `WAITING`, `MISSING_WINDOW`, `TERMINAL_PARTIAL` or `OUTSIDE_RUN` where applicable. Metrics retain `OK`, `NOT_APPLICABLE`, `UNAVAILABLE` or `CALIBRATION_REQUIRED`; derivations additionally distinguish incompatible definitions/context. Invalid selectors raise `ValueError`; a changing fence after the bounded retry raises `StaleGoldSelection`; an invalid or divergent physical manifest raises `DivergentResult`. Storage/transport failure must remain an unavailable/error outcome at the future adapter, never a zero or previous incompatible KPI.
+
+The Reader pins effective result IDs/epochs and gap metadata, checks exact physical row sets, then revalidates the selection fence using short independent authority snapshots. No SQLite transaction spans ClickHouse I/O. Keep returned lineage/fence with the whole Overview response. A new request or cache hit must use the Gold port's revalidation; the backend must not maintain a second publication pointer or read staged rows directly. Cross-run comparison revalidates both selections.
+
+Backend prerequisites remain an approved transport/deployment boundary for this in-process Python port, access to the authoritative checkpoint with its isolation marker intact, bounded read-only ClickHouse credentials and the applicable deployment read-consistency approval. Copying the checkpoint into an unrelated service does not transfer its file-identity authority. Spring endpoints/DTOs, React rendering, new IPC/service infrastructure and live source activation are not part of this delivered implementation. Actual Adaptive evidence requires the trained-model owner and matched qualified runs at the later milestone; optional trip/waiting/crossing research and representative performance/operational acceptance remain deferred.
+
+Verified implementation commits: [G-CAL definition and evidence, 39280e0](https://github.com/giabaod1nh-spec/Smart_Data_Models/commit/39280e05cf4efef78e686c128cb9268b06bcf478) and [physical Overview/restart/replay, 09632c4](https://github.com/giabaod1nh-spec/Smart_Data_Models/commit/09632c403826b87dc7721df12efad94c1c290742). The published delivery range was `ef4ad341ea12ee15ae1bf2af8c83b3e41c579d39..09632c403826b87dc7721df12efad94c1c290742`: two commits, eight related files, no deletions, protected Realtime edits or unrelated commits. The retained `outgoing-git-audit.json` and patch record the exact files, messages and range. The 46-file baseline inventory with per-file purpose, work package, evidence and last commit is retained at `.pytest_cache/stage-a-delivery-file-inventory.md`; that broader inventory includes previously reviewed history and is not the newly outgoing range.
+
 ## Approval record
 
 On 2026-11-27 (Asia/Bangkok), the Project Owner and Performance Acceptance Owner extended D-A14 to UP-01, UP-02A/B and A-I01–A-I07 functional implementation and correctness in isolated, disposable development environments. A finite source workload may drain sequentially. Physical source-to-Gold verification and approved metric/coverage semantics remain mandatory. Phase 4A performance qualification, representative performance tests, coexistence, resource capacity and operational acceptance remain open for the later milestone. See the [authoritative amendment](../performance/acceptance-result.md).
