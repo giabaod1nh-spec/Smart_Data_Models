@@ -422,6 +422,7 @@ DENSITY_THRESHOLDS_PER_DIRECTION = _REG.traffic_load_bins_direction()
 DENSITY_THRESHOLDS_INTERSECTION = _REG.traffic_load_bins_intersection()
 
 SCENARIO_IDS = (
+    "construction",
     "normal",
     "peak",
     "oversaturated",
@@ -439,8 +440,18 @@ SCENARIO_IDS = (
 )
 
 CANONICAL_SCENARIO_IDS = frozenset(
-    {"normal", "peak", "oversaturated", "rain", "incident"}
+    {"normal", "peak", "oversaturated", "rain", "incident", "construction"}
 )
+
+# Six research selectors; the existing wire aliases remain compatible.
+RESEARCH_TRAFFIC_CONDITIONS = frozenset({"NORMAL", "MORNING_PEAK", "EVENING_PEAK", "RAIN", "ACCIDENT", "CONSTRUCTION"})
+
+
+def condition_profiles(condition):
+    name = str(condition).upper()
+    if name not in RESEARCH_TRAFFIC_CONDITIONS:
+        raise ValueError(f"Unknown research traffic condition {name}")
+    return (name, "NONE") if name in {"NORMAL", "MORNING_PEAK", "EVENING_PEAK"} else ("NORMAL", name)
 
 LEGACY_SCENARIO_ALIASES: Dict[str, str] = {
     "morning_peak": "peak",

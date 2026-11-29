@@ -254,7 +254,7 @@ def set_scenario(req: ScenarioRequest):
         result = _enqueue_wait(
             eng,
             "set_scenario",
-            scenario=scenario,
+            scenario=req.scenario,
             target_intersection=req.target_intersection,
             target_direction=req.target_direction,
         )
@@ -271,7 +271,7 @@ def set_scenario(req: ScenarioRequest):
             _enqueue_wait(
                 eng,
                 "set_scenario",
-                scenario=cfg.normalize_scenario_id(sc),
+                scenario=sc,
                 target_intersection=node_id,
                 target_direction=None,
             )
@@ -298,7 +298,7 @@ def set_demand_profile(req: DemandProfileRequest):
         raise HTTPException(400, f"Unknown intersection '{target}'")
     eng.commands.enqueue(
         "set_demand_profile",
-        profile=profile,
+        profile=req.profile,
         target_intersection=target,
     )
     return {

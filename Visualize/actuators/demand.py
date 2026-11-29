@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import math
+from collections import deque
+from actuators.arrival import ArrivalClock
 from dataclasses import dataclass
 from typing import Any, Dict, Optional, Tuple
 
@@ -42,6 +45,20 @@ class SourceBucket:
     pending: int = 0
 
 
+@dataclass(frozen=True)
+class VehicleRequest:
+    """Identity and sampled attributes of a submission retained across retries."""
+    sequence: int
+    source_id: str
+    route_key: str
+    origin: str
+    via: str
+    destination: str
+    vehicle_type: str
+    scheduled_departure: float = 0.0
+    public_delta: bool = True
+
+
 class ScenarioDemandActuator:
     """
     Hybrid ownership: static rou owns baseline_veh_per_hour;
@@ -58,6 +75,37 @@ class ScenarioDemandActuator:
         self.node_profiles: Dict[str, str] = {}
         self._buckets: Dict[str, SourceBucket] = {}
         self._seq = 0
+        self._retry_requests: Dict[str, VehicleRequest] = {}
+        # Private research state: never included in public insertion_stats.
+        self._research_states: Dict[str, str] = {}
+        self._research_accepted = 0
+        self._research_requested = 0
+        self._research_departed = 0
+        self._clock = 0.0
+        self._clocks = {}
+        self._queues = {}
+        self._requests = {}
+        self._attempts = {}
+        self._next_attempt = {}
+        self._delay = []
+        self._route_cache = {}
+        self._route_epoch = None
+        self._route_failures = 0
+        self._route_validated = set()
+        self._temporary_restrictions = set()
+        self._deferred_until = {}
+        self._teleports = set()
+        self._teleported_ids = set()
+        self._baseline_owned = False
+        self._profiles = {}
+        self._od = None
+        self._od_by_source = {}
+        self._condition_name = None
+        self._sampling_time = 0.0
+        self._failure_classes = {}
+        self._request_errors = {}
+        self._movement_requested = {}
+        self._movement_departed = {}
         self.enabled = True
         self._last_logged_failed = 0
         self.stats: Dict[str, Any] = {
@@ -72,6 +120,14 @@ class ScenarioDemandActuator:
         profile_id: str,
         target_intersection: Optional[str] = None,
     ) -> Dict[str, Any]:
+        if not target_intersection:
+            self._od = None
+            self._od_by_source.clear()
+        else:
+            sources = get_registry().boundary_sources()
+            for sid in list(self._od_by_source):
+                if sources[sid]["demand_scope_node"] == target_intersection:
+                    self._od_by_source.pop(sid)
         if target_intersection:
             self.node_profiles[str(target_intersection)] = profile_id
             self.profile_id = profile_id
@@ -191,6 +247,11 @@ class ScenarioDemandActuator:
         weights = dict(comp.get("weights") or {})
         h = int(hashlib.md5(f"{self.seed}:{source_id}:{n}".encode()).hexdigest()[:8], 16)
         rd = src.get("route_distribution") or {source_id: 1.0}
+        od = self._od_by_source.get(source_id, self._od)
+        if od is not None:
+            row = od.at(self._sampling_time)
+            rd = {f"{source_id}_{mov}": weight for mov, weight in row["movements"][source_id].items()}
+            weights = row["composition"]
         items = list(rd.items())
         r = (h % 10000) / 10000.0
         cum = 0.0
@@ -221,37 +282,72 @@ class ScenarioDemandActuator:
         if not self.enabled or dt <= 0:
             return 0
         policy = get_registry().insertion_policy()
-        max_pending = int(policy.get("max_pending_per_source", 120))
-        max_retries = int(policy.get("max_retries", 3))
+        end = self._clock + dt
+        # Reuse only during this step. Overlay/permission changes are applied
+        # before the next tick; never retain routes across restriction changes.
+        self._route_cache.clear()
         inserted = 0
-        pending = 0
         for sid, bucket in self._buckets.items():
-            if bucket.target_delta_vph <= 0:
-                continue
-            bucket.accumulator_s += dt
-            if bucket.pending >= max_pending:
-                bucket.accumulator_s = min(bucket.accumulator_s, bucket.interval_s)
-            while bucket.accumulator_s >= bucket.interval_s and bucket.pending < max_pending:
-                bucket.accumulator_s -= bucket.interval_s
-                bucket.scheduled += 1
-                self.stats["scheduled_total"] += 1
-                bucket.pending += 1
-            attempts = 0
-            max_attempts = max(1, max_retries * 2)
-            while bucket.pending > 0 and attempts < max_attempts:
-                attempts += 1
-                ok = self._try_insert(traci_module, sid, bucket)
-                if ok:
-                    bucket.pending -= 1
-                    bucket.inserted += 1
-                    inserted += 1
-                    self.stats["inserted_total"] += 1
-                else:
-                    bucket.failed += 1
-                    self.stats["failed_total"] += 1
+            queue = self._queues.setdefault(sid, deque())
+            baseline = float(get_registry().boundary_sources()[sid]["baseline_veh_per_hour"])
+            for public_delta, rate in ((True, bucket.target_delta_vph), (False, baseline)):
+                if not public_delta and not self._baseline_owned:
+                    continue
+                key = (sid, public_delta)
+                clock = self._clocks.setdefault(key, ArrivalClock(f"{self.seed}:{sid}:{public_delta}", policy.get("arrival_model", "uniform")))
+                profile = self._profiles.get(key)
+                od = self._od_by_source.get(sid, self._od)
+                if od is not None:
+                    profile = od.rate_profile(sid, baseline, public_delta)
+                due = clock.advance_profile(end, profile) if profile else clock.advance(end, rate)
+                for scheduled in due:
+                    self._seq += 1
+                    self._sampling_time = scheduled
+                    attrs = self._pick_route_vtype(sid, self._seq)
+                    request = VehicleRequest(self._seq, sid, *attrs, scheduled, public_delta)
+                    queue.append(request)
+                    vid = f"d_{sid}_{request.sequence}"
+                    self._requests[vid] = request
+                    self._research_requested += 1
+                    self._movement_requested[request.route_key] = self._movement_requested.get(request.route_key, 0) + 1
+                    self._research_states[vid] = "application_pending"
+                    if public_delta:
+                        bucket.scheduled += 1
+                        bucket.pending += 1
+                        self.stats["scheduled_total"] += 1
+            for _ in range(max(1, int(policy.get("max_retries", 3)) * 2)):
+                if not queue:
                     break
-            pending += bucket.pending
-        self.stats["pending_total"] = pending
+                request = queue[0]
+                vid = f"d_{request.source_id}_{request.sequence}"
+                if self._clock < self._deferred_until.get(vid,0):
+                    queue.rotate(-1)
+                    continue
+                if self._clock < self._next_attempt.get(sid, 0.0):
+                    break
+                self._retry_requests[sid] = request
+                if self._try_insert(traci_module, sid, bucket):
+                    queue.popleft()
+                    self._deferred_until.pop(vid,None)
+                    inserted += 1
+                    if request.public_delta:
+                        bucket.pending -= 1
+                        bucket.inserted += 1
+                        self.stats["inserted_total"] += 1
+                else:
+                    backoff = float(policy.get("retry_backoff_s", .25))
+                    temporary = bool(self._temporary_restrictions) and self._request_errors.get(vid,{}).get("category")=="temporary_route_restriction"
+                    if temporary:
+                        self._deferred_until[vid] = self._clock + backoff
+                        queue.rotate(-1)  # Retain identity; other OD requests can proceed.
+                    else:
+                        self._next_attempt[sid] = self._clock + backoff
+                    if request.public_delta:
+                        bucket.failed += 1
+                        self.stats["failed_total"] += 1
+                    if not temporary:break
+        self._clock = end
+        self.stats["pending_total"] = sum(b.pending for b in self._buckets.values())
         failed = int(self.stats["failed_total"])
         if failed - self._last_logged_failed >= 250:
             log.warning(
@@ -259,34 +355,95 @@ class ScenarioDemandActuator:
                 self.profile_id,
                 self.stats["inserted_total"],
                 failed,
-                pending,
+                self.stats["pending_total"],
             )
             self._last_logged_failed = failed
         return inserted
 
     def _try_insert(self, traci_module, source_id: str, bucket: SourceBucket) -> bool:
-        self._seq += 1
-        route_key, fr, via, to, vtype = self._pick_route_vtype(source_id, self._seq)
-        rid = f"r_{source_id}_{self._seq}"
-        vid = f"d_{source_id}_{self._seq}"
-        edges = [fr, to]
+        request = self._retry_requests.get(source_id)
+        if request is None:
+            self._seq += 1
+            route_key, fr, via, to, vtype = self._pick_route_vtype(source_id, self._seq)
+            request = VehicleRequest(self._seq, source_id, route_key, fr, via, to, vtype)
+            self._retry_requests[source_id] = request
+        route_key, fr, via, to, vtype = (request.route_key, request.origin, request.via,
+                                         request.destination, request.vehicle_type)
+        rid = f"r_{source_id}_{request.sequence}"
+        vid = f"d_{source_id}_{request.sequence}"
+        self._attempts[vid] = self._attempts.get(vid, 0) + 1
         try:
-            first_leg = traci_module.simulation.findRoute(fr, via, vtype)
-            second_leg = traci_module.simulation.findRoute(via, to, vtype)
-            first_edges = list(getattr(first_leg, "edges", ()) or ())
-            second_edges = list(getattr(second_leg, "edges", ()) or ())
-            if first_edges and second_edges:
-                edges = first_edges + second_edges[1:]
-        except Exception:
-            pass
-        try:
-            traci_module.route.add(rid, edges)
-        except Exception:
-            pass
+            # A lane restriction change invalidates reuse. Types/permissions are
+            # represented by vType, restrictions by the current lane signature.
+            from configuration.network_topology import EDGE_BY_ID
+            key = (fr, via, to, vtype, self._route_epoch)
+            cached = self._route_cache.get(key)
+            if cached is None:
+                from configuration.network_topology import CONNECTIONS, TURN_BY_OD
+                if fr in EDGE_BY_ID:
+                    source = get_registry().boundary_sources()[source_id]
+                    incoming = source["turn_from_edge"]
+                    movement = movement_from_route_key(route_key)
+                    prefix = list(traci_module.simulation.findRoute(fr, incoming, vtype).edges)
+                    edges = []
+                    for outgoing in sorted({edge for (edge_in, edge), mov in TURN_BY_OD.items() if edge_in == incoming and mov == movement}):
+                        goal = to if via == incoming else via
+                        leg = list(traci_module.simulation.findRoute(outgoing, goal, vtype).edges)
+                        tail = list(traci_module.simulation.findRoute(goal, to, vtype).edges)
+                        if prefix and leg and tail:
+                            candidate = prefix + leg + tail[1:]
+                            # A connected SUMO route may revisit an edge. The
+                            # configured upstream origin and downstream waypoint
+                            # can require a loop; rejecting it blocks the source
+                            # FIFO without changing the sampled request's OD.
+                            edges = candidate
+                            break
+                    if not edges:
+                        raise ValueError("no permitted route for sampled movement")
+                else:
+                    first = list(traci_module.simulation.findRoute(fr, via, vtype).edges)
+                    second = list(traci_module.simulation.findRoute(via, to, vtype).edges)
+                    if not first or not second or first[-1] != second[0]:
+                        raise ValueError("no connected route through requested waypoint")
+                    edges = first + second[1:]
+                links = {(c["from"], c["to"]) for c in CONNECTIONS}
+                if fr in EDGE_BY_ID and any((x, y) not in links for x, y in zip(edges, edges[1:])):
+                    raise ValueError("route contains disconnected edges")
+                if fr in EDGE_BY_ID:
+                    source = get_registry().boundary_sources()[source_id]
+                    incoming = source["turn_from_edge"]
+                    index = edges.index(incoming)
+                    if index + 1 >= len(edges) or TURN_BY_OD.get((incoming, edges[index + 1])) != movement_from_route_key(route_key):
+                        raise ValueError("resolved route violates sampled turning movement")
+                if hasattr(traci_module.route, "getIDList") and rid in traci_module.route.getIDList():
+                    if list(traci_module.route.getEdges(rid)) != edges:
+                        rid = f"{rid}_retry_{self._attempts[vid]}"
+                        traci_module.route.add(rid, edges)
+                else:
+                    traci_module.route.add(rid, edges)
+                self._route_cache[key] = rid
+            else:
+                rid = cached
+        except Exception as error:
+            self._route_failures += 1
+            category = "invalid_route" if isinstance(error, (ValueError, KeyError)) else "traci_route_error"
+            if self._temporary_restrictions:
+                # Native permission closures are temporary; retry the unchanged
+                # request after clearance without holding unrelated OD in FIFO.
+                category = "temporary_route_restriction"
+            self._failure_classes[category] = self._failure_classes.get(category, 0) + 1
+            self._request_errors[vid] = {"category": category, "message": str(error)}
+            if self._temporary_restrictions:
+                self._request_errors[vid].update(cause_verified=False,
+                    restriction_lanes=sorted(self._temporary_restrictions),
+                    note="failure during temporary restrictions; revalidate unchanged OD after clearance")
+            log.debug("route failure %s: %s", vid, error)
+            return False
         try:
             lane_count = int(traci_module.edge.getLaneNumber(fr))
         except Exception:
             lane_count = 1
+        self._route_validated.add(vid)
         preferred_lane = preferred_depart_lane(
             vtype, movement_from_route_key(route_key), lane_count
         )
@@ -304,12 +461,91 @@ class ScenarioDemandActuator:
                     departPos=depart_pos,
                     departSpeed="0",
                 )
+                self._research_states[vid] = "sumo_pending"
+                self._research_accepted += 1
+                self._retry_requests.pop(source_id, None)
                 return True
             except Exception as e:
                 last_err = e
                 continue
         log.debug("insert fail %s route=%s: %s", vid, route_key, last_err)
+        if self._temporary_restrictions:
+            self._request_errors[vid]=dict(category="temporary_route_restriction",cause_verified=False,
+                stage="vehicle.add",message=str(last_err),restriction_lanes=sorted(self._temporary_restrictions))
+            key="insertion_failure_during_restriction"
+            self._failure_classes[key]=self._failure_classes.get(key,0)+1
         return False
+
+    def set_traffic_condition(self, condition, *, total_vph=None, target_node=None):
+        from configuration.od_demand import condition_demand
+        od = condition_demand(condition, get_registry(), total_vph=total_vph)
+        self._condition_name = condition.upper()
+        if target_node is None:
+            self._od = od
+            self._od_by_source.clear()
+        else:
+            for sid, source in get_registry().boundary_sources().items():
+                if source["demand_scope_node"] == target_node:
+                    self._od_by_source[sid] = od
+
+    def set_arrival_profile(self, source_id, segments, *, model="uniform", baseline=False):
+        """Internal experiment control; no API payload changes."""
+        if source_id not in self._buckets:
+            raise ValueError("unknown source")
+        probe = ArrivalClock(0, model)
+        probe.advance_profile(0, segments)
+        key = (source_id, not baseline)
+        if self._clock:
+            raise ValueError("configure arrival model before first step")
+        self._profiles[key] = list(segments)
+        self._clocks[key] = ArrivalClock(f"{self.seed}:{source_id}:{not baseline}", model)
+
+    def research_on_step(self, traci_module) -> None:
+        departed = traci_module.simulation.getDepartedIDList()
+        arrived = traci_module.simulation.getArrivedIDList()
+        now = float(traci_module.simulation.getTime()) if hasattr(traci_module.simulation, "getTime") else self._clock
+        for vid in departed:
+            if self._research_states.get(vid) == "sumo_pending":
+                self._research_states[vid] = "running"
+                self._research_departed += 1
+                if vid in self._requests:
+                    request = self._requests[vid]
+                    self._delay.append(now - request.scheduled_departure)
+                    self._movement_departed[request.route_key] = self._movement_departed.get(request.route_key, 0) + 1
+        for vid in arrived:
+            if self._research_states.get(vid) in ("running", "sumo_pending"):
+                self._research_states[vid] = "arrived"
+        simulation = traci_module.simulation
+        if hasattr(simulation, "getStartingTeleportIDList"):
+            starting = simulation.getStartingTeleportIDList()
+            self._teleports.update(starting)
+            self._teleported_ids.update(v for v in starting if v in self._research_states)
+            self._teleports.difference_update(simulation.getEndingTeleportIDList())
+        if hasattr(traci_module, "vehicle") and hasattr(traci_module.vehicle, "getIDList"):
+            active = set(traci_module.vehicle.getIDList())
+            for vid, state in list(self._research_states.items()):
+                if state == "running" and vid not in active and vid not in self._teleports:
+                    self._research_states[vid] = "removed"
+
+    def research_snapshot(self):
+        names = ("application_pending", "sumo_pending", "running", "arrived", "rejected", "cancelled", "overflow", "removed")
+        counts = {name: sum(s == name for s in self._research_states.values()) for name in names}
+        return {**counts, "requested": self._research_requested,
+                "accepted": self._research_accepted, "departed": self._research_departed,
+                "conserved": self._research_requested == sum(counts.values()),
+                "retry_count": sum(max(0, n - 1) for n in self._attempts.values()),
+                "route_failures": self._route_failures,
+                "departure_delay_mean_s": sum(self._delay) / len(self._delay) if self._delay else None,
+                "unfinished": counts["application_pending"] + counts["sumo_pending"] + counts["running"],
+                "scope": "owned normal runtime requests; excludes emergency and incident vehicles",
+                "route_failure_classes": dict(self._failure_classes),
+                "movement_requested": dict(self._movement_requested),
+                "movement_departed": dict(self._movement_departed),
+                "condition": self._condition_name,
+                "od_segments": self._od.segments if self._od is not None else None,
+                "teleported_unique": len(self._teleported_ids),
+                "route_error_examples": list(self._request_errors.values())[:10],
+                "teleporting": len(self._teleports & self._research_states.keys())}
 
     def source_stats(self) -> Dict[str, Any]:
         return {

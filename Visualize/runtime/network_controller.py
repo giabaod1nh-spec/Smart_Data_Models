@@ -29,6 +29,10 @@ class NetworkRuntimeController:
         self.capacity = ScenarioCapacityActuator(catalog=catalog)
         self.emergency = EmergencyActuator()
         self.incident = IncidentActuator()
+        self._condition_states = {}
+        self._condition_events = []
+        self._condition_failures = []
+        self.condition_overrides = {}  # Internal smoke timings; no wire schema.
         # cfg derived TLS/approach maps from this catalog at import time.
         # Re-reading a mutable file here could give context a different map.
         selected_catalog = copy.deepcopy(catalog if catalog is not None else cfg._TOPOLOGY_CATALOG)
@@ -140,11 +144,19 @@ class NetworkRuntimeController:
     def pre_step_actuators(self, traci_module, sim_t: float) -> None:
         """Pre-simulationStep: insertion schedule, overlay expiry, emergency insert."""
         if self._last_actuator_t is None:
-            dt = cfg_dt_fallback()
+            dt = float(traci_module.simulation.getDeltaT()) if hasattr(traci_module.simulation, "getDeltaT") else cfg_dt_fallback()
         else:
             dt = max(0.0, float(sim_t) - float(self._last_actuator_t))
         if dt <= 0:
-            dt = cfg_dt_fallback()
+            dt = float(traci_module.simulation.getDeltaT()) if hasattr(traci_module.simulation, "getDeltaT") else cfg_dt_fallback()
+        from runtime.scenario_runtime import tick_conditions
+        try:
+            tick_conditions(self,traci_module,sim_t)
+        except Exception as error:
+            self._condition_failures.append(dict(time_s=sim_t,message=str(error)))
+            self.clear_conditions(traci_module)
+            raise
+        self.demand._temporary_restrictions = {z["lane"] for z in self.capacity.workzones.values() if z["closed"]}
         self.demand.tick(traci_module, dt)
         self._last_actuator_t = float(sim_t)
         self.incident.tick(traci_module)
@@ -158,6 +170,19 @@ class NetworkRuntimeController:
         self.state.overlays = self.capacity.active_list()
         self.state.source_stats = self.demand.source_stats()
         self.state.insertion_stats = dict(self.demand.stats)
+
+    def post_step_conditions(self,t,sim_t):
+        try:
+            self.capacity.tick_weather(t,sim_t)
+        except Exception as error:
+            self._condition_failures.append(dict(time_s=sim_t,message=str(error)))
+            self.clear_conditions(t)
+            raise
+
+    def clear_conditions(self,t):
+        from runtime.scenario_runtime import clear_node_scenario_effects
+        for node in list(self.state.nodes):clear_node_scenario_effects(self,t,node)
+        self.demand._temporary_restrictions = set()
 
     def context_tick(
         self,

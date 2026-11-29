@@ -25,6 +25,7 @@ class ResourceRecord:
     resource_id: str  # lane id
     original_allowed: List[str] = field(default_factory=list)
     original_max_speed: float = 13.9
+    original_disallowed: List[str] = field(default_factory=list)
     patches: Dict[str, ResourcePatch] = field(default_factory=dict)
 
 
@@ -35,18 +36,14 @@ class ResourceStateRegistry:
     def capture_lane(self, traci_module, lane_id: str) -> None:
         if lane_id in self._resources:
             return
-        try:
-            allowed = list(traci_module.lane.getAllowed(lane_id) or [])
-            if not allowed:
-                allowed = ["all"]
-            speed = float(traci_module.lane.getMaxSpeed(lane_id))
-        except Exception:
-            allowed = ["all"]
-            speed = 13.9
+        allowed = list(traci_module.lane.getAllowed(lane_id) or [])
+        disallowed = list(traci_module.lane.getDisallowed(lane_id) or [])
+        speed = float(traci_module.lane.getMaxSpeed(lane_id))
         self._resources[lane_id] = ResourceRecord(
             resource_id=lane_id,
             original_allowed=allowed,
             original_max_speed=speed,
+            original_disallowed=disallowed,
         )
 
     def add_patch(self, lane_id: str, patch: ResourcePatch) -> None:
@@ -87,7 +84,14 @@ class ResourceStateRegistry:
                 continue
             allowed, speed = self.compose(lid)
             try:
-                if allowed == ["all"] or (len(allowed) == 1 and allowed[0] == "all"):
+                rec = self._resources[lid]
+                permission_patch = any(p.allowed is not None for p in rec.patches.values())
+                if not permission_patch:
+                    if rec.original_allowed:
+                        traci_module.lane.setAllowed(lid, rec.original_allowed)
+                    else:
+                        traci_module.lane.setDisallowed(lid, rec.original_disallowed)
+                elif allowed == ["all"] or (len(allowed) == 1 and allowed[0] == "all"):
                     traci_module.lane.setAllowed(lid, ["all"])
                 elif not allowed:
                     traci_module.lane.setDisallowed(lid, ["all"])
@@ -96,3 +100,4 @@ class ResourceStateRegistry:
                 traci_module.lane.setMaxSpeed(lid, max(0.5, speed))
             except Exception as e:
                 log.warning("apply_effective %s failed: %s", lid, e)
+                raise

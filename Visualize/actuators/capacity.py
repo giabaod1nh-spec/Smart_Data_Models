@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import configuration.config as cfg
 from configuration.model_params import get_registry
 from actuators.resource_state import ResourcePatch, ResourceStateRegistry
+from actuators.event_markers import EventMarkers
 
 log = logging.getLogger(__name__)
 
@@ -46,6 +47,12 @@ class ScenarioCapacityActuator:
     def __init__(self, catalog: Optional[Dict[str, Any]] = None) -> None:
         self.registry = ResourceStateRegistry()
         self.overlays: Dict[str, OverlayInstance] = {}
+        self.weather_scopes = {}
+        self.weather_originals = {}
+        self._weather_next_scan = 0.0
+        self.workzones = {}
+        self.workzone_markers = EventMarkers("construction")
+        self._rain_modifiers = None
         self._catalog = copy.deepcopy(catalog) if catalog is not None else _load_catalog()
 
     def _edge_from_catalog(
@@ -268,3 +275,97 @@ class ScenarioCapacityActuator:
             for o in self.overlays.values()
             if o.state == OverlayLifecycle.ACTIVE
         ]
+
+    def set_rain(self, traci_module, node, enabled, sim_t=0):
+        if enabled:
+            self._rain_modifiers = get_registry().traffic_conditions()["rain"]["modifiers"]
+            edges = {edge for direction in cfg.directions_for_node(node)
+                     for edge in cfg.SENSING_EDGES[cfg.NODE_TO_TLS[node]][direction]}
+            edges.update(s["source_edge"] for s in get_registry().boundary_sources().values()
+                         if s["demand_scope_node"] == node)
+            self.weather_scopes[node] = edges
+        else:
+            self.weather_scopes.pop(node, None)
+        self.tick_weather(traci_module, sim_t, force=True)
+
+    def tick_weather(self, t, sim_t, force=False):
+        if not self.weather_scopes and not self.weather_originals:
+            return
+        scan = force or sim_t >= self._weather_next_scan
+        if scan:
+            ids = set(t.vehicle.getIDList())
+            self._weather_next_scan = sim_t + .5
+        else:
+            ids = set(t.simulation.getDepartedIDList())
+        edges = set().union(*self.weather_scopes.values()) if self.weather_scopes else set()
+        modifiers = self._rain_modifiers
+        for vid in ids:
+            affected = t.vehicle.getRoadID(vid) in edges
+            original = self.weather_originals.get(vid)
+            if affected and original is None:
+                original = {key: float(getattr(t.vehicle, "get"+key)(vid)) for key in modifiers}
+                if (original["Decel"]*modifiers["Decel"] > t.vehicle.getEmergencyDecel(vid)
+                        or original["Tau"]*modifiers["Tau"] < t.vehicle.getActionStepLength(vid)):
+                    raise ValueError("rain parameters incompatible with effective emergencyDecel/actionStepLength")
+                self.weather_originals[vid] = original
+                try:
+                    if hasattr(t,"preserve_vehicle_type_identity"):
+                        t.preserve_vehicle_type_identity(vid)
+                    for key, value in original.items():
+                        getattr(t.vehicle, "set"+key)(vid, value*modifiers[key])
+                except Exception:
+                    for key,value in original.items():getattr(t.vehicle,"set"+key)(vid,value)
+                    self.weather_originals.pop(vid,None)
+                    raise
+            elif not affected and original is not None:
+                for key,value in original.items():getattr(t.vehicle,"set"+key)(vid,value)
+                self.weather_originals.pop(vid)
+        if scan:
+            for vid in set(self.weather_originals)-ids:self.weather_originals.pop(vid)
+
+    def start_workzone(self, t, node, lane, conf):
+        if node in self.workzones:return self.workzones[node]
+        edge = lane.rsplit("_",1)[0]
+        siblings = [f"{edge}_{i}" for i in range(t.edge.getLaneNumber(edge)) if f"{edge}_{i}" != lane]
+        if not siblings:raise ValueError("work zone requires a remaining usable lane")
+        def permits(lid,kind):
+            allow,deny=t.lane.getAllowed(lid),t.lane.getDisallowed(lid)
+            return (not allow or kind in allow or "all" in allow) and kind not in deny and "all" not in deny
+        for kind in ("motorcycle","passenger","bus","truck"):
+            if permits(lane,kind) and not any(permits(lid,kind) for lid in siblings):
+                raise ValueError(f"work zone removes all {kind} access on {edge}")
+        from configuration.network_topology import CONNECTIONS
+        upstream = sorted({c["from"] for c in CONNECTIONS if c["to"]==edge and not c["from"].startswith(":")})
+        lanes=[f"{e}_{i}" for e in [edge]+upstream for i in range(t.edge.getLaneNumber(e))]
+        oid=f"construction:{node}"
+        for lid in lanes:self.registry.capture_lane(t,lid)
+        self.workzones[node]=dict(lane=lane,edge=edge,lanes=lanes,overlay_id=oid,closed=False)
+        for lid in lanes:
+            factor=conf["work_speed_factor"] if lid.rsplit("_",1)[0]==edge else conf["upstream_speed_factor"]
+            base=self.registry._resources[lid].original_max_speed
+            self.registry.add_patch(lid,ResourcePatch(oid,"construction",50,max_speed=base*factor))
+        self.registry.apply_effective(t,lanes)
+        self.workzone_markers.show(t, node, lane)
+        return self.workzones[node]
+
+    def close_workzone_when_empty(self,t,node):
+        zone=self.workzones[node]
+        if zone["closed"]:return True
+        if t.lane.getLastStepVehicleIDs(zone["lane"]):return False
+        self.registry.add_patch(zone["lane"],ResourcePatch(zone["overlay_id"],"construction",50,
+            allowed=[],max_speed=self.registry.compose(zone["lane"])[1]))
+        self.registry.apply_effective(t,[zone["lane"]])
+        for lid in zone["lanes"]:
+            for vid in t.lane.getLastStepVehicleIDs(lid):t.vehicle.updateBestLanes(vid)
+        zone["closed"]=True
+        return True
+
+    def clear_workzone(self,t,node):
+        self.workzone_markers.clear(t, node)
+        zone=self.workzones.get(node)
+        if not zone:return
+        touched=self.registry.remove_overlay(zone["overlay_id"])
+        self.registry.apply_effective(t,touched)
+        for lid in touched:
+            for vid in t.lane.getLastStepVehicleIDs(lid):t.vehicle.updateBestLanes(vid)
+        self.workzones.pop(node)

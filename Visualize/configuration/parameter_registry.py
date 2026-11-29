@@ -147,6 +147,31 @@ class ParameterRegistry:
     def warnings(self) -> tuple:
         return tuple(self._warnings)
 
+    def traffic_conditions(self) -> Dict[str, Any]:
+        self._require_ready()
+        return _as_plain(self._effective.get("traffic_conditions") or {})
+
+    def _validate_traffic_conditions(self) -> None:
+        section = self._effective["traffic_conditions"]
+        if not section:
+            return
+        modifiers = section["rain"]["modifiers"]
+        if set(modifiers) != {"SpeedFactor", "Accel", "Decel", "Tau", "MinGap", "MaxSpeedLat"}:
+            raise ValueError("unsupported rain modifiers")
+        for value in modifiers.values():
+            if not math.isfinite(float(value)) or float(value) <= 0:
+                raise ValueError("rain modifiers must be finite and positive")
+        for name in ("accident", "construction"):
+            for key in ("start_s", "duration_s"):
+                value = float(section[name][key])
+                if not math.isfinite(value) or value < 0 or (key == "duration_s" and value == 0):
+                    raise ValueError("invalid disturbance timing")
+        if not 0 < float(section["accident"]["position_ratio"]) < 1:
+            raise ValueError("incident position ratio must be inside lane")
+        for key in ("work_speed_factor", "upstream_speed_factor"):
+            if not 0 < float(section["construction"][key]) <= 1:
+                raise ValueError("invalid work-zone speed factor")
+
     def _require_ready(self) -> None:
         if not self._validated or not self._frozen:
             raise RuntimeError("ParameterRegistry is not validated/frozen; refuse runtime use")
@@ -319,6 +344,7 @@ class ParameterRegistry:
             "incident_staging": copy.deepcopy(self._raw.get("incident_staging") or {}),
             "incident_markers": copy.deepcopy(self._raw.get("incident_markers") or {}),
             "incident_bypass": copy.deepcopy(self._raw.get("incident_bypass") or {}),
+            "traffic_conditions": copy.deepcopy(self._raw.get("traffic_conditions") or {}),
             "network": {
                 "network_id": network.get("network_id"),
                 "network_version": network.get("network_version"),
@@ -326,6 +352,7 @@ class ParameterRegistry:
             "metrics_provenance": metrics_provenance,
         }
         self._validate_hybrid_demand()
+        self._validate_traffic_conditions()
         driver_behavior = copy.deepcopy(self._raw.get("driver_behavior") or {})
         self._validate_driver_behavior(driver_behavior)
         self._effective["driver_behavior"] = driver_behavior
@@ -476,6 +503,27 @@ class ParameterRegistry:
     )
 
     def _validate_driver_behavior(self, driver_behavior: Dict[str, Any]) -> None:
+        mixed = driver_behavior.get("mixed_traffic_v1")
+        if mixed:
+            if mixed.get("validation_status") != "UNCALIBRATED":
+                raise ValueError("mixed traffic candidate must remain UNCALIBRATED")
+            if mixed.get("active_profile") not in ("legacy", "safe", "dimensions", "lateral", "longitudinal", "integrated"):
+                raise ValueError("unknown mixed traffic active_profile")
+            weights = mixed.get("composition_candidate", {})
+            if set(weights) != {"motorcycle", "car", "bus", "truck"} or any(not math.isfinite(float(v)) or float(v) < 0 for v in weights.values()) or abs(sum(weights.values())-1) > 1e-6:
+                raise ValueError("invalid mixed traffic candidate composition")
+            for group in ("safety", "dimensions", "lateral", "longitudinal"):
+                for tier, attributes in mixed.get(group, {}).items():
+                    if tier not in ("all", "motorcycle", "car", "bus", "truck"):
+                        raise ValueError("unknown mixed traffic vehicle type")
+                    for key, value in attributes.items():
+                        if isinstance(value, (int, float)):
+                            if not math.isfinite(value):
+                                raise ValueError(f"nonfinite mixed traffic {key}")
+                            if key in ("length", "width", "height", "tau", "actionStepLength", "lcAssertive") and value <= 0:
+                                raise ValueError(f"mixed traffic {key} must be positive")
+                            if value < 0 and not (key == "jmDriveAfterRedTime" and value == -1):
+                                raise ValueError(f"invalid mixed traffic {key}")
         chaos = driver_behavior.get("vn_urban_chaos")
         if not chaos:
             return

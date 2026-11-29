@@ -321,6 +321,7 @@ class IncidentActuator:
         self.zone_by_node: Dict[str, BypassZoneState] = {}
         self.bypass_cmds: Dict[str, BypassCommandState] = {}
         self._lc_mode_restore: Dict[str, int] = {}
+        self._native_nodes = set()
 
     def vehicle_ids(self, node_id: str) -> List[str]:
         return list(self.active_by_node.get(node_id, []))
@@ -421,7 +422,8 @@ class IncidentActuator:
         if anchor is None:
             return {k: "" for k in ids}
         cx, cy, angle = anchor
-        size_m = conf["warning_sign_size_m"]
+        size_m = min(conf["warning_sign_size_m"], 2.4,
+                     float(traci_module.lane.getWidth(lane_id)) * .8)
         tri_outer = _warning_triangle_vertices(cx, cy, angle, size_m)
         tri_inner = _scale_shape(tri_outer, cx, cy, 0.72)
         bang, dot = _exclamation_shapes(cx, cy, angle, size_m)
@@ -459,12 +461,53 @@ class IncidentActuator:
         self._clear_bypass_state(traci_module, node_id)
         self._clear_markers(traci_module, node_id)
         for vid in list(self.active_by_node.get(node_id, [])):
+            # Unsubscribe can fail for a still-pending object. That must never
+            # prevent removal of the owned SUMO insertion request itself.
             try:
-                if vid in traci_module.vehicle.getIDList():
-                    traci_module.vehicle.remove(vid)
+                if hasattr(traci_module.vehicle,"unsubscribe"):
+                    traci_module.vehicle.unsubscribe(vid)
+            except Exception:
+                pass
+            try:
+                # Owned synthetic blockers may still be SUMO insertion-pending.
+                traci_module.vehicle.remove(vid)
             except Exception as e:
                 log.debug("incident remove %s: %s", vid, e)
         self.active_by_node.pop(node_id, None)
+        self._native_nodes.discard(node_id)
+
+    def stage_safe(self, t, node, lane, pos, duration):
+        """One native stopped obstruction; safety and insertion checks stay on."""
+        if node in self.active_by_node:return self.vehicle_ids(node)
+        if lane not in t.lane.getIDList() or lane.startswith(":"):
+            raise ValueError("incident requires an existing non-internal lane")
+        length=t.vehicletype.getLength("car")
+        if not length+1 <= pos <= t.lane.getLength(lane)-1:
+            raise ValueError("invalid incident front position")
+        allow,deny=t.lane.getAllowed(lane),t.lane.getDisallowed(lane)
+        if (allow and "passenger" not in allow and "all" not in allow) or "passenger" in deny or "all" in deny:
+            raise ValueError("incident lane does not permit passenger obstruction")
+        for vid in t.lane.getLastStepVehicleIDs(lane):
+            front=t.vehicle.getLanePosition(vid);rear=front-t.vehicle.getLength(vid)
+            if rear < pos+3 and front > pos-length-3:
+                return []  # Defer safely; do not relocate normal vehicles.
+        edge,index=lane.rsplit("_",1)
+        rid=f"incident_route_{node}_{edge}"
+        vid=f"incident_{node}_0"
+        if rid not in t.route.getIDList():t.route.add(rid,[edge])
+        try:
+            t.vehicle.add(vid,rid,typeID="car",depart="now",departLane=index,departPos=str(pos),departSpeed="0")
+            t.vehicle.setStop(vid,edge,pos=pos+.1,laneIndex=int(index),duration=duration)
+        except Exception:
+            try:t.vehicle.remove(vid)
+            except Exception:pass
+            raise
+        self.active_by_node[node]=[vid]
+        self._native_nodes.add(node)
+        self.zone_by_node[node]=BypassZoneState(edge,lane,int(index),t.edge.getLaneNumber(edge),
+            pos-length,max(0,pos-length-25),max(0,pos-length-5))
+        self._apply_markers(t,node,lane,[vid],pos-length,0)
+        return [vid]
 
     def _apply_markers(
         self,
@@ -961,6 +1004,8 @@ class IncidentActuator:
             sim_t = 0.0
 
         for node_id, vids in list(self.active_by_node.items()):
+            if node_id in self._native_nodes:
+                continue  # Native stops/merging; never force speed/safety modes.
             alive: List[str] = []
             for vid in vids:
                 try:
