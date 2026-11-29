@@ -37,6 +37,12 @@ class LineageResolver:
             if progress is None or not progress["topic_identity"] or progress["safe_next_offset"] is None:
                 raise IntegrityFault("unbound Raw partition or missing safe boundary")
             safe = int(progress["safe_next_offset"])
+            if reader.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='initial_source_boundaries'").fetchone():
+                initial=reader.db.execute('SELECT * FROM initial_source_boundaries WHERE topic=? AND partition_id=?',
+                                          (topic,partition)).fetchone()
+                if initial and (initial['topic_identity']!=progress['topic_identity'] or
+                                next_source_offset<initial['initial_offset']):
+                    raise IntegrityFault('Raw read precedes initial source boundary or identity differs')
             if next_source_offset > safe:
                 raise IntegrityFault("Bronze cursor exceeds Raw safe boundary")
             end = min(safe, next_source_offset + max_span)

@@ -48,6 +48,24 @@ describe('Traffic Lights Panel (Section XX)', () => {
     vi.useRealTimers()
   })
 
+  it('renders known directions without inventing a direction for missing API values', () => {
+    render(
+      <TrafficLightPanel
+        lights={[
+          createMockLight({ direction: null }),
+          createMockLight({ direction: '' }),
+          createMockLight({ direction: 'North' }),
+        ]}
+        freshnessState="live"
+        isPaused={false}
+        currentPhase="NS_GREEN"
+      />,
+    )
+
+    expect(screen.getAllByLabelText(/signal:/i)).toHaveLength(1)
+    expect(screen.getByLabelText(/North signal: Green/i)).toBeDefined()
+  })
+
   // Test 1: NS_GREEN maps North/South Green, East/West Red
   it('1. NS_GREEN sets North & South to Green, East & West to Red', () => {
     const lights: TrafficLightView[] = [
