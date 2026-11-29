@@ -254,5 +254,9 @@ def test_disposable_coordinator_drains_and_replays_effective_revision(tmp_path, 
                     assert direction["occupancy_mean"]["valid"] == int(correction == "replace")
                     assert direction["occupancy_sum"] == (22 if correction == "replace" else 0)
                 live_result = window
+                if number == 0:
+                    store.fault(namespace, lock.lease_token, "work", "silver_feed", "CLICKHOUSE_UNAVAILABLE", True)
+                else:
+                    assert not store.conn.execute("SELECT 1 FROM core_fault WHERE active=1").fetchone()
         finally:
             release(processor, lock)

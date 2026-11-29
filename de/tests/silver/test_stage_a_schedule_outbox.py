@@ -358,6 +358,60 @@ def test_measurement_linkage_revision_withdrawal_and_verified_prefix(outbox):
         store.close()
 
 
+@pytest.mark.parametrize("kind", ["lane", "e2"])
+def test_silver_checks_fixed_lane_profile_against_topology_and_raw_population(outbox, kind):
+    schedule, rows, store_cls, _, scratch = outbox
+    store = store_cls.create(scratch, schedule)
+    first = rows(0)[0]
+    event = json.loads(first.payload_json)
+    directions = dict(schedule.participants)
+    nodes = dict((node, "tls-"+node) for node in directions)
+    edges, sensing, approaches, inventory = [], {}, {}, []
+    for node, items in directions.items():
+        tls = nodes[node]
+        sensing[tls] = {}
+        approaches[tls] = {}
+        for direction in items:
+            edge = node+direction
+            edges.append(dict(id=edge, numLanes=2))
+            sensing[tls][direction] = [edge]
+            approaches[tls][direction] = edge
+            inventory.append([tls, direction, [edge+"_0", edge+"_1"] if kind == "lane" else
+                              [f"E2_{tls}_{direction[0]}_{i}" for i in range(2)]])
+    method, key = ("lane_fraction_v3", "fractions") if kind == "lane" else ("e2_percent_v2", "percent")
+    profile = dict(version="stage_a_detector_geometry_v4_fixed_lane" if kind == "lane" else "stage_a_detector_geometry_v5_fixed_e2",
+        lane_api_unit="ratio", occupancy=dict(method=method,
+            scope="all_archived_inbound_sensing_lanes" if kind == "lane" else "all_archived_approach_e2_detectors",
+            **{("lanes" if kind == "lane" else "detectors"): sorted(inventory)}))
+    profile["digest"] = sha256(json.dumps(profile, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    context = VerifiedRunContext(schedule.run_id, 1, schedule.topology_digest, schedule.manifest_digest,
+        tuple(directions), directions, dict(config_hash=schedule.config_digest, stage_a_detector_profile=profile),
+        dict(node_to_tls=nodes, edges=edges, sensing_edges=sensing, approach_edges=approaches), "c"*64, "d"*64, "RUNNING", None)
+    base = dict(directions={"East": {"occupancy": dict(method=method,
+        **{key: [0.008, 0.012] if kind == "lane" else [0.8, 1.2]})}}, spillback=None)
+    anchor = original_anchor(event, 1, schedule.manifest_digest)
+    load = lambda _: (anchor, directions[event["intersectionId"]])
+    try:
+        store.set_lifecycle("RUNNING", tick=0)
+        store.append_scheduled_cycle(0, rows(0), measurement_evidence={first.event_id: base})
+        store.checkpoint(); store.export_checkpoint()
+        archive = VerifiedObservationArchive(store.db_path.parent, context)
+        index, original, record = archive.measurement(1, None, load_anchor=load)
+        assert record["measurements"]["directions"]["East"]["occupancy"]["value"] == 1
+        legacy = replace(context, manifest=dict(context.manifest,
+            stage_a_detector_profile=dict(profile, version="stage_a_detector_geometry_v3_fixed_lane")))
+        with pytest.raises(ArchiveIntegrityError, match="unqualified native units"):
+            VerifiedObservationArchive(store.db_path.parent, legacy)
+        partial = dict(directions={"East": {"occupancy": dict(method=method, **{key: [0.008]})}}, spillback=None)
+        store.correct_measurement(first.event_id, previous_digest=original, evidence=partial)
+        store.export_checkpoint()
+        archive = VerifiedObservationArchive(store.db_path.parent, context)
+        with pytest.raises(ArchiveIntegrityError, match="verified original"):
+            archive.measurement(2, index, load_anchor=load)
+    finally:
+        store.close()
+
+
 def test_independent_oracle_follows_replacements_and_withdrawals(outbox):
     import time
 

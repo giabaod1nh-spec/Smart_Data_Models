@@ -15,7 +15,9 @@ ROUTE_METHOD = "route_stopped_length_v2"
 
 
 class AnalyticsProfile:
-    def __init__(self, network, detectors):
+    def __init__(self, network, detectors, *, fixed_lane_occupancy=False, fixed_e2_occupancy=False):
+        if fixed_lane_occupancy and fixed_e2_occupancy:
+            raise ValueError("Choose one pinned Occupancy source")
         net = ElementTree.parse(network).getroot()
         deployed = tuple(ElementTree.parse(detectors).getroot())
         self.lanes = {lane.attrib["id"]: (edge.attrib["id"], int(lane.attrib["index"]), float(lane.attrib["length"]))
@@ -48,6 +50,33 @@ class AnalyticsProfile:
             detector_sha256=sha256(detectors.read_bytes()).hexdigest(), detector_count=len(self.detectors),
             topology_hash=cfg._TOPOLOGY_CATALOG["topology_hash"],
             scope="exact_detector_lanes_or_verified_inbound_sensing_route")
+        self.fixed_lane_occupancy = fixed_lane_occupancy
+        self.fixed_e2_occupancy = fixed_e2_occupancy
+        self.occupancy_lanes = {}
+        self.occupancy_detectors = {}
+        if fixed_lane_occupancy:
+            for tls, approaches in cfg.APPROACH_EDGES.items():
+                for direction in approaches:
+                    lanes = tuple(cfg.approach_lane_ids(tls, direction))
+                    if not lanes or len(set(lanes)) != len(lanes) or any(lane not in self.lanes for lane in lanes):
+                        raise ValueError("Fixed lane Occupancy has an invalid archived approach scope")
+                    self.occupancy_lanes[tls, direction] = lanes
+            self.identity.update(version="stage_a_detector_geometry_v4_fixed_lane", lane_api_unit="ratio", occupancy=dict(
+                method="lane_fraction_v3", scope="all_archived_inbound_sensing_lanes",
+                lanes=[[tls, direction, list(lanes)]
+                       for (tls, direction), lanes in sorted(self.occupancy_lanes.items())]))
+        if fixed_e2_occupancy:
+            for tls, approaches in cfg.APPROACH_EDGES.items():
+                for direction, terminal in approaches.items():
+                    ids = tuple(cfg.detector_id_e2(tls, direction, i)
+                                for i, _ in enumerate(cfg.edge_lane_ids(terminal)))
+                    if not ids or any(name not in self.detectors for name in ids):
+                        raise ValueError("Fixed E2 Occupancy has an invalid detector scope")
+                    self.occupancy_detectors[tls, direction] = ids
+            self.identity.update(version="stage_a_detector_geometry_v5_fixed_e2", lane_api_unit="ratio", occupancy=dict(
+                method="e2_percent_v2", scope="all_archived_approach_e2_detectors",
+                detectors=[[tls, direction, list(ids)]
+                           for (tls, direction), ids in sorted(self.occupancy_detectors.items())]))
         self.digest = sha256(json.dumps(self.identity, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
         self._e2_ok = {}
         for tls, approaches in cfg.APPROACH_EDGES.items():
@@ -64,6 +93,45 @@ class AnalyticsProfile:
 
     def e2_queue_matches_approach(self, tls, direction):
         return self._e2_ok[tls, direction]
+
+    def fixed_lane_evidence(self, traci, tls, evidence):
+        """Apply the isolated pinned source and explicit native lane Spillback units."""
+        if not (self.fixed_lane_occupancy or self.fixed_e2_occupancy):
+            return
+        for direction in cfg.APPROACH_EDGES[tls]:
+            metrics = evidence["directions"].setdefault(direction, {})
+            previous = metrics.pop("occupancy", None)
+            if self.fixed_e2_occupancy:
+                if (previous is not None and previous["method"] == "e2_percent_v2"
+                        and len(previous["percent"]) == len(self.occupancy_detectors[tls, direction])):
+                    metrics["occupancy"] = previous
+            else:
+                try:
+                    fractions = [self._lane_fraction(traci.lane.getLastStepOccupancy(lane))
+                                 for lane in self.occupancy_lanes[tls, direction]]
+                except Exception:
+                    # Every lane is required; preserve unavailability without E2 substitution.
+                    pass
+                else:
+                    metrics["occupancy"] = dict(method="lane_fraction_v3", fractions=fractions)
+            if not metrics:
+                del evidence["directions"][direction]
+        spill = evidence.get("spillback")
+        if spill is not None and spill["method"] == "lane_ratio_v2":
+            try:
+                groups = [[self._lane_fraction(value) for value in group] for group in spill["percentGroups"]]
+            except ValueError:
+                evidence["spillback"] = None
+            else:
+                evidence["spillback"] = dict(method="lane_ratio_v3", fractionGroups=groups,
+                                             threshold=spill["threshold"])
+
+    @staticmethod
+    def _lane_fraction(raw):
+        value = float(raw)
+        if not math.isfinite(value) or not 0 <= value <= 1:
+            raise ValueError("Native lane occupancy is outside the qualified ratio domain")
+        return value
 
     def stopped_movement(self, traci, vehicle, tls, direction):
         """Return a proven turn, None for an ambiguous vehicle, or outside for stale lane membership."""

@@ -106,7 +106,7 @@ class WindowResult:
                 if row["grain"] == "direction" and measurement_methods is not None:
                     row["measurement_methods"] = methods.get((row["intersection"], row["direction"]), {})
             if pressure_definition is not None:
-                add_pressure(document["rows"], pressure_definition)
+                add_pressure(document["rows"], pressure_definition, duration=self.duration_s)
         payload = canonical_bytes(dict(document, codec_version=1))
         if len(payload) > 32 * 1024:
             raise ResourceLimit("computed payload exceeds the fixture limit")

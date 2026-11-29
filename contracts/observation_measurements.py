@@ -11,9 +11,9 @@ from contracts.traffic_observation import canonical_json, validate_observation
 MAX_MEASUREMENT_BYTES = 32 * 1024
 _MAX_SAMPLES = 512
 _MOVEMENTS = ("left", "straight", "right")
-_OCCUPANCY_METHODS = {"e2_percent_v2", "lane_percent_v2"}
+_OCCUPANCY_METHODS = {"e2_percent_v2", "lane_percent_v2", "lane_fraction_v3"}
 _QUEUE_METHODS = {"e2_jam_movement_v1", "route_stopped_length_v1", "route_stopped_length_v2"}
-_SPILLBACK_METHODS = {"e2_ratio_v2", "lane_ratio_v2"}
+_SPILLBACK_METHODS = {"e2_ratio_v2", "lane_ratio_v2", "lane_ratio_v3"}
 
 
 def digest(value):
@@ -38,10 +38,13 @@ def _keys(record, *keys):
 
 
 def _occupancy(record):
-    _keys(record, "method", "percent")
+    native = record.get("method") == "lane_fraction_v3"
+    key = "fractions" if native else "percent"
+    _keys(record, "method", key)
     if record["method"] not in _OCCUPANCY_METHODS:
         raise ValueError("unknown occupancy evidence method")
-    values = [_number(value, through=100) for value in _samples(record["percent"])]
+    values = [_number(value, through=1 if native else 100) * (100 if native else 1)
+              for value in _samples(record[key])]
     return round(sum(values) / len(values), 1)
 
 
@@ -71,14 +74,17 @@ def _queue(record):
 
 
 def _spillback(record):
-    _keys(record, "method", "percentGroups", "threshold")
+    native = record.get("method") == "lane_ratio_v3"
+    key = "fractionGroups" if native else "percentGroups"
+    _keys(record, "method", key, "threshold")
     method = record["method"]
     if method not in _SPILLBACK_METHODS:
         raise ValueError("unknown spillback evidence method")
-    groups = _samples(record["percentGroups"])
+    groups = _samples(record[key])
     if sum(len(_samples(group)) for group in groups) > _MAX_SAMPLES:
         raise ValueError("spillback evidence exceeds total sample limit")
-    ratios = [[_number(value, through=100) / 100 for value in group] for group in groups]
+    ratios = [[_number(value, through=1 if native else 100) / (1 if native else 100)
+               for value in group] for group in groups]
     threshold = _number(record["threshold"], through=1)
     if method == "e2_ratio_v2":
         values = [value for group in ratios for value in group]

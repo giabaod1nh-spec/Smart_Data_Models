@@ -211,3 +211,78 @@ def test_qualified_geometry_classifies_network_uturn_and_upstream_routes(source)
     assert prove("C", "South", start + "_0", [start, downstream]) is None
     assert prove("C", "South", start + "_0", [start, final, downstream], position=-1) is None
     assert prove("C", "South", "35114553#3_0", ["35114553#3", "-35114553#3"]) == "outside"
+
+
+def test_fixed_lane_occupancy_has_pinned_scope_and_never_substitutes_e2(source):
+    from observation.analytics_profile import AnalyticsProfile
+    from configuration import config as cfg
+
+    root = Path(__file__).resolve().parents[3] / "Visualize" / "Visualize"
+    paths = root / "intersection.net.xml", root / "detectors.add.xml"
+    existing = AnalyticsProfile(*paths)
+    profile = AnalyticsProfile(*paths, fixed_lane_occupancy=True)
+    assert profile.digest != existing.digest
+    assert profile.identity["occupancy"]["method"] == "lane_fraction_v3"
+    tls = cfg.NODE_TO_TLS["C"]
+    direction = "South"
+    lanes = profile.occupancy_lanes[tls, direction]
+    assert lanes == tuple(cfg.approach_lane_ids(tls, direction))
+    queue = {"method": "queue-fixture"}
+    evidence = {"directions": {direction: {"occupancy": {"method": "e2_percent_v2", "percent": [99]},
+                                           "queue": queue}}, "spillback": None}
+    original = json.loads(json.dumps(evidence))
+    existing.fixed_lane_evidence(_traci(0.8), tls, evidence)
+    assert evidence == original
+    profile.fixed_lane_evidence(_traci(0.8), tls, evidence)
+    assert evidence["directions"][direction]["occupancy"] == dict(method="lane_fraction_v3", fractions=[0.8]*len(lanes))
+    assert evidence["directions"][direction]["queue"] == queue
+    evidence["spillback"] = dict(method="lane_ratio_v2", percentGroups=[[0.8]], threshold=0.7)
+    profile.fixed_lane_evidence(_traci(0.8), tls, evidence)
+    assert evidence["spillback"] == dict(method="lane_ratio_v3", fractionGroups=[[0.8]], threshold=0.7)
+    profile.fixed_lane_evidence(_traci(1.4), tls, evidence)
+    assert "occupancy" not in evidence["directions"][direction]
+    profile.fixed_lane_evidence(_traci(None), tls, evidence)
+    assert "occupancy" not in evidence["directions"][direction]
+    assert evidence["directions"][direction]["queue"] == queue
+
+
+def test_native_lane_ratios_normalize_without_reinterpreting_legacy_evidence():
+    from de.gold_runtime.stage_a_oracle import _measurement_values
+
+    snapshot = snapshot_v1()
+    event = build_observation(snapshot, cycle_sequence=4, simulation_step=1200)
+    direction = next(iter(snapshot["directions"]))
+    anchor = original_anchor(event, 1, "a" * 64)
+    raw = dict(directions={direction: {"occupancy": dict(method="lane_fraction_v3", fractions=[0.8])}},
+               spillback=dict(method="lane_ratio_v3", fractionGroups=[[0.8]], threshold=0.7))
+    record = json.loads(encode_measurements(anchor, tuple(snapshot["directions"]), raw))
+    assert record["measurements"]["directions"][direction]["occupancy"]["value"] == 80
+    assert record["measurements"]["spillback"]["value"]["pressure"] == 0.8
+    independent, spill = _measurement_values(record, tuple(snapshot["directions"]))
+    assert independent[direction]["occupancy"][0] == 80 and spill
+    assert event == build_observation(snapshot, cycle_sequence=4, simulation_step=1200)
+    raw["directions"][direction]["occupancy"]["fractions"] = [1.4]
+    with pytest.raises(ValueError, match="raw measurement number"):
+        encode_measurements(anchor, tuple(snapshot["directions"]), raw)
+
+
+def test_fixed_e2_keeps_only_complete_e2_evidence_without_lane_polling(source):
+    from observation.analytics_profile import AnalyticsProfile
+    from configuration import config as cfg
+
+    root = Path(__file__).resolve().parents[3] / "Visualize" / "Visualize"
+    profile = AnalyticsProfile(root / "intersection.net.xml", root / "detectors.add.xml", fixed_e2_occupancy=True)
+    tls, direction = cfg.NODE_TO_TLS["A"], "South"
+    ids = profile.occupancy_detectors[tls, direction]
+    assert len(ids) == 3 and profile.identity["occupancy"]["method"] == "e2_percent_v2"
+    occupancy = dict(method="e2_percent_v2", percent=[0.8]*len(ids))
+    queue = {"method": "fixture"}
+    evidence = dict(directions={direction: dict(occupancy=occupancy, queue=queue)}, spillback=None)
+    profile.fixed_lane_evidence(_traci(None), tls, evidence)
+    assert evidence["directions"][direction]["occupancy"] == occupancy
+    evidence["directions"][direction]["occupancy"] = dict(method="lane_percent_v2", percent=[0.8]*len(ids))
+    profile.fixed_lane_evidence(_traci(None), tls, evidence)
+    assert evidence["directions"][direction] == {"queue": queue}
+    evidence["directions"][direction]["occupancy"] = dict(method="e2_percent_v2", percent=[0.8])
+    profile.fixed_lane_evidence(_traci(None), tls, evidence)
+    assert evidence["directions"][direction] == {"queue": queue}

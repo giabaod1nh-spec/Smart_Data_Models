@@ -195,6 +195,7 @@ def capture_slots(traci, store, context, schedule, duration, deadline, *, analyt
                 _, analytics, controller, scenario = configured[node]
                 measured = analytics.build_snapshot(cached, controller, scenario, capture_quality=True)
                 proof = evidence_from_isolated_capture(event, measured, completed_step=step)
+                analytics_profile.fixed_lane_evidence(cached, analytics.tls_id, proof)
                 if proof["directions"] or proof["spillback"] is not None:
                     evidence[event["eventId"]] = proof
                 rows.append(OutboxRow(event["eventId"], schedule.run_id, result.cycle_sequence,
@@ -261,7 +262,9 @@ def capture(args, deadline):
         errors = verify_against_net(package / "intersection.net.xml", context.archive_path)
         if errors:
             raise ValueError("Archived catalog does not match pinned SUMO network: " + "; ".join(errors))
-        profile = AnalyticsProfile(package / "intersection.net.xml", package / "detectors.add.xml")
+        profile = AnalyticsProfile(package / "intersection.net.xml", package / "detectors.add.xml",
+                                   fixed_lane_occupancy=args.fixed_lane_occupancy,
+                                   fixed_e2_occupancy=args.fixed_e2_occupancy)
         original_manifest = build_and_write_manifest(registry=get_registry(), artifacts_root=package, simulation_run_id=run_id,
             scenario="normal", sumo_seed=args.seed, demand_seed=args.seed,
             control_mode=mode, topology_hash=catalog["topology_hash"], topology_digest=context.topology_digest,
@@ -413,6 +416,11 @@ def main():
     source.add_argument("--calibration-reference", action="store_true")
     source.add_argument("--demand-scale", type=float, default=1)
     source.add_argument("--calibration-incident", action="store_true")
+    occupancy = source.add_mutually_exclusive_group()
+    occupancy.add_argument("--fixed-lane-occupancy", action="store_true",
+                        help="Isolated, versioned lane Occupancy with one archived scope and no E2 fallback")
+    occupancy.add_argument("--fixed-e2-occupancy", action="store_true",
+                        help="Isolated, versioned E2 Occupancy without lane fallback")
     source.add_argument("--offered-demand", type=Path)
     source.add_argument("--adaptive-models", type=Path)
     source.add_argument("--warmup", type=int, default=0)

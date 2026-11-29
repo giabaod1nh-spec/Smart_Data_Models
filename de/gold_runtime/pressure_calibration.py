@@ -15,7 +15,7 @@ FALSE_HIGH_LIMIT = 0.10
 MISSED_LIMIT = 0.20
 
 
-def evidence(outbox, reference, *, validate_identity=True):
+def evidence(outbox, reference, *, validate_identity=True, source_profiles=None):
     raw = reference.read_bytes()
     if len(raw) > 1024 * 1024:
         raise ValueError("Calibration reference exceeds its safety cap")
@@ -27,11 +27,20 @@ def evidence(outbox, reference, *, validate_identity=True):
         from de.silver.archive_resolver import ArchiveResolver
 
         context = ArchiveResolver(outbox.parent).resolve(schedule.run_id, schedule.topology_digest, schedule.generation)
+        if context.manifest.get("stage_a_detector_profile", {}).get("version") == "stage_a_detector_geometry_v3_fixed_lane":
+            raise ValueError("Legacy fixed lane profile has unqualified native units; do not calibrate it")
+        if context.manifest.get("stage_a_detector_profile", {}).get("version") == "stage_a_detector_geometry_v2" and any(
+                metrics.get("occupancy", (None, None))[1] == "lane_percent_v2"
+                for _, directions in samples.values() for metrics in directions.values()):
+            raise ValueError("Legacy SUMO lane Occupancy has unqualified native units; do not calibrate it")
         if (context.manifest_identity != schedule.manifest_digest or not context.manifest.get("stage_a_calibration_reference")
                 or context.manifest.get("sumo_seed") != document["seed"]
                 or context.manifest.get("demand_scale") != document["demand_scale"]
                 or not context.manifest.get("stage_a_detector_profile")):
             raise ValueError("Calibration reference lacks the pinned source definition")
+        if source_profiles is not None:
+            profile = context.manifest["stage_a_detector_profile"]
+            source_profiles[profile["digest"]] = profile.get("occupancy", {}).get("method")
     lookup = {(item["intersection"], item["direction"]): item["observations"] for item in document["measurements"]}
     rows = {}
     for duration in (60, 300):
@@ -80,24 +89,45 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--calibration", nargs=2, action="append", required=True, metavar=("OUTBOX", "REFERENCE"))
     parser.add_argument("--holdout", nargs=2, action="append", required=True, metavar=("OUTBOX", "REFERENCE"))
-    parser.add_argument("--candidate", nargs=2, type=int, metavar=("OCCUPANCY_WEIGHT", "HIGH_THRESHOLD"),
+    parser.add_argument("--candidate", nargs=2, metavar=("OCCUPANCY_WEIGHT", "HIGH_THRESHOLD"),
                         help="Evaluate one candidate fixed before a fresh holdout")
+    parser.add_argument("--high-300", type=float, help="Owner-authorized 300s threshold for this fixed candidate")
     args = parser.parse_args()
-    calibration, holdout = [[evidence(*(Path(p).resolve(strict=True) for p in pair)) for pair in group]
+    if args.high_300 is not None and (not args.candidate or not 0 < args.high_300 <= 100):
+        parser.error("--high-300 requires a fixed candidate and a threshold in (0,100]")
+    source_profiles = {}
+    calibration, holdout = [[evidence(*(Path(p).resolve(strict=True) for p in pair), source_profiles=source_profiles)
+                            for pair in group]
                             for group in (args.calibration, args.holdout)]
+    if len(source_profiles) != 1:
+        raise ValueError("Calibration and holdout require the same pinned measurement profile")
+    profile_digest, occupancy_method = next(iter(source_profiles.items()))
     if {item[0] for item in calibration} & {item[0] for item in holdout}:
         raise ValueError("Holdout must use an independent seed")
     result = []
-    candidates = [args.candidate] if args.candidate else [(w, h) for w in WEIGHTS for h in HIGH_THRESHOLDS]
+    if args.candidate:
+        try:
+            candidate = int(args.candidate[0]), float(args.candidate[1])
+        except ValueError:
+            parser.error("Candidate requires an integer occupancy weight and a numeric high threshold")
+        candidates = [candidate]
+    else:
+        candidates = [(w, h) for w in WEIGHTS for h in HIGH_THRESHOLDS]
     for weight, threshold in candidates:
         if weight not in WEIGHTS or not 0 < threshold <= 100:
             raise ValueError("Candidate is outside the evaluation contract")
         scores = {split: {duration: evaluate(
-            [row for _, _, _, windows in group for row in windows[duration]], weight, threshold)
+            [row for _, _, _, windows in group for row in windows[duration]], weight,
+            args.high_300 if duration == 300 and args.high_300 is not None else threshold)
             for duration in (60, 300)} for split, group in (("calibration", calibration), ("holdout", holdout))}
         result.append(dict(occupancy_weight=weight, stopped_ratio_weight=100-weight, high_threshold=threshold,
                            **scores))
+        if args.high_300 is not None:
+            result[-1]["high_threshold_300"] = args.high_300
+        if occupancy_method is not None:
+            result[-1]["occupancy_method"] = occupancy_method
     print(json.dumps(dict(reference_inputs=[(seed, scale, digest) for seed, scale, digest, _ in calibration + holdout],
+                          source_profile_digest=profile_digest,
                           false_high_limit=FALSE_HIGH_LIMIT, missed_limit=MISSED_LIMIT, candidates=result), sort_keys=True))
     return 0
 

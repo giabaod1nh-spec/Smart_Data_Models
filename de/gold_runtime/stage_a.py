@@ -89,6 +89,8 @@ class StageABusinessProcessor(GoldCoreProcessor):
         self.pressure_definition = pressure_definition
         self._verified_heads = {}
         self._last_discovery = float("-inf")
+        self._faults = {row["lane"]: dict(code=row["code"], origin=row["origin"], retryable=bool(row["retryable"]))
+                        for row in store.conn.execute("SELECT lane,code,origin,retryable FROM core_fault WHERE active=1")}
 
     def bind_runtime(self):
         identity = dict(run_key=self.run_key, archive_head=self.archive_head,
@@ -344,7 +346,9 @@ def load_pressure_definition(definition_path, holdout_path):
     candidates = report["candidates"]
     score = next((candidate for candidate in candidates
                   if (candidate["occupancy_weight"], candidate["high_threshold"]) ==
-                     (definition.occupancy_weight_pct, definition.high_threshold)), None)
+                     (definition.occupancy_weight_pct, definition.high_threshold)
+                  and candidate.get("high_threshold_300") == definition.high_threshold_300
+                  and candidate.get("occupancy_method") == definition.occupancy_method), None)
     if score is None or not all(score[split][duration]["meets_targets"] is True
                                 for split in ("calibration", "holdout") for duration in ("60", "300")):
         raise ValueError("Pressure calibration and holdout must meet targets at both window durations")

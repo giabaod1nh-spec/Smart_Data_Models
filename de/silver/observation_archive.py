@@ -52,6 +52,10 @@ class VerifiedObservationArchive:
     """Read one pinned archive head for an already verified Silver run context."""
 
     def __init__(self, root, context):
+        self.profile_version = context.manifest.get("stage_a_detector_profile", {}).get("version")
+        self.fixed_occupancy_method = ("e2_percent_v2" if self.profile_version == "stage_a_detector_geometry_v5_fixed_e2"
+                                       else "lane_fraction_v3")
+        self.fixed_occupancy = self._fixed_occupancy_scope(context)
         self.directory = root / "runs" / context.run_id / "observation_schedule_v1"
         self.head_bytes = _read(self.directory / "head.json", _HEAD_BYTES)
         self.head = _decode(self.head_bytes, ("schemaVersion", "scheduleId", "sequence", "segmentDigest",
@@ -75,6 +79,60 @@ class VerifiedObservationArchive:
                 != (context.run_id, context.generation, context.manifest_identity,
                     context.manifest.get("config_hash"), context.topology_digest, expected)):
             raise ArchiveIntegrityError("schedule differs from the verified archived run context")
+
+    @staticmethod
+    def _fixed_occupancy_scope(context):
+        profile = context.manifest.get("stage_a_detector_profile", {})
+        if profile.get("version") == "stage_a_detector_geometry_v3_fixed_lane":
+            raise ArchiveIntegrityError("legacy fixed lane profile has unqualified native units")
+        if profile.get("version") not in ("stage_a_detector_geometry_v4_fixed_lane", "stage_a_detector_geometry_v5_fixed_e2"):
+            return None
+        try:
+            e2 = profile["version"] == "stage_a_detector_geometry_v5_fixed_e2"
+            identity = {key: value for key, value in profile.items() if key != "digest"}
+            if sha256(json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()).hexdigest() != profile["digest"]:
+                raise ValueError("fixed lane profile digest differs")
+            catalog = context.catalog
+            edges = {edge["id"]: edge["numLanes"] for edge in catalog["edges"]}
+            inventory, counts = [], {}
+            for node in context.participants:
+                tls = catalog["node_to_tls"][node]
+                for direction in context.directions[node]:
+                    lanes = ([f"E2_{tls}_{direction[0]}_{i}" for i in range(edges[catalog["approach_edges"][tls][direction]])]
+                             if e2 else [f"{edge}_{i}" for edge in catalog["sensing_edges"][tls][direction]
+                                         for i in range(edges[edge])])
+                    if not lanes or len(lanes) > 512 or len(set(lanes)) != len(lanes):
+                        raise ValueError("invalid fixed lane inventory")
+                    inventory.append([tls, direction, lanes])
+                    counts[node, direction] = len(lanes)
+            expected_scope = dict(method="e2_percent_v2" if e2 else "lane_fraction_v3",
+                scope="all_archived_approach_e2_detectors" if e2 else "all_archived_inbound_sensing_lanes",
+                **{("detectors" if e2 else "lanes"): sorted(inventory)})
+            if profile.get("lane_api_unit") != "ratio" or profile["occupancy"] != expected_scope:
+                raise ValueError("fixed lane profile differs from archived topology")
+            return counts
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ArchiveIntegrityError("fixed lane Occupancy scope is not verified") from exc
+
+    def _verify_fixed_occupancy(self, record):
+        if record["evidence"] is None:
+            return
+        if self.profile_version in ("stage_a_detector_geometry_v2", "stage_a_detector_geometry_v4_fixed_lane",
+                                    "stage_a_detector_geometry_v5_fixed_e2"):
+            if any(metrics.get("occupancy", {}).get("method") == "lane_percent_v2"
+                   for metrics in record["evidence"]["directions"].values()) or (
+                    record["evidence"]["spillback"] is not None
+                    and record["evidence"]["spillback"]["method"] == "lane_ratio_v2"):
+                raise ValueError("legacy SUMO lane evidence has unqualified native units")
+        if self.fixed_occupancy is None:
+            return
+        node = record["anchor"]["intersectionId"]
+        for direction, metrics in record["evidence"]["directions"].items():
+            occupancy = metrics.get("occupancy")
+            if occupancy is not None and (occupancy["method"] != self.fixed_occupancy_method
+                    or len(occupancy["percent" if self.fixed_occupancy_method == "e2_percent_v2" else "fractions"])
+                       != self.fixed_occupancy[node, direction]):
+                raise ValueError("fixed lane Occupancy method or raw population differs")
 
     def revalidate(self):
         if self.head_bytes != _read(self.directory / "head.json", _HEAD_BYTES):
@@ -109,10 +167,12 @@ class VerifiedObservationArchive:
                 raise ValueError("invalid observation identity")
             anchor, directions = load_anchor(event_id)
             record = verify_measurements(content, object_hash, anchor, directions)
+            self._verify_fixed_occupancy(record)
             if record["revision"] > 1:
                 previous_digest = record["previousDigest"]
                 previous_bytes = _read(self.directory / (previous_digest + ".json"), MAX_MEASUREMENT_BYTES)
                 previous = verify_measurements(previous_bytes, previous_digest, anchor, directions)
+                self._verify_fixed_occupancy(previous)
                 if previous["revision"] != record["revision"] - 1 or previous["measurements"] is None:
                     raise ValueError("correction does not replace an existing measurement revision")
         except (ValueError, KeyError, TypeError) as exc:

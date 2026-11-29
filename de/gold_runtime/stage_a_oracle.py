@@ -16,8 +16,10 @@ from contracts.observation_schedule import ObservationSchedule, TICKS_PER_SECOND
 def _raw_values(evidence):
     result = {}
     if (occupancy := evidence.get("occupancy")) is not None:
-        samples = occupancy["percent"]
-        result["occupancy"] = (round(math.fsum(samples) / len(samples), 1), occupancy["method"], None)
+        native = occupancy["method"] == "lane_fraction_v3"
+        samples = occupancy["fractions" if native else "percent"]
+        result["occupancy"] = (round(math.fsum(samples) / len(samples) * (100 if native else 1), 1),
+                               occupancy["method"], None)
     if (queue := evidence.get("queue")) is not None:
         route = queue["method"] in ("route_stopped_length_v1", "route_stopped_length_v2")
         groups = defaultdict(list)
@@ -60,13 +62,15 @@ def _measurement_values(record, directions):
         if saved["spillback"] is not None:
             raise ValueError("Saved Spillback has no raw evidence")
     else:
-        groups = spillback["percentGroups"]
+        groups = spillback["fractionGroups" if spillback["method"] == "lane_ratio_v3" else "percentGroups"]
         if spillback["method"] == "e2_ratio_v2":
             raw_samples = [item for group in groups for item in group]
             ratio = math.fsum(raw_samples) / (100 * len(raw_samples))
             maximum = max(raw_samples) / 100
         elif spillback["method"] == "lane_ratio_v2":
             ratio = maximum = max(math.fsum(group) / (100 * len(group)) for group in groups)
+        elif spillback["method"] == "lane_ratio_v3":
+            ratio = maximum = max(math.fsum(group) / len(group) for group in groups)
         else:
             raise ValueError("Unknown Spillback measurement method")
         pressure = round(ratio, 3)
@@ -265,8 +269,11 @@ def verify_selection(expected, selection, duration):
                     raise ValueError(f"Gold {duration}s window at {start} differs for {scope} {name}")
 
 
-def pressure_expectations(windows, definition):
+def pressure_expectations(windows, definition, duration):
     """Independently reconcile pressure, severity, strict rollup and headline count."""
+    high_threshold = (definition.high_threshold_300
+                      if duration == 300 and definition.high_threshold_300 is not None
+                      else definition.high_threshold)
     for start, rows in windows:
         by_node = defaultdict(list)
         for (grain, node, direction), metrics in rows.items():
@@ -291,13 +298,13 @@ def pressure_expectations(windows, definition):
             metrics = rows["intersection", node, None]
             metrics["_pressure_value"] = score
             metrics["worst_pressure_direction"] = [node, winner] if winner else None
-            if score is not None and score >= Decimal(str(definition.high_threshold)):
+            if score is not None and score >= Decimal(str(high_threshold)):
                 high.append(node)
         for metrics in rows.values():
             if "_pressure_value" not in metrics:
                 continue
             score = metrics.pop("_pressure_value")
-            severity = ("HIGH" if score >= Decimal(str(definition.high_threshold)) else
+            severity = ("HIGH" if score >= Decimal(str(high_threshold)) else
                         "MODERATE" if score >= Decimal(str(definition.moderate_threshold)) else "LOW") if score is not None else None
             metrics["pressure_score"] = dict(value=float(score) if score is not None else None, severity=severity)
         if rows:
@@ -357,7 +364,7 @@ def main():
     for duration in (60, 300):
         windows = list(expected_windows(schedule, cutoff, samples, duration))
         if definition is not None:
-            pressure_expectations(windows, definition)
+            pressure_expectations(windows, definition, duration)
         directions = [metrics for _, rows in windows for (grain, _, _), metrics in rows.items()
                       if grain == "direction"]
         pressure_pairs = [(row["occupancy_mean"]["value"], row["stopped_ratio"]["value"]) for row in directions
