@@ -453,6 +453,8 @@ class CoreWorkLedger:
             self._suppress(db, entry, run_key, receipt_id)
         elif disposition == "BUNDLE_VALID":
             self._accept(db, entry, run_key, receipt_id)
+        elif disposition == "ANALYTICS_ONLY":
+            pass  # Transport evidence only: no snapshot member/window/reward.
         else:
             suppression = db.execute("SELECT * FROM core_suppression WHERE event_id=?",
                                      (entry.event_id,)).fetchone()

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any, Optional, Union
 
-from contracts.traffic_observation import canonical_json, validate_observation
+from contracts.traffic_observation import canonical_json, validate_observation, is_analytics_only
 from de.silver.archive_resolver import VerifiedRunContext
 
 from de.silver.contracts import parse_urn_id
@@ -43,6 +43,8 @@ def build_v1_fact_rows(event: dict[str, Any], context: VerifiedRunContext,
     """
     validate_observation(event)
     context.validate_event(event)
+    if is_analytics_only(event):
+        return dict(traffic=[], signal=[], intersection=[])
     payload = event["payload"]
     required_provenance = (
         "bronze_semantic_revision", "bronze_canonical_hash", "source_raw_ingestion_id",

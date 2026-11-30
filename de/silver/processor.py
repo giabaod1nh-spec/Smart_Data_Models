@@ -19,6 +19,7 @@ from de.silver.checkpoint_store import (
 )
 from de.silver.config import BACKOFF_SCHEDULE_SEC, DestinationMode, ProcessorState, SilverSettings, SourceStream
 from de.silver.fact_builders import build_v1_fact_rows
+from de.silver.analytics import build_analytics_rows, FACT_TABLES, ANALYTICS_TABLES, SOURCE_TABLE
 from de.silver.dimension_builders import build_v1_dimensions
 from de.silver.source_binding import SourceBoundaryChangedError, SourceVerificationError, verify_bronze_source
 from de.silver.archive_resolver import ArchiveResolver, ArchiveIntegrityError
@@ -388,6 +389,24 @@ class SilverProcessor:
             for key, group in groupby(pending, key=lambda row: (
                     row["source_kind"], row["source_sequence"], row["event_id"], row["target_table"])):
                 obligations = list(group)
+                if key[-1] in FACT_TABLES and hasattr(self.repo, "reconcile_analytics_rows"):
+                    rows = [json.loads(item["expected_json"]) for item in obligations]
+                    if any(item["status"] == "FAULT" for item in obligations):
+                        raise CheckpointError("frozen analytics obligation has a permanent fault")
+                    try:
+                        found = self.repo.reconcile_analytics_rows(key[-1], rows, replay_run_id=replay_run_id)
+                        missing = [row for row, present in zip(rows, found, strict=True) if not present]
+                        if missing:
+                            self.repo.insert_v1_rows(key[-1], missing, replay_run_id=replay_run_id)
+                            if not all(self.repo.reconcile_analytics_rows(key[-1], missing, replay_run_id=replay_run_id)):
+                                raise RuntimeError("analytics insert is not visible")
+                    except Exception as exc:
+                        for item in obligations:
+                            self.checkpoint.record_v1_obligation_failure(item, exc,
+                                permanent=isinstance(exc, FactBusinessKeyConflictError))
+                        raise
+                    verified.extend(obligations)
+                    continue
                 if (key[-1] in V1_DIRECTION_TABLES
                         and 1 < len(obligations) <= V1_DIRECTION_BATCH_LIMIT
                         and all(item["status"] != "FAULT" for item in obligations)
@@ -415,6 +434,22 @@ class SilverProcessor:
         finally:
             timed("ack_obligations", self.checkpoint.reconcile_v1_obligations, verified)
         return len(pending)
+
+    def materialize_v1_analytics(self, change, current, context):
+        event = current["event"]
+        if "analytics" not in event["payload"]:
+            return
+        if not self.checkpoint.conn.execute("SELECT 1 FROM silver_v1_obligation WHERE namespace=? "
+                "AND source_kind='changes' AND source_sequence=? AND target_table=?",
+                (self.settings.namespace, change["change_sequence"], SOURCE_TABLE)).fetchone():
+            normalized = dict(change, namespace=self.settings.v1_source_namespace)
+            try:
+                rows = build_analytics_rows(event, context, current, normalized, _utc_str())
+            except ValueError as exc:
+                raise CheckpointError(f"INVALID_ANALYTICS_RECORD: {exc}") from exc
+            self.checkpoint.freeze_v1_analytics(self.settings.namespace, change["change_sequence"], event["eventId"], rows)
+        while self.checkpoint.pending_v1_obligations(self.settings.namespace, 100):
+            self.recover_v1_obligations(100)
 
     def _recover_v1_directions(self, target, obligations, replay_run_id, verified):
         rows = [json.loads(item["expected_json"]) for item in obligations]
@@ -503,10 +538,21 @@ class SilverProcessor:
         context = timed("archive_resolve", archive_resolver.resolve,
                         event["simulationRunId"], event["topologyDigest"])
         timed("archive_validate_event", context.validate_event, event)
+        SilverProcessor.materialize_v1_analytics(self, change, current, context)
+        from contracts.traffic_observation import is_analytics_only
+        if is_analytics_only(event):
+            # Reuse the existing local disposition transaction; a naked cursor
+            # advance is correctly rejected by checkpoint integrity checks.
+            self.checkpoint.record_v1_replay_skip(namespace, "changes", sequence,
+                change["event_id"], cursors["generation"], reason="ANALYTICS_ONLY",
+                evidence=dict(simulation_run_id=event["simulationRunId"],
+                    topology_digest=event["topologyDigest"], revision=change["revision"],
+                    content_hash=change["content_hash"]))
+            return
         timed("lifecycle_register", lifecycle.register_verified, context)
         existing = self.checkpoint.conn.execute(
             "SELECT 1 FROM silver_v1_obligation WHERE namespace=? AND source_kind='changes' "
-            "AND source_sequence=? LIMIT 1", (namespace, sequence)).fetchone()
+            "AND source_sequence=? AND target_table='silver_event_validity_v1' LIMIT 1", (namespace, sequence)).fetchone()
         if not existing:
             deliveries = json.loads(current["primary_delivery"]["expected_json"])
             primary = next((item["row"] for item in deliveries

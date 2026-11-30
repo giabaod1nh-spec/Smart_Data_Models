@@ -40,6 +40,7 @@ class SumoBackend:
         v1_observations: bool = False,
         v1_publishing: bool = False,
         behavior_experiment: Optional[dict] = None,
+        analytics_measurements: bool = False,
     ):
         if v1_publishing and not v1_observations:
             raise ValueError("V1 publishing requires V1 observation generation")
@@ -59,6 +60,8 @@ class SumoBackend:
         self.command_registry = None
         self.commands = CommandQueue()
         self.trips = TripCollector()
+        self.analytics_measurements = analytics_measurements
+        self.analytics = None
 
         self.signals: Dict[str, SumoSignalController] = {}
         self.scenarios: Dict[str, SumoScenarioManager] = {}
@@ -179,6 +182,7 @@ class SumoBackend:
                 topo_hash = None
         run_dir = cfg.ARTIFACTS_DIR / "runs" / self.simulation_run_id
         run_dir.mkdir(parents=True, exist_ok=True)
+        self.run_manifest_path = run_dir / "run_manifest.json"
         if not self.v1_observations_enabled and cat_path.is_file():
             dest_cat = run_dir / "network_topology_catalog.json"
             shutil.copy2(cat_path, dest_cat)
@@ -266,6 +270,25 @@ class SumoBackend:
                                             if self.v1_topology_context and self.v1_topology_context.archive_ready else None),
             run_generation=self.v1_run_generation,
             run_status="READY" if self.v1_publishing else None,
+            measurement_metadata=({
+                "measurement_profile": "tccs-source-v1",
+                "transport": "OBSERVATION_V1_OUTBOX" if self.v1_publishing else "DEBUG_ONLY",
+                "traffic_condition": self.runtime.demand._condition_name or (
+                    "NORMAL" if self.runtime.state.demand_profile_id == "normal" else None),
+                "supported_conditions": sorted(cfg.RESEARCH_TRAFFIC_CONDITIONS),
+                "controller_identity": {"strategy": self.control_mode, "git_commit_reference": "git_commit",
+                                        "model_checkpoint": None, "controller_seed": None},
+                "network_identity_reference": "assets.net_file.sha256",
+                "demand_profile_identity": {"profile": self.runtime.state.demand_profile_id,
+                                            "config_hash": reg.config_hash},
+                "vehicle_composition_identity": reg.export_effective_config().get("composition"),
+                "simulation_step_length": self.behavior_experiment.get("step_length", cfg.SUMO_STEP_LENGTH),
+                "observation_interval_sec": self._cache_interval_sec,
+                "warmup_duration": cfg.WARMUP_SEC,
+                "evaluation_start": cfg.WARMUP_SEC, "evaluation_end": cfg.SIM_END_SEC,
+                "planned_cutoff": cfg.SIM_END_SEC, "actual_cutoff_source": "analytics scenario_events.CUTOFF",
+                "status": "MEASUREMENT_ONLY_NOT_EXPERIMENT_ACCEPTANCE",
+            } if self.analytics_measurements else None),
         )
         if self.v1_publishing:
             read_verified_v1_manifest(
@@ -306,6 +329,15 @@ class SumoBackend:
         if os.getenv("SUMO_STEP_LENGTH"):
             sumo_cmd.extend(["--step-length", str(cfg.SUMO_STEP_LENGTH)])
 
+        if self.analytics_measurements:
+            from observation.analytics_collector import MeasurementCollector
+            self.analytics = MeasurementCollector(self.simulation_run_id, run_dir, net_path,
+                                                  self.publish_nodes, self.trips, self.runtime,
+                                                  outbox_mode=self.v1_publishing)
+            sumo_cmd.extend(["--tripinfo-output", str(self.analytics.tripinfo_path),
+                             "--tripinfo-output.write-unfinished", "true",
+                             "--tripinfo-output.write-undeparted", "true"])
+
         self.research_sumo_command = list(sumo_cmd)
         log.info("Starting SUMO: %s", " ".join(sumo_cmd))
         try:
@@ -335,6 +367,13 @@ class SumoBackend:
             for signal in self.signals.values():
                 signal.initialize(traci)
             self.runtime.on_start(traci)
+            if self.analytics is not None:
+                from runtime.run_manifest import _sha256_file
+                self.analytics.start(traci, self.simulation_time_sec)
+                self.analytics.accumulator.add("scenario_events", dict(kind="RUN_STARTED",
+                    simulation_time=self.simulation_time_sec, simulation_step_length=traci.simulation.getDeltaT(),
+                    sumo_command=list(sumo_cmd),
+                    runtime_route_files=[dict(path=p, sha256=_sha256_file(Path(p))) for p in routes.split(",")]))
             if self.v1_publishing:
                 self.v1_run_registry.activate(self.run_manifest)
                 self.run_manifest["runStatus"] = "RUNNING"
@@ -418,10 +457,14 @@ class SumoBackend:
             log.debug("pre_step_actuators: %s", e)
 
         # --- simulationStep ---
+        if self.analytics is not None:
+            self.analytics.observe_signals(traci, self.simulation_time_sec, "AFTER_PRE_STEP_COMMANDS")
         phases.append("simulationStep")
         try:
             traci.simulation_step()
             self._completed_simulation_steps += 1
+            if self.analytics is not None:
+                self.analytics.after_step(traci, float(traci.simulation.getTime()))
         except Exception:
             self._runtime_state = SimulationRuntimeState.FAILED
             raise
@@ -445,6 +488,9 @@ class SumoBackend:
         # --- ADAPTIVE mode: DQN agents decide every decision_interval_sec ---
         if self.control_mode == "ADAPTIVE" and self._rl_controller is not None:
             self._rl_controller.maybe_tick(self)
+        if self.analytics is not None:
+            self.analytics.observe_signals(traci, self.simulation_time_sec, "AFTER_POST_STEP_CONTROLLERS")
+            self.analytics.scenario_events(self.simulation_time_sec, self.control_mode)
 
         # --- live vehicle stream (throttled; never blocks TraCI on WS I/O) ---
         if cfg.LIVE_STREAM_ENABLED:
@@ -479,6 +525,10 @@ class SumoBackend:
             or self._last_obs_sim_t < 0
         )
         if do_observe:
+            if self.analytics is not None:
+                self.analytics.sample_lanes(traci, self.simulation_time_sec)
+                if not self.analytics.outbox_mode:
+                    self.analytics.export()
             phases.append("post_step_observation")
             self._observation_seq += 1
             obs_seq = self._observation_seq
@@ -542,6 +592,8 @@ class SumoBackend:
                     simulation_step=self._completed_simulation_steps,
                     cycle_sequence=obs_seq,
                 )
+                if self.last_v1_cycle.success:
+                    self._last_successful_v1_cycle = self.last_v1_cycle
                 if not self.last_v1_cycle.success:
                     failure = (self.last_v1_cycle.failure_code, self.last_v1_cycle.failure_reason)
                     if failure != self._last_v1_failure_logged:
@@ -575,6 +627,15 @@ class SumoBackend:
     def stop(self) -> None:
         if self._traci is not None:
             self._runtime_state = SimulationRuntimeState.STOPPING
+            analytics_error = None
+            if self.analytics is not None:
+                try:
+                    self.analytics.finalize_before_close(self._traci,
+                        float(self._traci.simulation.getTime()), self.control_mode)
+                except Exception as exc:
+                    analytics_error = exc
+                    self.analytics.collection_errors.append(str(exc))
+                    log.exception("Terminal measurement capture failed")
             try:
                 self.runtime.clear_conditions(self._traci)
             except Exception as e:
@@ -589,10 +650,16 @@ class SumoBackend:
                 log.info("TraCI closed.")
             except Exception as e:
                 log.warning("traci.close() error: %s", e)
+                if self.analytics is not None:
+                    self.analytics.collection_errors.append(str(e))
             finally:
                 self._traci = None
                 self._started = False
                 self._runtime_state = SimulationRuntimeState.STOPPED
+            if self.analytics is not None:
+                self.analytics.reconcile_after_close()
+            if analytics_error is not None:
+                raise RuntimeError("Terminal measurements incomplete") from analytics_error
 
     def set_v1_run_status(self, status: str, *, failed_cycle=None, reason: str | None = None) -> None:
         """Record the run outcome outside the observation-only Kafka topic."""

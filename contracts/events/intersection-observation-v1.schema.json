@@ -85,7 +85,8 @@
         },
         "probable_causes": {"type": "array", "items": {"$ref": "#/$defs/cause"}},
         "anomaly_score": {"type": "number"},
-        "anomaly_label": {"type": "string"}
+        "anomaly_label": {"type": "string"},
+        "analytics": {"$ref": "#/$defs/analytics"}
       }, "additionalProperties": false
     }
   },
@@ -162,6 +163,1225 @@
           }, "additionalProperties": false
         }
       }, "additionalProperties": false
+    },
+    "analyticsJson": {
+      "oneOf": [
+        {
+          "type": [
+            "null",
+            "boolean",
+            "number",
+            "string"
+          ]
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/analyticsJson"
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/analyticsJson"
+          }
+        }
+      ]
+    },
+    "analytics_lane_samples": {
+      "type": "object",
+      "properties": {
+        "record_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "simulation_time": {
+          "type": "number",
+          "minimum": 0
+        },
+        "lane_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "measurement_zone_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "zone_length_m": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "scopes": {
+          "$ref": "#/$defs/analyticsJson"
+        },
+        "vehicle_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "vehicle_count_by_class": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "speed_sum_all_kmh": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "valid_speed_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "occupancy_percent": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "occupancy_native_value": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "occupancy_native_unit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occupancy_method": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occupancy_scope": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "measurement_method": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actual_queued_vehicle_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "queued_vehicle_count_by_class": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "queue_spatial_length_m": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "queue_censored": {
+          "type": "boolean"
+        },
+        "queue_bound": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "queue_measurement_method": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "queue_scope": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "record_id",
+        "simulation_time",
+        "lane_id",
+        "vehicle_count",
+        "speed_sum_all_kmh",
+        "valid_speed_count",
+        "measurement_method"
+      ],
+      "additionalProperties": false
+    },
+    "analytics_crossings": {
+      "type": "object",
+      "properties": {
+        "record_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "simulation_time": {
+          "type": "number",
+          "minimum": 0
+        },
+        "vehicle_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "vehicle_class": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_role": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "crossing_type": {
+          "enum": [
+            "APPROACH_ARRIVAL",
+            "STOP_LINE_CROSSING",
+            "INTERSECTION_DEPARTURE"
+          ]
+        },
+        "boundary_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "intersection_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "approach_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lane_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "movement_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "visit_index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "time_lower_bound": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "time_upper_bound": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "measurement_method": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "quality": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "record_id",
+        "simulation_time",
+        "vehicle_id",
+        "crossing_type",
+        "boundary_id",
+        "intersection_id",
+        "lane_id",
+        "measurement_method",
+        "quality"
+      ],
+      "additionalProperties": false
+    },
+    "analytics_signal_intervals": {
+      "type": "object",
+      "properties": {
+        "record_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "simulation_time": {
+          "type": "number",
+          "minimum": 0
+        },
+        "tls_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "link_index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "intersection_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "approach_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lane_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "outgoing_lane": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "outgoing_edge": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "direction": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "movement_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "signal_state": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1
+        },
+        "start_time": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "end_time": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "duration_sec": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "partial_interval": {
+          "type": "boolean"
+        },
+        "left_censored": {
+          "type": "boolean"
+        },
+        "right_censored": {
+          "type": "boolean"
+        },
+        "observation_point": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "record_id",
+        "simulation_time",
+        "tls_id",
+        "link_index",
+        "movement_id",
+        "signal_state",
+        "start_time",
+        "end_time",
+        "duration_sec",
+        "partial_interval"
+      ],
+      "additionalProperties": false
+    },
+    "analytics_residual_queues": {
+      "type": "object",
+      "properties": {
+        "record_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "simulation_time": {
+          "type": "number",
+          "minimum": 0
+        },
+        "tls_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "link_index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "lane_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "green_end_time": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "scope": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "observation_point": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actual_queued_vehicle_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "queued_vehicle_count_by_class": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "queue_spatial_length_m": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "queue_censored": {
+          "type": "boolean"
+        },
+        "queue_bound": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "queue_measurement_method": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "queue_scope": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "record_id",
+        "simulation_time",
+        "tls_id",
+        "link_index",
+        "lane_id",
+        "actual_queued_vehicle_count",
+        "queued_vehicle_count_by_class",
+        "queue_measurement_method"
+      ],
+      "additionalProperties": false
+    },
+    "analytics_lifecycle": {
+      "type": "object",
+      "properties": {
+        "record_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "simulation_time": {
+          "type": "number",
+          "minimum": 0
+        },
+        "vehicle_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "vehicle_class": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "planned_departure_time": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "actual_departure_time": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "arrival_time": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "travel_time_sec": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "waiting_time_sec": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "time_loss_sec": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "departure_delay_sec": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "teleport_flag": {
+          "type": "boolean"
+        },
+        "source_role": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "outcome": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "first_observed_time": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "quality": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "last_observed_time_loss_sec": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "last_observed_time": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "arrival_observed_time": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cutoff": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "demand_state": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "scheduled_departure_time": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "error": {
+          "$ref": "#/$defs/analyticsJson"
+        }
+      },
+      "required": [
+        "record_id",
+        "simulation_time",
+        "vehicle_id",
+        "outcome",
+        "source_role"
+      ],
+      "additionalProperties": false
+    },
+    "analytics_scenario_events": {
+      "type": "object",
+      "properties": {
+        "record_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "simulation_time": {
+          "type": "number",
+          "minimum": 0
+        },
+        "kind": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "node": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "condition": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "phase": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "time_s": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "demand": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "disturbance": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "applied_profile": {
+          "$ref": "#/$defs/analyticsJson"
+        },
+        "actual_start_time": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "actual_end_time": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "affected_intersection": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "affected_lane": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "affected_edges": {
+          "$ref": "#/$defs/analyticsJson"
+        },
+        "config": {
+          "$ref": "#/$defs/analyticsJson"
+        },
+        "modifiers": {
+          "$ref": "#/$defs/analyticsJson"
+        },
+        "lane": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "position_m": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "synthetic_vehicles": {
+          "$ref": "#/$defs/analyticsJson"
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "restored": {
+          "type": "boolean"
+        },
+        "approximation": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "control_strategy": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "traffic_condition": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "demand_condition": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "per_node_conditions": {
+          "$ref": "#/$defs/analyticsJson"
+        },
+        "demand_profile": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "simulation_step_length": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "sumo_command": {
+          "$ref": "#/$defs/analyticsJson"
+        },
+        "runtime_route_files": {
+          "$ref": "#/$defs/analyticsJson"
+        },
+        "incident_states": {
+          "$ref": "#/$defs/analyticsJson"
+        },
+        "crossing_quality_counts": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "required": [
+        "record_id",
+        "simulation_time"
+      ],
+      "additionalProperties": false
+    },
+    "analytics_quality_events": {
+      "type": "object",
+      "properties": {
+        "record_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "simulation_time": {
+          "type": "number",
+          "minimum": 0
+        },
+        "vehicle_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "previous_lane": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lane_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "time_lower_bound": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "time_upper_bound": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "quality": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "record_id",
+        "simulation_time",
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "analytics_trip_outcomes": {
+      "type": "object",
+      "properties": {
+        "record_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "simulation_time": {
+          "type": "number",
+          "minimum": 0
+        },
+        "vehicle_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "vehicle_class": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "planned_departure_time": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "actual_departure_time": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "arrival_time": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "travel_time_sec": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "waiting_time_sec": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "time_loss_sec": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "departure_delay_sec": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "teleport_flag": {
+          "type": "boolean"
+        },
+        "source_role": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "outcome": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "first_observed_time": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "quality": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "last_observed_time_loss_sec": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "last_observed_time": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "arrival_observed_time": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "revision": {
+          "const": 2
+        },
+        "cutoff": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "demand_state": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "scheduled_departure_time": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "error": {
+          "$ref": "#/$defs/analyticsJson"
+        },
+        "sumo_departure_delay_sec": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "native_vtype": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "vaporized_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "record_id",
+        "simulation_time",
+        "vehicle_id",
+        "outcome",
+        "source_role",
+        "quality",
+        "revision"
+      ],
+      "additionalProperties": false
+    },
+    "analytics": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "measurement_profile": {
+          "const": "tccs-source-v1"
+        },
+        "scope": {
+          "const": "NETWORK"
+        },
+        "owner_intersection_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "snapshot_role": {
+          "enum": [
+            "PRIMARY",
+            "DRAIN"
+          ]
+        },
+        "batch_sequence": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "lane_samples": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/analytics_lane_samples"
+          }
+        },
+        "crossings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/analytics_crossings"
+          }
+        },
+        "signal_intervals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/analytics_signal_intervals"
+          }
+        },
+        "residual_queues": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/analytics_residual_queues"
+          }
+        },
+        "lifecycle": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/analytics_lifecycle"
+          }
+        },
+        "scenario_events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/analytics_scenario_events"
+          }
+        },
+        "quality_events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/analytics_quality_events"
+          }
+        },
+        "trip_outcomes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/analytics_trip_outcomes"
+          }
+        },
+        "terminal": {
+          "type": "object",
+          "properties": {
+            "run_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "actual_cutoff": {
+              "type": "number",
+              "minimum": 0
+            },
+            "last_batch_sequence": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "expected_record_counts": {
+              "type": "object",
+              "properties": {
+                "lane_samples": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "crossings": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "signal_intervals": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "residual_queues": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "lifecycle": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "scenario_events": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "quality_events": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "trip_outcomes": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "lane_samples",
+                "crossings",
+                "signal_intervals",
+                "residual_queues",
+                "lifecycle",
+                "scenario_events",
+                "quality_events",
+                "trip_outcomes"
+              ],
+              "additionalProperties": false
+            },
+            "source_capture_complete": {
+              "type": "boolean"
+            },
+            "collection_errors": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "required": [
+            "run_id",
+            "actual_cutoff",
+            "last_batch_sequence",
+            "expected_record_counts",
+            "source_capture_complete",
+            "collection_errors"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "version",
+        "measurement_profile",
+        "scope",
+        "owner_intersection_id",
+        "snapshot_role",
+        "batch_sequence",
+        "lane_samples",
+        "crossings",
+        "signal_intervals",
+        "residual_queues",
+        "lifecycle",
+        "scenario_events",
+        "quality_events",
+        "trip_outcomes"
+      ],
+      "additionalProperties": false
     }
   }
 }

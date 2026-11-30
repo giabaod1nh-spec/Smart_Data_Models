@@ -180,6 +180,21 @@ def drain(p, rounds=150):
         pytest.fail("Foundation did not reach an idle cycle")
 
 
+def test_analytics_only_is_acknowledged_without_snapshot_members(local):
+    _, source = local
+    entry = source.event("analytics-carrier", 10)
+    source.changes[0] = replace(entry, effective_disposition="ANALYTICS_ONLY",
+                                canonical_bundle=None, bundle_hash=None)
+    processor, lock = open_core(local)
+    try:
+        drain(processor)
+        assert processor.store.cursors()["CHANGE"] == 1
+        assert processor.store.conn.execute("SELECT count(*) FROM core_event").fetchone()[0] == 0
+        assert processor.store.conn.execute("SELECT disposition FROM core_transition").fetchone()[0] == "ANALYTICS_ONLY"
+    finally:
+        release(processor, lock)
+
+
 def test_lane_metrics_separate_executed_calls_from_backoff(local):
     processor, lock = open_core(local)
     try:

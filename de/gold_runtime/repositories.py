@@ -448,6 +448,74 @@ class GoldClickHouseRepository:
         }
 
 
+    # -- Canonical analytics extension (migration 010, same database/client) -----
+
+    def verify_analytics_schema(self):
+        required = {"gold_analytics_rows_v1", "gold_analytics_publications_v1",
+                    "gold_analytics_publication_status_v1", "gold_analytics_published_v1",
+                    "gold_lane_metrics", "gold_movement_metrics", "gold_direction_metrics",
+                    "gold_intersection_metrics", "gold_network_metrics", "gold_run_metrics", "gold_run_catalog"}
+        found = self.client.query("SELECT name FROM system.tables WHERE database={db:String} "
+                                  "AND name IN {names:Array(String)}",
+                                  parameters=dict(db=self.database, names=sorted(required)))
+        if {r[0] for r in found.result_rows} != required:
+            raise SchemaMismatchError("Apply migration 010_create_gold_analytics_v1.sql")
+
+    def _analytics_marker(self, run, result, state, signature="", rows=0, rows_signature="", reason=""):
+        # Serialized by the existing Gold OS lock, including completed-run CLI work.
+        last = self.client.query(f"SELECT max(revision) FROM {self.database}.gold_analytics_publications_v1 "
+                                 "WHERE simulation_run_id={run:String}", parameters={"run": run}).result_rows[0][0]
+        revision = int(last or 0) + 1
+        self.client.insert(f"{self.database}.gold_analytics_publications_v1",
+            [[run, revision, result, state, signature, rows, rows_signature, reason]],
+            column_names=["simulation_run_id", "revision", "result_id", "state", "source_signature",
+                          "expected_rows", "rows_signature", "reason"],
+            settings={"async_insert": 0, "wait_end_of_query": 1})
+
+    def revoke_analytics(self, run, reason):
+        self._analytics_marker(run, "", "REVOKED", reason=reason)
+
+    def begin_analytics(self, run, result, signature):
+        self._analytics_marker(run, result, "WRITING", signature)
+
+    def analytics_is_published(self, run, result):
+        found = self.client.query(f"SELECT count() FROM {self.database}.gold_analytics_publication_status_v1 "
+            "WHERE simulation_run_id={run:String} AND result_id={result:String} AND publication_status='PUBLISHED'",
+            parameters=dict(run=run, result=result))
+        return found.result_rows[0][0] == 1
+
+    def write_analytics_row(self, run, result, row):
+        from de.silver.analytics import digest
+        from contracts.traffic_observation import canonical_json
+        row_id = digest([row[k] for k in ("grain", "scope_id", "window_start", "window_end", "purpose")])
+        body, row_hash = canonical_json(row), digest(row)
+        existing = self.client.query(f"SELECT DISTINCT row_hash,row_payload_json FROM {self.database}.gold_analytics_rows_v1 "
+            "WHERE simulation_run_id={run:String} AND result_id={result:String} AND row_id={row:String} LIMIT 2",
+            parameters=dict(run=run, result=result, row=row_id)).result_rows
+        if existing:
+            if len(existing) != 1 or (_cell(existing[0][0]), _cell(existing[0][1])) != (row_hash, body):
+                raise IdentityConflictError("deterministic Gold result contains divergent row")
+            return
+        self.client.insert(f"{self.database}.gold_analytics_rows_v1", [[run, result, row_id, row_hash, body]],
+            column_names=["simulation_run_id", "result_id", "row_id", "row_hash", "row_payload_json"],
+            settings={"async_insert": 0, "wait_end_of_query": 1})
+
+    def publish_analytics(self, run, result, signature, expected_rows):
+        # Verify the entire logical row set through CH, not physical duplicate counts.
+        rows = self.client.query(f"SELECT row_count,rows_signature FROM {self.database}.gold_analytics_result_signatures_v1 "
+            "WHERE simulation_run_id={run:String} AND result_id={result:String}",
+            parameters=dict(run=run, result=result)).result_rows
+        if len(rows) != 1 or rows[0][0] != expected_rows:
+            raise IdentityConflictError("Gold row set is incomplete or divergent")
+        current = self.client.query(f"SELECT source_signature FROM {self.database}.gold_analytics_source_signatures_v1 "
+            "WHERE simulation_run_id={run:String}", parameters={"run": run}).result_rows
+        if current != [(signature,)]:
+            raise IdentityConflictError("ClickHouse source signature differs from verified Silver authority")
+        self._analytics_marker(run, result, "PUBLISHED", signature, expected_rows, rows[0][1])
+        if not self.analytics_is_published(run, result):
+            raise IdentityConflictError("published Gold SQL boundary failed verification")
+
+
 def _group_by_model(rows: Sequence[Any]) -> dict[str, list[Any]]:
     grouped: dict[str, list[Any]] = {}
     reverse = {model.__name__: table for table, model in FACT_MODEL_BY_TABLE.items()}

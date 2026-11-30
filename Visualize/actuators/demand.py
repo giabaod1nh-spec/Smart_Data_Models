@@ -70,6 +70,7 @@ class ScenarioDemandActuator:
 
     def __init__(self, seed: int = 42):
         self.seed = int(seed)
+        self.measurement_sink = None  # Passive opt-in lifecycle observer.
         self.profile_id: str = "normal"
         self.default_profile_id: str = "normal"
         self.node_profiles: Dict[str, str] = {}
@@ -311,6 +312,9 @@ class ScenarioDemandActuator:
                     self._research_requested += 1
                     self._movement_requested[request.route_key] = self._movement_requested.get(request.route_key, 0) + 1
                     self._research_states[vid] = "application_pending"
+                    if self.measurement_sink is not None:
+                        self.measurement_sink(vid, "REQUESTED_PENDING", self._clock,
+                                              scheduled_departure_time=scheduled)
                     if public_delta:
                         bucket.scheduled += 1
                         bucket.pending += 1
@@ -327,6 +331,9 @@ class ScenarioDemandActuator:
                     break
                 self._retry_requests[sid] = request
                 if self._try_insert(traci_module, sid, bucket):
+                    if self.measurement_sink is not None:
+                        self.measurement_sink(vid, "INSERTION_PENDING", self._clock,
+                                              attempt=self._attempts.get(vid))
                     queue.popleft()
                     self._deferred_until.pop(vid,None)
                     inserted += 1
@@ -335,6 +342,10 @@ class ScenarioDemandActuator:
                         bucket.inserted += 1
                         self.stats["inserted_total"] += 1
                 else:
+                    if self.measurement_sink is not None:
+                        self.measurement_sink(vid, "INSERTION_ATTEMPT_FAILED", self._clock,
+                            attempt=self._attempts.get(vid), retryable=True,
+                            error=self._request_errors.get(vid))
                     backoff = float(policy.get("retry_backoff_s", .25))
                     temporary = bool(self._temporary_restrictions) and self._request_errors.get(vid,{}).get("category")=="temporary_route_restriction"
                     if temporary:

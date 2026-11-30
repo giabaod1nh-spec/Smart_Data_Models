@@ -161,6 +161,20 @@ def validate_observation(event: Mapping[str, Any]) -> None:
     if event["eventId"] != observation_event_id(run, node, cycle):
         raise ValueError("eventId does not match logical observation identity")
     payload = event["payload"]
+    analytics = payload.get("analytics")
+    if analytics is not None:
+        if analytics["owner_intersection_id"] != node:
+            raise ValueError("analytics must occur only on its owner observation")
+        terminal = analytics.get("terminal")
+        if terminal is not None and (analytics["snapshot_role"] != "DRAIN" or
+                terminal["run_id"] != run or terminal["last_batch_sequence"] != analytics["batch_sequence"]):
+            raise ValueError("terminal analytics identity/role mismatch")
+        records = [record for name in ("lane_samples", "crossings", "signal_intervals",
+                   "residual_queues", "trip_outcomes", "lifecycle", "scenario_events", "quality_events")
+                   for record in analytics[name]]
+        ids = [record["record_id"] for record in records]
+        if len(ids) != len(set(ids)):
+            raise ValueError("duplicate analytics record identity in batch")
     if payload["simulation_run_id"] != run or payload["node_id"] != node:
         raise ValueError("payload identity differs from envelope identity")
     if payload["scenario"] != event["scenarioId"]:
@@ -196,9 +210,12 @@ def assert_same_observation(original: Mapping[str, Any], retry: Mapping[str, Any
 def build_observation(
     snapshot: Mapping[str, Any], *, cycle_sequence: int, simulation_step: int,
     captured_at: str | None = None, topology_digest: str | None = None,
+    analytics: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build from an already captured snapshot, never invent capture metadata."""
     payload = select_v1_payload(snapshot)
+    if analytics is not None:
+        payload["analytics"] = copy.deepcopy(analytics)
     run = payload.get("simulation_run_id")
     node = payload.get("node_id")
     if not isinstance(run, str) or not isinstance(node, str):
@@ -220,3 +237,7 @@ def build_observation(
     }
     validate_observation(event)
     return event
+
+
+def is_analytics_only(event: Mapping[str, Any]) -> bool:
+    return event.get("payload", {}).get("analytics", {}).get("snapshot_role") == "DRAIN"

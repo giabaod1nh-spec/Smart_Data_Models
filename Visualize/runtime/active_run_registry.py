@@ -73,6 +73,12 @@ class ActiveRunRegistry:
                 expected = int(db.execute("SELECT COALESCE(MAX(generation), 0) + 1 FROM runs").fetchone()[0])
                 if generation != expected:
                     raise ValueError(f"run generation {generation} is stale; next is {expected}")
+                if manifest.get("measurement", {}).get("transport") == "OBSERVATION_V1_OUTBOX":
+                    # A superseded source cannot recover its unpersisted SUMO RAM.
+                    # Already-committed Outbox rows remain independently deliverable.
+                    db.execute("UPDATE runs SET status='INCOMPLETE', updated_at=? "
+                               "WHERE generation=(SELECT generation FROM live_selection WHERE singleton=1) "
+                               "AND status='RUNNING'", (now,))
                 db.execute(
                     "INSERT INTO runs VALUES (?, ?, ?, ?, ?, ?)",
                     (generation, manifest["simulationRunId"], identity, "RUNNING", now, now),

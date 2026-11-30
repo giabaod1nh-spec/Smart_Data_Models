@@ -107,7 +107,7 @@ class RunIdentity:
     manifest_identity: str
 
 
-Disposition = Literal["BUNDLE_VALID", "SUPERSEDED_BY_CONFLICT", "CONFLICTED"]
+Disposition = Literal["BUNDLE_VALID", "SUPERSEDED_BY_CONFLICT", "CONFLICTED", "ANALYTICS_ONLY"]
 
 
 @dataclass(frozen=True, kw_only=True)

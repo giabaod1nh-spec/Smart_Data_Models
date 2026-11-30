@@ -25,6 +25,7 @@ from de.silver.models import (
     SilverLedgerEntry,
     SilverQuarantineEntry,
 )
+from de.silver.analytics import ANALYTICS_TABLES, FACT_TABLES, SOURCE_TABLE
 
 # ── Exception taxonomy (Plan 3 §12.3) ───────────────────────────────────────
 
@@ -74,7 +75,7 @@ V1_TABLES = frozenset({
     "silver_topology_dimension_v1", "silver_run_topology_binding_v1",
     "silver_run_lifecycle_v1", "silver_event_validity_v1",
     "silver_invalidation_v1", "silver_quarantine_v1",
-})
+}) | ANALYTICS_TABLES
 V1_REPLAY_TABLES = frozenset(name.replace("_v1", "_replay_v1") for name in V1_TABLES)
 V1_KEY_COLUMNS = {
     "silver_traffic_observation_fact_v1": ("simulation_run_id", "topology_digest", "event_id", "intersection_id", "source_direction", "bronze_semantic_revision"),
@@ -88,6 +89,9 @@ V1_KEY_COLUMNS = {
     "silver_invalidation_v1": ("namespace", "invalidation_sequence", "event_id", "invalidation_id"),
     "silver_quarantine_v1": ("namespace", "failure_stage", "error_code", "created_at", "quarantine_id"),
 }
+V1_KEY_COLUMNS.update({name: (("namespace", "event_id", "bronze_semantic_revision") if name == SOURCE_TABLE else
+    ("namespace", "simulation_run_id", "family", "record_id", "event_id", "bronze_semantic_revision"))
+    for name in ANALYTICS_TABLES})
 V1_DIRECTION_TABLES = frozenset({
     "silver_traffic_observation_fact_v1",
     "silver_signal_state_fact_v1",
@@ -656,6 +660,8 @@ class SilverClickHouseRepository:
             raise SchemaMismatchError(f"Silver V1 tables missing: {sorted(missing)}")
         ddl = (Path(__file__).resolve().parents[1] / "migrations" /
                "008_create_silver_v1.sql").read_text(encoding="utf-8")
+        ddl += (Path(__file__).resolve().parents[1] / "migrations" /
+                "009_create_silver_analytics_v1.sql").read_text(encoding="utf-8")
         expected = {}
         for match in re.finditer(
                 r"CREATE TABLE IF NOT EXISTS smart_traffic\.(\w+)\s*\(\s*(.*?)\s*\)\s*ENGINE",
@@ -716,6 +722,9 @@ class SilverClickHouseRepository:
         """Return false for missing; raise on any conflicting same-key content."""
         from datetime import datetime
 
+        if table in FACT_TABLES:
+            return self.reconcile_analytics_rows(table, [expected], replay_run_id=replay_run_id)[0]
+
         if table not in V1_TABLES:
             raise InvalidTargetTableError(table)
         replay = replay_run_id is not None
@@ -747,6 +756,168 @@ class SilverClickHouseRepository:
         for values in result.result_rows:
             verify_v1_content(table, dict(zip(result.column_names, values)), expected_row)
         return bool(result.result_rows)
+
+    def reconcile_analytics_rows(self, table, rows, *, replay_run_id=None):
+        """Bounded batch lookup also detects record-ID and logical-grain conflicts."""
+        if table not in FACT_TABLES or not 1 <= len(rows) <= 100:
+            raise ValueError("invalid analytics reconciliation batch")
+        self._guard_mode(replay=replay_run_id is not None)
+        shared = {k: rows[0][k] for k in ("namespace", "simulation_run_id")}
+        if any(row[k] != v for row in rows for k, v in shared.items()):
+            raise ValueError("analytics batch spans runs")
+        for i, row in enumerate(rows):
+            for previous in rows[:i]:
+                if previous["family"] == row["family"] and (previous["record_id"] == row["record_id"] or
+                    previous["logical_key"] == row["logical_key"]) and previous["record_hash"] != row["record_hash"]:
+                    raise FactBusinessKeyConflictError("analytics batch contains conflicting logical measurements")
+        physical = table.replace("_v1", "_replay_v1") if replay_run_id is not None else table
+        predicate = "namespace={namespace:String} AND simulation_run_id={simulation_run_id:String} "
+        params = dict(shared, ids=[r["record_id"] for r in rows], keys=[r["logical_key"] for r in rows])
+        if replay_run_id is not None:
+            predicate += "AND replay_run_id={replay:String} "
+            params["replay"] = replay_run_id
+        result = self.client.query(f"SELECT * FROM {self.database}.{physical} WHERE " + predicate +
+            "AND (record_id IN {ids:Array(String)} OR logical_key IN {keys:Array(String)})", parameters=params)
+        actual = [{name: _normalize_v1_cell(name, value) for name, value in zip(result.column_names, values)}
+                  for values in result.result_rows]
+        found = []
+        for row in rows:
+            matching = [r for r in actual if r["family"] == row["family"] and
+                        (r["record_id"] == row["record_id"] or r["logical_key"] == row["logical_key"])]
+            if any(r["record_hash"] != row["record_hash"] or r["record_id"] != row["record_id"] or
+                   r["record_json"] != row["record_json"] for r in matching):
+                raise FactBusinessKeyConflictError("conflicting analytics record identity or logical grain")
+            owned = [r for r in matching if r["event_id"] == row["event_id"] and
+                     r["bronze_semantic_revision"] == row["bronze_semantic_revision"]]
+            for actual_row in owned:
+                verify_v1_content(table, actual_row, row)
+            found.append(bool(owned))
+        return found
+
+    def _analytics_parents(self, run_id):
+        """Use existing Bronze authority and Silver obligations, both SELECT-only."""
+        import sqlite3
+        from contextlib import closing
+        from de.bronze.checkpoint_store import V1SemanticReader
+        valid = []
+        with closing(V1SemanticReader(Path(self.settings.v1_bronze_path))) as bronze, sqlite3.connect(
+                Path(self.settings.checkpoint_path).resolve().as_uri() + "?mode=ro", uri=True) as silver:
+            after = ("", 0)
+            while True:
+                sources = self.client.query(f"SELECT event_id,bronze_semantic_revision,analytics_batch_sequence,terminal_json,bronze_change_sequence "
+                    f"FROM {self.database}.silver_analytics_valid_sources_v1 WHERE namespace={{ns:String}} "
+                    "AND simulation_run_id={run:String} AND (toString(event_id),bronze_semantic_revision)>({eid:String},{rev:UInt64}) "
+                    "ORDER BY event_id,bronze_semantic_revision LIMIT 1000",
+                    parameters=dict(ns=self.settings.v1_source_namespace, run=run_id, eid=after[0], rev=after[1]))
+                for eid, revision, seq, terminal, change_sequence in sources.result_rows:
+                    eid = _normalize_v1_cell("event_id", eid)
+                    current = bronze.current(self.settings.v1_source_namespace, eid)
+                    confirmed = silver.execute("SELECT 1 FROM silver_v1_obligation WHERE namespace=? AND source_kind='changes' "
+                        "AND source_sequence=? AND target_table=? AND event_id=? AND status='RECONCILED' LIMIT 1",
+                        (self.settings.namespace, change_sequence, SOURCE_TABLE, eid)).fetchone()
+                    if current is not None and current["state"] == "ACCEPTED" and current["revision"] == revision and confirmed:
+                        valid.append(dict(event_id=eid, revision=revision, sequence=seq, terminal=terminal))
+                    after = (eid, revision)
+                if len(sources.result_rows) < 1000:
+                    break
+        return valid
+
+    def read_analytics(self, run_id, family, *, start=None, end=None, limit=1000,
+                       after=None, parents=None, overlap=False):
+        """Canonical measurement rows for Gold; no KPI or snapshot bundle built."""
+        from de.silver.analytics import FAMILY_TABLES
+        if family not in FAMILY_TABLES or not 1 <= limit <= 10000:
+            raise ValueError("bounded analytics family read required")
+        parents = self._analytics_parents(run_id) if parents is None else parents
+        ids = [p["event_id"] for p in parents]
+        view = FAMILY_TABLES[family].replace("_fact_v1", "_v1")
+        params = dict(ns=self.settings.v1_source_namespace, run=run_id, family=family, ids=ids, limit=limit)
+        predicate = "namespace={ns:String} AND simulation_run_id={run:String} AND family={family:String} "
+        predicate += "AND hasAny(supporting_event_ids,{ids:Array(String)})"
+        if start is not None:
+            predicate += (" AND end_time>{start:Float64}" if overlap and family == "signal_intervals"
+                          else " AND measurement_time>={start:Float64}")
+            params["start"] = start
+        if end is not None:
+            predicate += (" AND start_time<{end:Float64}" if overlap and family == "signal_intervals"
+                          else " AND measurement_time<{end:Float64}")
+            params["end"] = end
+        if after is not None:
+            predicate += " AND (measurement_time,toString(record_id))>({after_time:Float64},{after_id:String})"
+            params.update(after_time=after[0], after_id=after[1])
+        result = self.client.query(f"SELECT * FROM {self.database}.{view} WHERE " + predicate +
+                                  " ORDER BY measurement_time,record_id LIMIT {limit:UInt64}", parameters=params)
+        rows = [{name: ([_normalize_v1_cell("event_id", eid) for eid in value]
+                        if name == "supporting_event_ids" else _normalize_v1_cell(name, value))
+                 for name, value in zip(result.column_names, row)} for row in result.result_rows]
+        for row in rows:
+            support = sorted(set(row["supporting_event_ids"]) & set(ids))
+            if row["event_id"] not in support:
+                # An authority invalidation may precede its CH mirror. Keep a
+                # record supported by another parent, and return valid lineage.
+                actual = self.client.query(f"SELECT * FROM {self.database}.{FAMILY_TABLES[family]} "
+                    "WHERE namespace={ns:String} AND simulation_run_id={run:String} AND family={family:String} "
+                    "AND record_id={id:String} AND event_id IN {support:Array(String)} ORDER BY event_id LIMIT 1",
+                    parameters=dict(ns=self.settings.v1_source_namespace, run=run_id, family=family,
+                                    id=row["record_id"], support=support))
+                if not actual.result_rows:
+                    raise RetryableRepositoryError("analytics parent support changed during read")
+                replacement = {k: _normalize_v1_cell(k, v) for k, v in zip(actual.column_names, actual.result_rows[0])}
+                if replacement["record_hash"] != row["record_hash"]:
+                    raise FactBusinessKeyConflictError("analytics supporting parent content differs")
+                row.update(replacement)
+            row["supporting_event_ids"] = support
+        return rows
+
+    def iter_analytics(self, run_id, family, *, start=None, end=None, batch_size=1000,
+                       parents=None, overlap=False):
+        """Stable keyset: exhaust every timestamp, keeping one bounded page in RAM.
+
+        A caller materializing a run captures parents once and revalidates them
+        before publication. Metadata is retained; full-run measurements are not.
+        """
+        parents = self._analytics_parents(run_id) if parents is None else parents
+        after = None
+        while True:
+            rows = self.read_analytics(run_id, family, start=start, end=end, limit=batch_size,
+                                       after=after, parents=parents, overlap=overlap)
+            if not rows:
+                return
+            for row in rows:
+                yield row
+            after = (rows[-1]["measurement_time"], rows[-1]["record_id"])
+            if len(rows) < batch_size:
+                return
+
+    def analytics_completeness(self, run_id, *, parents=None):
+        """Compare distinct valid measurements with the existing terminal marker."""
+        import json
+        from de.silver.analytics import FAMILY_TABLES
+        parents = self._analytics_parents(run_id) if parents is None else parents
+        ids = [p["event_id"] for p in parents]
+        counts = {}
+        for family, table in FAMILY_TABLES.items():
+            if family == "terminal":
+                continue
+            result = self.client.query(f"SELECT count() FROM {self.database}.{table.replace('_fact_v1', '_v1')} "
+                "WHERE namespace={ns:String} AND simulation_run_id={run:String} AND family={family:String} "
+                "AND hasAny(supporting_event_ids,{ids:Array(String)})",
+                parameters=dict(ns=self.settings.v1_source_namespace, run=run_id, family=family, ids=ids))
+            counts[family] = int(result.result_rows[0][0])
+        markers = {p["terminal"] for p in parents if p["terminal"] != "null"}
+        marker = json.loads(next(iter(markers))) if len(markers) == 1 else None
+        expected = marker["expected_record_counts"] if marker else None
+        sequences = {p["sequence"] for p in parents}
+        prefix = bool(marker and sequences == set(range(1, marker["last_batch_sequence"] + 1)))
+        complete = bool(marker and prefix and counts == expected and marker["source_capture_complete"]
+                        and not marker["collection_errors"])
+        return dict(run_id=run_id, status="COMPLETE" if complete else "INCOMPLETE", marker_exists=bool(marker),
+            actual_counts=counts, expected_counts=expected, batch_prefix_complete=prefix,
+            actual_cutoff=marker["actual_cutoff"] if marker else None,
+            source_capture_complete=marker["source_capture_complete"] if marker else None,
+            collection_errors=marker["collection_errors"] if marker else None,
+            quality_event_count=counts["quality_events"],
+            measurement_quality="HAS_QUALITY_EVENTS" if counts["quality_events"] else "NO_REPORTED_QUALITY_EVENTS")
 
     def reconcile_v1_directions(self, table: str, rows: Sequence[Dict[str, Any]],
                                 *, replay_run_id: Optional[str] = None) -> list[bool]:

@@ -33,11 +33,25 @@ def build_processor(settings: GoldCoreSettings, *, silver=None):
 
 
 def main() -> int:
+    import argparse
+    import json
     import uvicorn
 
+    parser = argparse.ArgumentParser(description="Existing Gold runtime / completed-run materialization")
+    parser.add_argument("--materialize-run", help="Materialize canonical Silver analytics for a completed run")
+    args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)
     settings = GoldCoreSettings()
     processor, lock = build_processor(settings)
+    if args.materialize_run:
+        try:
+            from de.gold_runtime.analytics_materializer import materialize_run
+            result = materialize_run(processor, args.materialize_run)
+            print(json.dumps(result, ensure_ascii=False, allow_nan=False))
+            return 0 if result["status"] == "PUBLISHED" else 2
+        finally:
+            lock.release()
+            processor.store.close()
     bind_processor(processor, max_age_sec=settings.health_snapshot_max_age_sec)
 
     def stop(_signum, _frame):

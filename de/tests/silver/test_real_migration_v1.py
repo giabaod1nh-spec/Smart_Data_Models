@@ -60,9 +60,10 @@ def test_real_clean_upgrade_and_repeated_008_preserve_v2(populated_v2):
         for prefix in ('006_', '007_'):
             apply(next(migrations.glob(prefix + '*.sql')))
         selected = select_migrations(migrations, v1_silver=True)
-        assert [path.name for path in selected] == ['008_create_silver_v1.sql']
+        assert [path.name for path in selected] == ['008_create_silver_v1.sql', '009_create_silver_analytics_v1.sql']
         for _ in range(2):
-            apply(selected[0])
+            for path in selected:
+                apply(path)
         target = SilverClickHouseRepository(settings.model_copy(update={'clickhouse_database': database}), client=client)
         target.verify_v1_schema()
         after_objects = client.query('SELECT name,engine,create_table_query FROM system.tables '
@@ -73,7 +74,7 @@ def test_real_clean_upgrade_and_repeated_008_preserve_v2(populated_v2):
         if populated_v2:
             assert all(before[name]['rows'] == count for name, count in sentinel_counts.items())
         report = dict(database=database, populated_v2=populated_v2,
-            silver_tables_verified=20, silver_migration_repeats=2, v2_before=before, v2_after=after)
+            silver_tables_verified=36, silver_migration_repeats=2, v2_before=before, v2_after=after)
         path = Path(settings.checkpoint_path).parent / 'acceptance' / (database + '.json')
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(report, indent=2), encoding='utf-8')

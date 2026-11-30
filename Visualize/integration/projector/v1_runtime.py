@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from contracts.topology.v1_digest import resolve_v1_catalog, ResolvedRunCatalog, validate_digest_syntax
-from contracts.traffic_observation import canonical_json, observation_key, validate_observation
+from contracts.traffic_observation import canonical_json, observation_key, validate_observation, is_analytics_only
 from integration.projector.v1_orion import PermanentOrionError, RetryableOrionError, V1Orion, entity_is_exclusively_owned, local_attribute_name
 from integration.projector.v1_projection import DYNAMIC, STATIC, expected_ids, project, static_entities
 from integration.projector.v1_store import V1Store
@@ -303,6 +303,14 @@ class V1Projector:
         manifest, catalog = self._verified_package(event["simulationRunId"], selected)
         if event["topologyDigest"] != manifest["topologyDigest"] or event["intersectionId"] not in manifest["participatingIntersectionIds"]:
             raise InvalidObservation("observation is outside selected manifest topology or participants")
+        if is_analytics_only(event):
+            existing = self.store.event(event["eventId"])
+            if existing and existing["frozen_event"] != canonical_json(event):
+                raise InvalidObservation("conflicting analytics-only event identity")
+            self.store.begin(event, manifest["runGeneration"], [])
+            # No projection watermark: this transport batch is not a snapshot.
+            self.store.finish(event, "STALE", topic=topic, partition=partition, offset=offset)
+            return "STALE"
         try:
             projection = project(event, catalog)
         except (ValueError, KeyError, TypeError) as exc:

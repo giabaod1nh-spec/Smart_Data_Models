@@ -99,6 +99,7 @@ def build_and_write_manifest(
     participating_intersection_ids: Optional[list[str]] = None,
     run_generation: Optional[int] = None,
     run_status: Optional[str] = None,
+    measurement_metadata: Optional[dict] = None,
 ) -> Dict[str, Any]:
     run_id = simulation_run_id or str(uuid.uuid4())
     net = registry.export_effective_config().get("network") or {}
@@ -178,6 +179,8 @@ def build_and_write_manifest(
             "runStatus": run_status or "READY",
             "failedCycleCount": 0,
         })
+    if measurement_metadata is not None:
+        manifest["measurement"] = measurement_metadata
     try:
         import traci  # type: ignore
 

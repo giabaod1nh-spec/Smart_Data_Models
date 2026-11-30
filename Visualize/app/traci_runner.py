@@ -505,6 +505,7 @@ def run(args: argparse.Namespace) -> int:
         publish_nodes=nodes,
         simulation_run_id=getattr(args, "simulation_run_id", None),
         v1_observations=getattr(args, "v1_observations", False),
+        analytics_measurements=getattr(args, "tccs_measurements", False),
         v1_publishing=v1_publish_mode,
     )
     if getattr(args, "control_mode", None):
@@ -550,6 +551,8 @@ def run(args: argparse.Namespace) -> int:
             kafka_outbox.start()
             if kafka_outbox.is_faulted:
                 raise RuntimeError(f"V1 Outbox failed to start: {kafka_outbox.health()}")
+            if backend.analytics is not None and backend.analytics.outbox_mode:
+                backend.analytics.persist_pending = lambda: kafka_outbox.persist_measurements(backend)
         if pace_realtime:
             pace_anchor_wall = time.perf_counter()
             pace_anchor_sim = float(backend.simulation_time_sec)
@@ -718,29 +721,32 @@ def run(args: argparse.Namespace) -> int:
                             f"{result.failure_code}: {result.failure_reason}"
                         )
                     try:
-                        frozen = kafka_outbox.freeze_cycle(
-                            result,
-                            manifest_path=cfg.ARTIFACTS_DIR / "runs" / backend.simulation_run_id / "run_manifest.json",
-                            context=backend.v1_topology_context,
-                            registry=backend.v1_run_registry,
-                        )
-                        from integration.kafka.outbox_store import OutboxTransientError
+                        if backend.analytics is not None and backend.analytics.outbox_mode:
+                            kafka_outbox.persist_measurements(backend, result)
+                        else:
+                            frozen = kafka_outbox.freeze_cycle(
+                                result,
+                                manifest_path=cfg.ARTIFACTS_DIR / "runs" / backend.simulation_run_id / "run_manifest.json",
+                                context=backend.v1_topology_context,
+                                registry=backend.v1_run_registry,
+                            )
+                            from integration.kafka.outbox_store import OutboxTransientError
 
-                        for attempt in range(3):
-                            try:
-                                appended = kafka_outbox.persist_frozen(frozen)
-                                log.info(
-                                    "V1 cycle committed run=%s generation=%s sequence=%s inserted=%s reused=%s",
-                                    backend.simulation_run_id, backend.v1_run_generation,
-                                    result.cycle_sequence, appended.inserted,
-                                    appended.reused_pending + appended.already_delivered,
-                                )
-                                backend.v1_successful_cycle_count += 1
-                                break
-                            except OutboxTransientError:
-                                if attempt == 2:
-                                    raise
-                                time.sleep(0.1 * (attempt + 1))
+                            for attempt in range(3):
+                                try:
+                                    appended = kafka_outbox.persist_frozen(frozen)
+                                    log.info(
+                                        "V1 cycle committed run=%s generation=%s sequence=%s inserted=%s reused=%s",
+                                        backend.simulation_run_id, backend.v1_run_generation,
+                                        result.cycle_sequence, appended.inserted,
+                                        appended.reused_pending + appended.already_delivered,
+                                    )
+                                    backend.v1_successful_cycle_count += 1
+                                    break
+                                except OutboxTransientError:
+                                    if attempt == 2:
+                                        raise
+                                    time.sleep(0.1 * (attempt + 1))
                     except Exception as exc:
                         v1_run_failed = True
                         backend.set_v1_run_status("INCOMPLETE", failed_cycle=result, reason=str(exc))
@@ -971,6 +977,25 @@ def run(args: argparse.Namespace) -> int:
         v1_run_failed = True
         return 1
     finally:
+        if backend.analytics is not None and backend.analytics.outbox_mode:
+            if v1_run_failed:
+                backend.analytics.collection_errors.append("runtime failed before clean source completion")
+            try:
+                backend.stop()
+            except Exception as exc:
+                v1_run_failed = True
+                backend.analytics.source_complete = False
+                backend.analytics.collection_errors.append(str(exc))
+                log.exception("Final analytics source capture failed")
+            try:
+                if kafka_outbox is None:
+                    raise RuntimeError("V1 analytics Outbox unavailable")
+                kafka_outbox.persist_measurements(backend, terminal=True)
+                if not backend.analytics.source_complete or backend.analytics.accumulator.overflow:
+                    v1_run_failed = True
+            except Exception as exc:
+                v1_run_failed = True
+                log.exception("Final analytics Outbox persistence failed: %s", exc)
         if v1_publish_mode and backend.v1_run_registry and backend.simulation_run_id:
             selected = backend.v1_run_registry.selected()
             if selected and selected["run_id"] == backend.simulation_run_id and selected["status"] == "RUNNING":
@@ -1021,6 +1046,8 @@ def run(args: argparse.Namespace) -> int:
         backend.stop()
         log.info("Shutdown complete. steps=%d", step_count)
 
+    if v1_run_failed:
+        return 1
     if getattr(args, "v1_capture_file", None) and not v1_capture_written:
         result = backend.last_v1_cycle
         log.error(
@@ -1042,6 +1069,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-orion", action="store_true")
     p.add_argument("--no-api", action="store_true", help="Do not start Control API")
     p.add_argument("--v1-observations", action="store_true", help="Build and validate V1 cycles")
+    p.add_argument("--tccs-measurements", action="store_true", help="Collect TCCS source measurements; with --v1-publish transport through the existing V1 Outbox")
     p.add_argument("--v1-publish", action="store_true", help="Publish V1 cycles through the durable Outbox (requires --v1-observations --no-orion)")
     p.add_argument("--v1-capture-file", default=None, help="Write the first successful V1 cycle as JSON (requires --v1-observations)")
     p.add_argument("--v1-capture-after", type=float, default=0.0, help="Minimum SUMO time for the captured V1 fixture")

@@ -201,6 +201,11 @@ class IncrementalSilverSource:
         if table:
             where += " AND target_table=?"
             params += (table,)
+        else:
+            from de.silver.analytics import ANALYTICS_TABLES
+            excluded = sorted(ANALYTICS_TABLES)
+            where += " AND target_table NOT IN (" + ",".join("?" for _ in excluded) + ")"
+            params += tuple(excluded)
         # Check lengths without pulling a corrupt, arbitrarily large JSON value
         # into Python. Stream the rows after this size check per obligation.
         sql = (
@@ -229,9 +234,19 @@ class IncrementalSilverSource:
         marker = None
         signature = hashlib.sha256()
         for table, status, row, digest in self._obligations(ns, "changes", seq, eid):
+            from de.silver.analytics import ANALYTICS_TABLES
+            if table in ANALYTICS_TABLES:
+                continue  # Existing snapshot bundle/proof bytes stay unchanged.
             _check(status == "RECONCILED", "CANONICAL_EVIDENCE_MISSING",
                    "Applied change obligation is not reconciled", sequence=seq)
             signature.update(digest.encode("ascii"))
+            if table == "__LOCAL_SKIP__" and row.get("reason") == "ANALYTICS_ONLY":
+                _check(change["change_type"] == "ACCEPTED" and all(row.get(k) == change[k]
+                       for k in ("event_id", "revision", "content_hash")),
+                       "SOURCE_INTEGRITY_ERROR", "Analytics disposition differs from source transition")
+                _check(marker is None, "SOURCE_INTEGRITY_ERROR", "Multiple validity obligations")
+                marker = dict(row, validity_state="ANALYTICS_ONLY")
+                continue
             if fact_rows is not None and table in _BUNDLE_FACT_TABLES:
                 fact_rows.setdefault(table, []).append(row)
             if table == "silver_event_validity_v1":
@@ -239,6 +254,8 @@ class IncrementalSilverSource:
                 marker = row
         _check(marker is not None, "CANONICAL_EVIDENCE_MISSING", "Missing change validity obligation",
                sequence=seq, event_id=eid)
+        if marker.get("validity_state") == "ANALYTICS_ONLY":
+            return marker, signature.hexdigest()
         expected = dict(namespace=ns, event_id=eid, semantic_revision=change["revision"],
                         bronze_change_sequence=seq, invalidation_id=change["invalidation_id"])
         state = (("VALID", "ACCEPTED"), ("INVALIDATED", "SUPERSEDED_BY_CONFLICT")) if (
@@ -355,6 +372,21 @@ class IncrementalSilverSource:
                identity["content_hash"] == change["content_hash"],
                "SOURCE_INTEGRITY_ERROR", "Current identity differs from its transition")
         _check(current_seq <= hc, "BOUNDARY_STALE", "Included identity advanced above captured Hc")
+        if sequence > sc:
+            raise _PrefixBlocked("Change awaits Silver application")
+        marker, signature = self._validity_obligation(change)
+        if marker.get("validity_state") == "ANALYTICS_ONLY" and identity["state"] == "ACCEPTED":
+            _check(all(marker.get(k) == identity[k] for k in ("simulation_run_id", "topology_digest")),
+                   "SOURCE_INTEGRITY_ERROR", "Analytics disposition archive identity differs")
+            _, run = self._run_identity(identity)
+            transition_hash = self._transition_hash(change)
+            entry = CanonicalChangeEntry(**run, change_sequence=sequence, event_id=eid,
+                semantic_revision=change["revision"], change_type=change["change_type"],
+                previous_state=change["previous_state"], new_state=change["new_state"],
+                source_transition_hash=transition_hash, source_invalidation_id=change["invalidation_id"],
+                effective_disposition="ANALYTICS_ONLY", superseding_change_sequence=None,
+                invalidation_sequence=None, canonical_bundle=None, bundle_hash=None)
+            return entry, (transition_hash, identity, signature, None, run)
         bundle = bundle_hash = superseding = inv_seq = suppression_digest = generation = None
         if identity["state"] == "CONFLICTED":
             if current_seq > sc:

@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import copy
 import json
-from dataclasses import dataclass
+import os
+import time
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from contracts.topology.v1_digest import topology_digest
 from contracts.traffic_observation import (
-    TOPIC, canonical_json, observation_key, validate_observation,
+    TOPIC, canonical_json, observation_key, validate_observation, build_observation, is_analytics_only,
 )
 from integration.kafka.durable_publisher import DurableKafkaPublisher
 from integration.kafka.outbox_schema import EVENT_KIND_OBSERVATION_V1
@@ -32,6 +34,10 @@ class V1DurablePublisher(DurableKafkaPublisher):
     """Reuses the existing Outbox worker without any V2 event construction."""
 
     def __init__(self, *, db_path: Path, **kwargs) -> None:
+        self.analytics_message_bytes = int(kwargs.pop("analytics_message_bytes",
+            os.getenv("V1_ANALYTICS_MESSAGE_BYTES", "750000")))
+        if not 2048 <= self.analytics_message_bytes <= 900000:
+            raise ValueError("analytics message budget must be 2048..900000 bytes")
         if kwargs.pop("topic", TOPIC) != TOPIC:
             raise ValueError(f"V1 publisher requires topic {TOPIC}")
         super().__init__(db_path=db_path, topic=TOPIC, **kwargs)
@@ -74,11 +80,13 @@ class V1DurablePublisher(DurableKafkaPublisher):
             raise InvalidV1CycleError("invalid V1 participant set")
         if snap.topology_digest != context.topology_digest:
             raise InvalidV1CycleError("snapshot topology digest mismatch")
-        if len(result.observations) != len(participants):
+        supplemental = bool(result.observations) and all(is_analytics_only(e) for e in result.observations)
+        if not supplemental and len(result.observations) != len(participants):
             raise InvalidV1CycleError("incomplete V1 observation cycle")
         events = [copy.deepcopy(event) for event in result.observations]
         nodes = [event.get("intersectionId") for event in events]
-        if len(nodes) != len(set(nodes)) or set(nodes) != set(participants):
+        invalid_nodes = nodes != [min(participants)] if supplemental else set(nodes) != set(participants)
+        if len(nodes) != len(set(nodes)) or invalid_nodes:
             raise InvalidV1CycleError("V1 observations do not cover participants exactly once")
         if tuple(item.intersection_id for item in snap.intersections) != participants:
             raise InvalidV1CycleError("snapshot participants differ from manifest")
@@ -86,6 +94,9 @@ class V1DurablePublisher(DurableKafkaPublisher):
         for index, event in enumerate(events):
             try:
                 validate_observation(event)
+                analytics = event["payload"].get("analytics")
+                if analytics is not None and analytics["owner_intersection_id"] != min(participants):
+                    raise ValueError("analytics owner differs from stable participant owner")
                 if (
                     event["simulationRunId"] != snap.simulation_run_id
                     or event["cycleSequence"] != snap.cycle_sequence
@@ -130,6 +141,91 @@ class V1DurablePublisher(DurableKafkaPublisher):
         self.v1_reused_total += result.reused_pending + result.already_delivered
         return result
 
+    def _commit(self, frozen):
+        """Same frozen bytes across existing transient Outbox retries."""
+        from integration.kafka.outbox_store import OutboxTransientError
+        for attempt in range(3):
+            try:
+                return self.persist_frozen(frozen)
+            except OutboxTransientError:
+                if attempt == 2:
+                    raise
+                time.sleep(.1 * (attempt + 1))
+
+    def persist_measurements(self, backend, result=None, *, terminal=False):
+        """One simulation-thread buffer, existing cycle identities and Outbox TX.
+
+        A supplemental observation reuses the last captured snapshot metadata;
+        it does not claim a new physical capture or advance SUMO.
+        """
+        from observation.canonical_cycle import V1CycleResult
+        analytics = backend.analytics
+        if analytics is None or not analytics.outbox_mode:
+            raise ValueError("transport requires the opt-in analytics Outbox buffer")
+        base = result or getattr(backend, "_last_successful_v1_cycle", None) or backend.last_v1_cycle
+        if base is None or not base.success:
+            raise InvalidV1CycleError("no captured snapshot for analytics transport")
+        accumulator = analytics.accumulator
+        owner = min(backend._v1_participating_nodes)
+        source = next(e for e in base.observations if e["intersectionId"] == owner)
+        primary = result is not None
+        marker_pending = terminal
+        while primary or accumulator.count or marker_pending:
+            if primary:
+                sequence = base.cycle_sequence
+            else:
+                backend._observation_seq += 1
+                sequence = backend._observation_seq
+            families = {("trip_outcomes" if name == "trips" else name): [] for name in accumulator.records}
+            block = dict(version=1, measurement_profile="tccs-source-v1", scope="NETWORK",
+                         owner_intersection_id=owner, snapshot_role="PRIMARY" if primary else "DRAIN",
+                         batch_sequence=accumulator.sequence + 1, **families)
+            def build():
+                return build_observation(source["payload"], cycle_sequence=sequence,
+                    simulation_step=source["simulationStep"], captured_at=source["capturedAt"],
+                    topology_digest=source["topologyDigest"], analytics=block)
+            overhead = len(canonical_json(build()).encode("utf-8"))
+            budget = self.analytics_message_bytes - overhead
+            if budget < 0:
+                raise ValueError("captured snapshot exceeds analytics message budget")
+            prefixes = {name: [] for name in accumulator.records}
+            used = 0
+            for family, rows in accumulator.records.items():
+                for record in rows:
+                    size = len(canonical_json(record).encode("utf-8")) + 1
+                    if used + size > budget:
+                        break
+                    prefixes[family].append(record)
+                    families["trip_outcomes" if family == "trips" else family].append(record)
+                    used += size
+            selected = sum(map(len, prefixes.values()))
+            if accumulator.count and selected == 0:
+                raise ValueError("single analytics record exceeds message budget")
+            # Terminal marker is a separate, empty DRAIN after all records commit.
+            marker = not primary and not accumulator.count and marker_pending
+            if marker:
+                block["terminal"] = dict(run_id=backend.simulation_run_id, actual_cutoff=analytics.time,
+                    last_batch_sequence=block["batch_sequence"],
+                    expected_record_counts={"trip_outcomes" if k == "trips" else k: accumulator.totals[k]
+                                            for k in accumulator.records},
+                    source_capture_complete=analytics.source_complete and not accumulator.overflow,
+                    collection_errors=list(analytics.collection_errors))
+            event = build()
+            if len(canonical_json(event).encode("utf-8")) > self.analytics_message_bytes:
+                raise ValueError("serialized analytics observation exceeds message budget")
+            events = tuple(event if e["intersectionId"] == owner else e for e in base.observations) if primary else (event,)
+            snapshot = replace(base.snapshot, cycle_sequence=sequence)
+            cycle = V1CycleResult(sequence, snapshot, events)
+            frozen = self.freeze_cycle(cycle,
+                manifest_path=backend.run_manifest_path,
+                context=backend.v1_topology_context, registry=backend.v1_run_registry)
+            self._commit(frozen)
+            accumulator.acknowledge(prefixes)
+            backend.v1_successful_cycle_count += 1
+            primary = False
+            if marker:
+                marker_pending = False
+
     def health(self) -> dict:
         result = super().health()
         result.update({
@@ -138,3 +234,17 @@ class V1DurablePublisher(DurableKafkaPublisher):
             "v1_reused_total": self.v1_reused_total,
         })
         return result
+
+    def stop(self, flush_timeout_sec: float = 10.0) -> dict:
+        # The last analytics/terminal row may still be OUTBOXED rather than in
+        # librdkafka. Let the existing worker dispatch it before stopping that
+        # worker; producer.flush() alone cannot flush rows still in SQLite.
+        deadline = time.monotonic() + max(0, flush_timeout_sec)
+        while self._worker is not None and time.monotonic() < deadline:
+            health = self.health()
+            if not health["outbox_pending_rows"] or self.is_faulted:
+                break
+            if not self._worker.health()["worker_alive"]:
+                break
+            time.sleep(min(.05, max(0, deadline-time.monotonic())))
+        return super().stop(flush_timeout_sec=max(0, deadline-time.monotonic()))

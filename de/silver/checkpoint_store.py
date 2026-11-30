@@ -393,9 +393,12 @@ class SilverCheckpointStore:
             db = self.conn
             db.execute("BEGIN IMMEDIATE")
             try:
+                from de.silver.analytics import ANALYTICS_TABLES
+                excluded = sorted(ANALYTICS_TABLES)
                 existing = db.execute("SELECT 1 FROM silver_v1_obligation WHERE namespace=? "
-                    "AND source_kind=? AND source_sequence=? LIMIT 1",
-                    (namespace, kind, sequence)).fetchone()
+                    "AND source_kind=? AND source_sequence=? AND target_table NOT IN (" +
+                    ",".join("?" for _ in excluded) + ") LIMIT 1",
+                    (namespace, kind, sequence, *excluded)).fetchone()
                 if existing:
                     raise CheckpointError("V1 bundle already frozen; recover it")
                 for table, row in rows:
@@ -481,6 +484,9 @@ class SilverCheckpointStore:
         key_fields = ("simulation_run_id", "topology_digest", "event_id", "intersection_id",
                       "source_direction", "run_generation", "semantic_revision",
                       "bronze_semantic_revision", "invalidation_id")
+        from de.silver.analytics import ANALYTICS_TABLES
+        if target in ANALYTICS_TABLES:
+            key_fields += ("family", "record_id")
         row_key = json.dumps([row.get(key) for key in key_fields], separators=(",", ":"))
         with self._lock:
             existing = self.conn.execute("SELECT expected_hash FROM silver_v1_obligation "
@@ -548,15 +554,36 @@ class SilverCheckpointStore:
         with self._lock:
             return [dict(row) for row in self.conn.execute(
                 "SELECT * FROM silver_v1_obligation WHERE namespace=? AND status!='RECONCILED' "
-                "ORDER BY source_kind,source_sequence,target_table LIMIT ?",
+                "ORDER BY source_kind,source_sequence,"
+                "CASE WHEN target_table='silver_analytics_source_v1' THEN 1 ELSE 0 END,target_table LIMIT ?",
                 (namespace, limit)).fetchall()]
 
+    def freeze_v1_analytics(self, namespace, sequence, event_id, rows):
+        """Add analytics to the same obligation journal, including bounded backfill."""
+        with self._lock:
+            db = self.conn
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                exists = db.execute("SELECT 1 FROM silver_v1_obligation WHERE namespace=? "
+                    "AND source_kind='changes' AND source_sequence=? AND target_table='silver_analytics_source_v1'",
+                    (namespace, sequence)).fetchone()
+                if not exists:
+                    for target, row in rows:
+                        self.freeze_v1_obligation(namespace, "changes", sequence, event_id, target, row)
+                db.execute("COMMIT")
+            except Exception:
+                db.execute("ROLLBACK")
+                raise
+
     def record_v1_replay_skip(self, namespace: str, kind: str, sequence: int,
-                              event_id: str, expected_generation: int) -> int:
+                              event_id: str, expected_generation: int, *,
+                              reason: str = "OUT_OF_SCOPE_RUN", evidence: dict | None = None) -> int:
         """Advance past an out-of-scope source entry with a durable local disposition."""
         if kind not in {"changes", "invalidations"}:
             raise ValueError("invalid V1 source kind")
-        payload = json.dumps(dict(reason="OUT_OF_SCOPE_RUN", event_id=event_id),
+        if reason not in {"OUT_OF_SCOPE_RUN", "ANALYTICS_ONLY"}:
+            raise ValueError("invalid local skip reason")
+        payload = json.dumps(dict(reason=reason, event_id=event_id, **(evidence or {})),
                              sort_keys=True, separators=(",", ":"))
         digest = hashlib.sha256(payload.encode()).hexdigest()
         column = "change_cursor" if kind == "changes" else "invalidation_cursor"

@@ -555,6 +555,12 @@ def _verify_entry(entry, change, pi, hc):
         return
     disposition = entry.effective_disposition
     _require(entry.evidence_status == "VERIFIED", "Unverified entry")
+    if disposition == "ANALYTICS_ONLY":
+        _require(entry.change_type == "ACCEPTED" and entry.new_state == "ACCEPTED"
+                 and entry.invalidation_sequence is None and entry.source_invalidation_id is None
+                 and entry.superseding_change_sequence is None and entry.canonical_bundle is None
+                 and entry.bundle_hash is None, "Malformed analytics-only disposition")
+        return
     if disposition == "BUNDLE_VALID":
         _require(entry.change_type == "ACCEPTED" and entry.new_state == "ACCEPTED"
                  and entry.invalidation_sequence is None and entry.source_invalidation_id is None
