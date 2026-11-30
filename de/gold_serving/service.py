@@ -357,6 +357,7 @@ class GoldService:
             if not node:
                 result['heatmap']=[c for c in charts['heatmap'] if c['startSec'] in starts]
                 result['persistence']=charts['persistence']
+                result['quality']=charts['quality']
         result.update(header(request_id),selectionToken=selection_token,selectionFence=current['selectionFence'],
             analysis=dict(current['analysis'],pageOffset=offset,pageSize=size,returnedWindows=len(result['timeline']),
                 pageComplete=offset+size>=count,nextCursor=self.sessions.page_token(selection_token,offset+size,intersection=node)

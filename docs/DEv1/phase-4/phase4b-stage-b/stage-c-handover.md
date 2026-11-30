@@ -1,5 +1,17 @@
 # Stage C handover — historical Analytics frontend
 
+## SB-ALIGN contract freeze (2026-11-30)
+
+Primary cards, in order: Average Observed Vehicle Load (`observedLoad`, vehicles), Average Moving Speed (`movingSpeed`, km/h), Stopped Vehicle Ratio (`stoppedRatio`, %), Worst Approach P95 Queue (`queueP95`, m). `highPressureCount` remains an additional diagnostic/compatibility field; ranking, heatmap, persistence, trends and detail remain available.
+
+Keep existing Gold formulas, 60s/300s finalized windows and all three grains. Require the entire expected direction-slot population for each metric. Measured empty may be zero; missing is null/unavailable. Moving speed weights moving vehicles only; the capture convention is speed <0.1 m/s stopped and >=0.1 m/s moving. Queue is an approach measurement with retained method/scope, not a proven full-link queue. Adjacent deltas require the exact predecessor and compatible definition/context; load absolute delta is vehicles, stopped ratio is percentage points, and zero-baseline relative delta is null.
+
+`quality.status` describes requested-range publication coverage only: all expected windows published COMPLETE, some PARTIAL, none UNAVAILABLE. Selected/predecessor support windows and individual KPI/Pressure status do not change range quality. Physical verification failures fail closed. Empty Overview retains all KPI keys, null values and unavailable deltas, including observedLoad with vehicles units; it never fabricates zero.
+
+`highShare = 100 * observedHigh / valid`, percentage [0,100], only for complete valid ranges with one known compatible definition/context. Otherwise null; expose actual expected/valid/observedHigh counts. Known context change is CONTEXT_CHANGED; mixed definitions INCOMPATIBLE_DEFINITION. Isolated development correction in existing v1 is owner-authorized. External compatibility not established; no production rollout authorized. Repository consumers are the API test, selection/helper tests, Stage A pressure test and retained verifier; no frontend consumer was found by repository search, which cannot establish the absence of external clients.
+
+Persistence segments are maximal adjacent qualified HIGH windows, inclusive fromSec/exclusive toSec, status OBSERVED_HIGH_WINDOWS. Missing/reprocessing/invalid/non-HIGH windows break runs. No crossing unknown/mixed definition/context; local runs in incomplete ranges require all valid observations to share one known definition/context. leftCensored/rightCensored are true at range edges or adjacent unobserved gaps and false at observed non-HIGH boundaries. These describe classified window coverage, never exact continuous congestion onset or duration. Inactive/unavailable Pressure emits no persistence rows. React only formats returned values/statuses and never infers zero or reconstructs metrics.
+
 Status: **STAGE B FUNCTIONAL ACCEPTANCE PASS — READY FOR STAGE C**. Final audit2026-11-30: real PostgreSQL ADMIN → Spring → persistent Python → GoldReader → retained SQLite/CH passes both durations/all retained windows, independent oracle/charts/lineage, public failure/recovery/cancellation/restart and finite memory cases. AllB-AC-01–25 PASS; see [acceptance](functional-acceptance-result.md) and [evidence](evidence-index.md). Stage C frontend implementation and production cutover remain separate and are not claimed complete.
 
 ## Endpoint and ownership boundary
@@ -26,7 +38,7 @@ Window navigation is arithmetic/topology-aware over the bounded known timeline, 
 
 | UI output | API source and required behavior |
 |---|---|
-| Four KPI cards | `kpis.highPressureCount`, `movingSpeed`, `stoppedRatio`, `queueP95`; same `selected.publication`. Count displays valid expected population and high IDs; speed km/h; stopped ratio % and absolute delta **pp**; worst queue metres + independent worst-queue direction. Format only. |
+| Four KPI cards | `kpis.observedLoad`, `movingSpeed`, `stoppedRatio`, `queueP95` in that order; same `selected.publication`. Load displays vehicles and delta vehicles; highPressureCount is secondary and retains high IDs; speed km/h; stopped ratio % and absolute delta **pp**; worst queue metres + independent worst-queue direction. Format only. |
 | Priority Ranking | `ranking.rows`; use server pressure rank/order, unknown rows/status preserved, separate worst-pressure vs worst-queue IDs. Diagnostic speed/stops/queue/occupancy are at worst-pressure direction. No client score/rank formula. |
 | Pressure Heatmap | `heatmap` + `timeline`, one cell per archived intersection/expected window, use returned stored severity. Missing/N/A/reprocessing has distinct nonpressure pattern; never green-zero. Click pins exact start without changing range. |
 | Historical Trends | Required per-intersection movingSpeed/stoppedRatio/observedLoad/queueP95 series, one unit per chart; compare intersection mode default speed, optional focus small multiples. Use window end for x position and `[start,end)` tooltip. Null/gap breaks line, no interpolation/smoothing. Network series is a different scope. |

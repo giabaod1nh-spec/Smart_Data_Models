@@ -161,3 +161,13 @@ def test_fixture_engine_keeps_independent_metrics_and_rejects_cap_overflow(proje
         compute_fixture_window(spec, repeat(claims[0], 3_001))
     with pytest.raises(ValueError, match="entire"):
         compute_fixture_window(replace(spec, slots_us=spec.slots_us[:-1]), ())
+
+
+
+def test_equal_p95_retains_lexically_first_direction(projected_window):
+    from de.gold.business import compute_fixture_window
+    spec,claims=projected_window
+    claims=[replace(c,directions=tuple(replace(d,queue_m=12) for d in c.directions)) for c in claims]
+    network=compute_fixture_window(spec,reversed(claims)).rows[-1]
+    assert network.queue_p95.value==12
+    assert network.worst_queue_direction==min((node,direction) for node,directions in spec.population for direction in directions)

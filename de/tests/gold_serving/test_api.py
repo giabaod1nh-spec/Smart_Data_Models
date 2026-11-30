@@ -36,8 +36,9 @@ async def test_authentication_precedes_catalog_health_docs_and_query_validation(
 
 def validate(name,value):
     root=Path(__file__).resolve().parents[3]
-    contract=json.loads((root/'contracts/gold-serving-internal-v1.openapi.yaml').read_text())
-    jsonschema.Draft202012Validator(dict(contract,**{'$ref':'#/components/schemas/'+name})).validate(value)
+    for filename in ('gold-serving-internal-v1.openapi.yaml','gold-serving-api-v1.openapi.yaml'):
+        contract=json.loads((root/'contracts'/filename).read_text())
+        jsonschema.Draft202012Validator(dict(contract,**{'$ref':'#/components/schemas/'+name})).validate(value)
 
 
 def fixture_app(published,profile='VERIFIED'):
@@ -105,6 +106,9 @@ async def test_real_reader_through_http_metadata_overview_and_detail(published):
             data=overview.json()
             validate('OverviewPage',data)
             assert data['kpis']['movingSpeed']['value']==30
+            assert data['kpis']['observedLoad']['value']==10
+            assert data['kpis']['observedLoad']['unit']=='vehicles'
+            assert data['kpis']['observedLoad']['delta']['absoluteUnit']=='vehicles'
             assert data['definition']['pressure']['state']=='INACTIVE'
             assert data['kpis']['highPressureCount']['value'] is None
             detail=await http.get(PREFIX+'/intersections/A',params={'selectionToken':data['selectionToken']})
@@ -143,6 +147,11 @@ async def test_real_reader_through_http_metadata_overview_and_detail(published):
                 assert empty.status_code==200,empty.text
                 validate('OverviewPage',empty.json())
                 assert empty.json()['selected'] is None
+                load=empty.json()['kpis']['observedLoad']
+                assert load['value'] is None and load['unit']=='vehicles' and load['status']=='UNAVAILABLE'
+                assert load['delta']['absolute'] is None and load['delta']['relativePct'] is None
+                assert load['delta']['absoluteUnit']=='vehicles'
+                assert set(empty.json()['kpis'])==set(data['kpis'])
                 assert all(k['value'] is None for k in empty.json()['kpis'].values())
     finally:
         app.state.close()
@@ -178,7 +187,9 @@ async def test_qualified_pressure_four_cards_ranking_and_persistence(published):
             assert data['ranking']['rows'][0]['score']['value']==pytest.approx(27.6)
             assert data['definition']['pressure']['highThreshold']==(25 if duration==60 else 20.4)
             assert data['ranking']['rows'][0]['currentHighStreak']==dict(value=1,status='OK',fromSec=0,toSec=duration,lowerBound=False)
-            assert data['persistence']['rows'][0]['highShare']==1
+            assert data['persistence']['rows'][0]['highShare']==100
+            assert data['persistence']['rows'][0]['segments']==[dict(fromSec=0,toSec=duration,
+                status='OBSERVED_HIGH_WINDOWS',leftCensored=True,rightCensored=True)]
     finally:
         app.state.close()
 
@@ -206,7 +217,7 @@ async def test_quality_cases_through_http(published,expected):
                 assert data['kpis'][name]['value']==value
             assert data['kpis']['queueP95']['status']=='OK'
             if 'UNAVAILABLE' in expected:
-                assert data['quality']['status']=='PARTIAL'
+                assert data['quality']['status']=='COMPLETE'
     finally:
         app.state.close()
 
@@ -248,7 +259,7 @@ async def test_missing_required_approach_is_not_zero_or_known_subset_max(publish
             assert data['kpis']['highPressureCount']['status']=='UNAVAILABLE'
             assert data['kpis']['highPressureCount']['value'] is None
             assert data['ranking']['rows'][0]['score']['value'] is None
-            assert data['quality']['status']=='PARTIAL'
+            assert data['quality']['status']=='COMPLETE'
     finally:
         app.state.close()
 
@@ -394,7 +405,7 @@ async def test_unsupported_occupancy_method_withholds_pressure_but_preserves_nat
             assert data['ranking']['rows'][0]['rank'] is None
             assert data['heatmap'][0]['pressure']['value'] is None
             assert data['heatmap'][0]['pressure']['severity'] is None
-            assert data['quality']['status']=='PARTIAL'
+            assert data['quality']['status']=='COMPLETE'
             for metric in ('movingSpeed','stoppedRatio','queueP95'):
                 assert data['kpis'][metric]['status']=='OK'
             detail=await http.get(PREFIX+'/intersections/A',params={'selectionToken':data['selectionToken']})
@@ -407,3 +418,29 @@ async def test_unsupported_occupancy_method_withholds_pressure_but_preserves_nat
             assert metrics['queueP95']['status']=='OK'
     finally:
         app.state.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('published',[{'duration':d,'cutoff':3*d} for d in (60,300)],indirect=True)
+async def test_alignment_no_anchor_quality_matches_gap_timeline(published):
+    query,key,_,state,_=published
+    duration=state.store.conn.execute("SELECT duration FROM core_window WHERE id='w1'").fetchone()[0]
+    with state._tx() as db:
+        db.execute("UPDATE business_publication SET state='PENDING'")
+    app,_,_,_=fixture_app(published)
+    try:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),base_url='http://test',
+                headers={'Authorization':'Bearer '+SECRET}) as http:
+            response=await http.get(PREFIX+'/overview',params=dict(runKey=key,duration=duration,range='CUSTOM',fromSec=0,toSec=3*duration))
+            assert response.status_code==200,response.text
+            data=response.json()
+            validate('OverviewPage',data)
+            states=[w['state'] for w in data['timeline']]
+            assert len(states)==3
+            assert data['quality']['missingWindows']==sum(s not in ('PUBLISHED','REPROCESSING') for s in states)
+            assert data['quality']['reprocessingWindows']==states.count('REPROCESSING')
+            assert data['quality']['missingWindows']+data['quality']['reprocessingWindows']==3
+            assert data['quality']['status']=='UNAVAILABLE'
+            assert data['quality']['physicalVerification']=='NO_EFFECTIVE_ROWS'
+            assert data['quality']['slotStates']==[]
+    finally: app.state.close()

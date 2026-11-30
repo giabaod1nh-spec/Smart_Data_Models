@@ -380,44 +380,74 @@ def overview(selection, *, selected_start=None):
                               for metric, points in trends.items()})
 
 
+def persistence_segments(cells, duration):
+    """Classified window runs only; never infer a continuous congestion event."""
+    valid = [c for c in cells if c['status'] == 'OK']
+    if (not valid or any(not c.get('definition') or c.get('context_key') is None for c in valid)
+            or len({c['definition'] for c in valid}) != 1
+            or len({c['context_key'] for c in valid}) != 1):
+        return []
+    segments = []
+    start = None
+    for index, cell in enumerate(cells):
+        high = cell['status'] == 'OK' and cell['severity'] == 'HIGH'
+        if high and start is None:
+            start = index
+        next_cell = cells[index+1] if index+1 < len(cells) else None
+        continues = (high and next_cell is not None and next_cell['start'] == cell['start']+duration
+                     and next_cell['status'] == 'OK' and next_cell['severity'] == 'HIGH')
+        if high and not continues:
+            before = cells[start-1] if start else None
+            left_known = (before is not None and before['start']+duration == cells[start]['start']
+                          and before['status'] == 'OK' and before['severity'] != 'HIGH')
+            right_known = (next_cell is not None and next_cell['start'] == cell['start']+duration
+                           and next_cell['status'] == 'OK' and next_cell['severity'] != 'HIGH')
+            segments.append(dict(fromSec=cells[start]['start'],toSec=cell['start']+duration,
+                status='OBSERVED_HIGH_WINDOWS',leftCensored=not left_known,rightCensored=not right_known))
+            start = None
+    return segments
+
+
 def summarize_persistence(cells, duration):
+    cells = sorted(cells, key=lambda cell: cell['start'])
     valid = high = longest = streak = 0
     first = peak = peak_start = previous = None
-    definitions = {cell.get("definition") for cell in cells if cell["status"] == "OK"}
-    if len(definitions) > 1:
-        return dict(status="INCOMPATIBLE_DEFINITION", expected=len(cells))
+    valid_cells = [cell for cell in cells if cell['status'] == 'OK']
+    definitions = {cell['definition'] for cell in valid_cells if cell.get('definition')}
+    contexts = {cell.get('context_key') for cell in valid_cells}
+    known = all(cell.get('definition') and cell.get('context_key') is not None for cell in valid_cells)
+    compatible = known and len(definitions) <= 1 and len(contexts) <= 1
     prior_cell = None
-    compatible = True
     for cell in cells:
-        known = bool(cell.get('definition')) and cell.get('context_key') is not None
-        if not known:
-            compatible = False
+        qualified = bool(cell.get('definition')) and cell.get('context_key') is not None
+        if not qualified or (prior_cell is not None and (
+                prior_cell.get('context_key') != cell.get('context_key')
+                or prior_cell.get('definition') != cell.get('definition'))):
             streak = 0
-        if prior_cell is not None and (prior_cell.get('context_key') != cell.get('context_key')
-                or prior_cell.get('definition') != cell.get('definition')):
-            compatible = False
-            streak = 0
-        if cell["status"] != "OK":
+        if cell['status'] != 'OK':
             streak = 0
         else:
             valid += 1
-            if peak is None or cell["value"] > peak:
-                peak, peak_start = cell["value"], cell["start"]
-            if cell["severity"] == "HIGH":
+            if peak is None or cell['value'] > peak:
+                peak, peak_start = cell['value'], cell['start']
+            if cell['severity'] == 'HIGH':
                 high += 1
-                streak = streak + 1 if previous is not None and cell["start"] - previous == duration else 1
+                streak = streak + 1 if previous is not None and cell['start']-previous == duration else 1
                 longest = max(longest, streak)
-                first = cell["start"] if first is None else first
+                first = cell['start'] if first is None else first
             else:
                 streak = 0
-        previous = cell["start"]
-        prior_cell = cell
-    complete = bool(cells) and valid == len(cells) and compatible
+        previous, prior_cell = cell['start'], cell
+    adjacent = all(right['start']-left['start'] == duration for left,right in zip(cells,cells[1:]))
+    complete = bool(cells) and valid == len(cells) and compatible and adjacent
+    status = ('INCOMPATIBLE_DEFINITION' if len(definitions) > 1 else 'CONTEXT_CHANGED'
+              if known and len(contexts) > 1 else 'OK' if complete else 'INCOMPLETE_COVERAGE')
     changes = compare_adjacent(cells, duration)
-    return dict(status="OK" if complete else "INCOMPLETE_COVERAGE", expected=len(cells), valid=valid,
-                observed_high=high, high_share=high / len(cells) if complete else None,
+    return dict(status=status, expected=len(cells), valid=valid,
+                observed_high=high, high_share=100*high/valid if complete else None,
                 longest_streak=longest, current_streak=streak, first_high_start=first, peak=peak,
-                peak_start=peak_start, latest_adjacent_delta=changes[-1] if changes else None)
+                peak_start=peak_start, latest_adjacent_delta=changes[-1] if changes else None,
+                segments=persistence_segments(cells,duration))
 
 
 def intersection_detail(selection, intersection):

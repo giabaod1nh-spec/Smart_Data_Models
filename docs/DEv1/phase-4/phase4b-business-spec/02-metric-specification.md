@@ -1,5 +1,17 @@
 # 02 — Metric Dictionary & Aggregation Specification
 
+## SB-ALIGN contract freeze (2026-11-30)
+
+Primary cards, in order: Average Observed Vehicle Load (`observedLoad`, vehicles), Average Moving Speed (`movingSpeed`, km/h), Stopped Vehicle Ratio (`stoppedRatio`, %), Worst Approach P95 Queue (`queueP95`, m). `highPressureCount` remains an additional diagnostic/compatibility field; ranking, heatmap, persistence, trends and detail remain available.
+
+Keep existing Gold formulas, 60s/300s finalized windows and all three grains. Require the entire expected direction-slot population for each metric. Measured empty may be zero; missing is null/unavailable. Moving speed weights moving vehicles only; the capture convention is speed <0.1 m/s stopped and >=0.1 m/s moving. Queue is an approach measurement with retained method/scope, not a proven full-link queue. Adjacent deltas require the exact predecessor and compatible definition/context; load absolute delta is vehicles, stopped ratio is percentage points, and zero-baseline relative delta is null.
+
+`quality.status` describes requested-range publication coverage only: all expected windows published COMPLETE, some PARTIAL, none UNAVAILABLE. Selected/predecessor support windows and individual KPI/Pressure status do not change range quality. Physical verification failures fail closed. Empty Overview retains all KPI keys, null values and unavailable deltas, including observedLoad with vehicles units; it never fabricates zero.
+
+`highShare = 100 * observedHigh / valid`, percentage [0,100], only for complete valid ranges with one known compatible definition/context. Otherwise null; expose actual expected/valid/observedHigh counts. Known context change is CONTEXT_CHANGED; mixed definitions INCOMPATIBLE_DEFINITION. Isolated development correction in existing v1 is owner-authorized. External compatibility not established; no production rollout authorized. Repository consumers are the API test, selection/helper tests, Stage A pressure test and retained verifier; no frontend consumer was found by repository search, which cannot establish the absence of external clients.
+
+Persistence segments are maximal adjacent qualified HIGH windows, inclusive fromSec/exclusive toSec, status OBSERVED_HIGH_WINDOWS. Missing/reprocessing/invalid/non-HIGH windows break runs. No crossing unknown/mixed definition/context; local runs in incomplete ranges require all valid observations to share one known definition/context. leftCensored/rightCensored are true at range edges or adjacent unobserved gaps and false at observed non-HIGH boundaries. These describe classified window coverage, never exact continuous congestion onset or duration. Inactive/unavailable Pressure emits no persistence rows. React only formats returned values/statuses and never infers zero or reconstructs metrics.
+
 Status: Proposed formulas for owner review; phạm vi 4 KPI đã thống nhất. Nguồn chuẩn: V1 canonical Silver bundles [S1–S5], không sử dụng legacy Gold V2 làm định nghĩa. Tất cả ví dụ là dữ liệu kiểm chứng tổng hợp, không phải kết quả thực nghiệm.
 
 ## 1. Ký hiệu, grain và source mapping
@@ -102,7 +114,7 @@ Fact families thực tế: `silver_traffic_observation_fact_v1`, `silver_signal_
 **Formula:** `high_pressure_intersection_count=Σ_i 1[S_i≥T_high]`; denominator=`|I(run)|`; giữ ID set.  
 **Grain:** Network × W, cùng duration/definition.  
 **Visualization:** `2/5 intersections`, IDs, previous-window absolute delta.  
-**Interaction:** click card highlight/filter high-pressure rows trong ranking (có nút clear); không đổi population của KPI/heatmap/trends.  
+**Interaction:** click secondary diagnostic highlight/filter high-pressure rows trong ranking (có nút clear); không đổi population của KPI/heatmap/trends.
 **Data quality:** G-CAL pass và mọi expected intersection có valid effective score; nếu thiếu, official count=N/A; có thể ghi riêng unknown count, không gọi partial count là full KPI.  
 **Acceptance:** A/M=82/74, B/C/D=52/24/19 →2/5; missing D → withheld, không 2/4 hoặc 2/5; prior high count 1 →+1.  
 **Gold cost:** O(intersections), derived từ M-05; không scan mới.
@@ -113,7 +125,7 @@ Fact families thực tế: `silver_traffic_observation_fact_v1`, `silver_signal_
 **Input:** V, intersection total complete topology sum.  
 **Formula:** `load_d=Σ_t V_d,t/nslots`; `V_i,t=Σ_d V_d,t`; `load_i=Σ_t V_i,t/nslots`; `load_net=Σ_t Σ_i V_i,t/nslots`. Cộng theo aligned slots trước khi tính mean, không lấy mean các hướng khi muốn total load. Trong range dùng sum exposures/slot count phù hợp (không cộng slot count theo hướng).  
 **Grain:** Direction, intersection, network × W; range compatible.  
-**Visualization:** Trends selector “Observed Vehicle Load”; detail; comparison context. Không thêm KPI thứ 5.  
+**Visualization:** Primary card 1 “Average Observed Vehicle Load”; also retain trends, detail and comparison context. High-Pressure Intersection Count is secondary.
 **Interaction:** focus so load, stopped, queue, speed trên cùng trục thời gian nhưng riêng trục Y.  
 **Data quality:** full topology mỗi slot; empty traffic 0 hợp lệ; scope overlap phải được công bố. Không gọi là throughput/unique network volume.  
 **Acceptance:** 2 directions [10,20], [5,15] ở hai slots → mean intersection load (15+35)/2=25 veh; thiếu direction withheld.  

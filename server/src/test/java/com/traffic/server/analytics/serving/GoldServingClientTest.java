@@ -38,6 +38,29 @@ class GoldServingClientTest {
                 .withoutHeader("Cookie"));
     }
 
+    @Test void preservesAlignmentFieldsForPopulatedAndEmptyOverview() throws Exception {
+        var mapper=new tools.jackson.databind.json.JsonMapper();
+        for (boolean empty:new boolean[]{false,true}) {
+            var body=mapper.createObjectNode();
+            body.put("contractVersion","gold-serving-v1");
+            for (String key:new String[]{"duration","mode","selectionState","selected","selectedOutsideAnalysisRange",
+                    "selectionToken","publicationToken","selectionFence","expiresAt","requestId","verifiedAt","latest"}) body.putNull(key);
+            for (String key:new String[]{"run","definition","kpis","ranking","analysis","persistence","quality"}) body.putObject(key);
+            for (String key:new String[]{"timeline","heatmap","trends","contextMarkers"}) body.putArray(key);
+            var load=body.withObject("/kpis").putObject("observedLoad");
+            if (empty) load.putNull("value"); else load.put("value",10);
+            load.put("unit","vehicles").put("status",empty?"UNAVAILABLE":"OK");
+            load.putObject("delta").put("absoluteUnit","vehicles").putNull("relativePct");
+            body.withObject("/kpis").putObject("highPressureCount").putNull("value");
+            body.withObject("/persistence").putArray("rows").addObject().put("highShare",50)
+                    .putArray("segments").addObject().put("fromSec",0).put("toSec",60)
+                    .put("status","OBSERVED_HIGH_WINDOWS").put("leftCensored",true).put("rightCensored",false);
+            upstream.stubFor(get(anyUrl()).willReturn(okJson(mapper.writeValueAsString(body))));
+            var reply=client.get(new String[]{"overview"},new LinkedMultiValueMap<>(),null,"fixture");
+            assertEquals(body,reply.data());
+        }
+    }
+
     @Test void internalUnauthorizedDoesNotBecomePublicSessionExpiry() {
         upstream.stubFor(get(anyUrl()).willReturn(aResponse().withStatus(401).withBody("secret upstream text")));
         var error=assertThrows(GoldServingFailure.class,()->client.get(new String[]{"runs"},new LinkedMultiValueMap<>(),null,"id"));

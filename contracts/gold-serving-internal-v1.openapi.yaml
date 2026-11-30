@@ -2221,6 +2221,9 @@
           "absoluteUnit": {
             "anyOf": [
               {
+                "const": "vehicles"
+              },
+              {
                 "const": "km/h"
               },
               {
@@ -3063,13 +3066,21 @@
                   "type": "number"
                 },
                 "status": {
-                  "type": "string"
+                  "const": "OBSERVED_HIGH_WINDOWS"
+                },
+                "leftCensored": {
+                  "type": "boolean"
+                },
+                "rightCensored": {
+                  "type": "boolean"
                 }
               },
               "required": [
                 "fromSec",
                 "toSec",
-                "status"
+                "status",
+                "leftCensored",
+                "rightCensored"
               ]
             }
           }
@@ -3164,7 +3175,7 @@
               "kpis": {
                 "type": "object",
                 "properties": {
-                  "highPressureCount": {
+                  "observedLoad": {
                     "$ref": "#/components/schemas/Kpi"
                   },
                   "movingSpeed": {
@@ -3175,13 +3186,17 @@
                   },
                   "queueP95": {
                     "$ref": "#/components/schemas/Kpi"
+                  },
+                  "highPressureCount": {
+                    "$ref": "#/components/schemas/Kpi"
                   }
                 },
                 "required": [
-                  "highPressureCount",
+                  "observedLoad",
                   "movingSpeed",
                   "stoppedRatio",
-                  "queueP95"
+                  "queueP95",
+                  "highPressureCount"
                 ]
               },
               "ranking": {

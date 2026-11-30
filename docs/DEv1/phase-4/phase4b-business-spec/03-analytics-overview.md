@@ -1,5 +1,17 @@
 # 03 — Analytics Overview: Component & Interaction Specification
 
+## SB-ALIGN contract freeze (2026-11-30)
+
+Primary cards, in order: Average Observed Vehicle Load (`observedLoad`, vehicles), Average Moving Speed (`movingSpeed`, km/h), Stopped Vehicle Ratio (`stoppedRatio`, %), Worst Approach P95 Queue (`queueP95`, m). `highPressureCount` remains an additional diagnostic/compatibility field; ranking, heatmap, persistence, trends and detail remain available.
+
+Keep existing Gold formulas, 60s/300s finalized windows and all three grains. Require the entire expected direction-slot population for each metric. Measured empty may be zero; missing is null/unavailable. Moving speed weights moving vehicles only; the capture convention is speed <0.1 m/s stopped and >=0.1 m/s moving. Queue is an approach measurement with retained method/scope, not a proven full-link queue. Adjacent deltas require the exact predecessor and compatible definition/context; load absolute delta is vehicles, stopped ratio is percentage points, and zero-baseline relative delta is null.
+
+`quality.status` describes requested-range publication coverage only: all expected windows published COMPLETE, some PARTIAL, none UNAVAILABLE. Selected/predecessor support windows and individual KPI/Pressure status do not change range quality. Physical verification failures fail closed. Empty Overview retains all KPI keys, null values and unavailable deltas, including observedLoad with vehicles units; it never fabricates zero.
+
+`highShare = 100 * observedHigh / valid`, percentage [0,100], only for complete valid ranges with one known compatible definition/context. Otherwise null; expose actual expected/valid/observedHigh counts. Known context change is CONTEXT_CHANGED; mixed definitions INCOMPATIBLE_DEFINITION. Isolated development correction in existing v1 is owner-authorized. External compatibility not established; no production rollout authorized. Repository consumers are the API test, selection/helper tests, Stage A pressure test and retained verifier; no frontend consumer was found by repository search, which cannot establish the absence of external clients.
+
+Persistence segments are maximal adjacent qualified HIGH windows, inclusive fromSec/exclusive toSec, status OBSERVED_HIGH_WINDOWS. Missing/reprocessing/invalid/non-HIGH windows break runs. No crossing unknown/mixed definition/context; local runs in incomplete ranges require all valid observations to share one known definition/context. leftCensored/rightCensored are true at range edges or adjacent unobserved gaps and false at observed non-HIGH boundaries. These describe classified window coverage, never exact continuous congestion onset or duration. Inactive/unavailable Pressure emits no persistence rows. React only formats returned values/statuses and never infers zero or reconstructs metrics.
+
 Status: Review candidate. Đây là giao diện đọc lịch sử của một simulation run. Không gọi Control API và không sử dụng current-run Orion làm điều kiện xem lịch sử. Thiết kế không phụ thuộc Lovable mock data.
 
 ## 1. O-01 — Header, selection và navigation
@@ -24,12 +36,12 @@ Status: Review candidate. Đây là giao diện đọc lịch sử của một s
 
 | Card | Business question | Metric, formula | Grain & input | Visualization / action |
 |---|---|---|---|---|
-| High-Pressure Intersections | Phạm vi ảnh hưởng? | M-06: count score≥T | Network×W, M-05 all participants | 2/5; IDs; delta count; highlight high rows |
+| Average Observed Vehicle Load | Average vehicles per aligned slot? | M-07: sum valid counts / aligned time slots | Network×W | vehicles; adjacent delta vehicles |
 | Average Moving Speed | Xe đang chạy di chuyển tốt không? | M-01: ΣvM/ΣM | Network×W, V/H/v | km/h; delta km/h; tooltip moving-only |
 | Stopped Vehicle Ratio | Mức độ dừng xe? | M-02: 100ΣH/ΣV | Network×W, V/H | %; delta pp; focus stopped trend |
 | Worst Queue (P95) | Hướng có queue cao nhất theo P95? | M-03: max approach percentile | Network×W, q | m + intersection/approach; click đúng worst-queue detail |
 
-**Rationale:** Bốn chỉ số lần lượt phản ánh extent, mobility, stopping, bottleneck. Speed moving-only không phản ánh xe đứng yên; ratio bổ sung. P95 giảm ảnh hưởng spike so với max, không thay max khi kiểm tra spillback. High count phản ánh distribution qua giao lộ, không thay bằng average pressure. Không thêm total intersections, load hoặc average score làm card mới.
+**Rationale:** The four cards represent observed load, mobility, stopping and approach queue. Speed moving-only không phản ánh xe đứng yên; ratio bổ sung. P95 giảm ảnh hưởng spike so với max, không thay max khi kiểm tra spillback. High count phản ánh distribution qua giao lộ, không thay bằng average pressure. Observed Load is primary; retain high-pressure count as secondary analytics.
 
 **Data quality:** Metric-specific 100%, full expected network population, common effective W. Missing metric chỉ suppress metric phụ thuộc; không lấy window cũ để bù. Empty ≠ missing. High count chờ calibration. Delta chỉ với window ngay trước và definition/context compatible; nếu scenario/mode thay đổi ghi context change và không gọi delta là improvement do thuật toán.
 

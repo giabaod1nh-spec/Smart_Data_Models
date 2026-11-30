@@ -1,5 +1,17 @@
 # Gold serving API contract, version 1
 
+## SB-ALIGN contract freeze (2026-11-30)
+
+Primary cards, in order: Average Observed Vehicle Load (`observedLoad`, vehicles), Average Moving Speed (`movingSpeed`, km/h), Stopped Vehicle Ratio (`stoppedRatio`, %), Worst Approach P95 Queue (`queueP95`, m). `highPressureCount` remains an additional diagnostic/compatibility field; ranking, heatmap, persistence, trends and detail remain available.
+
+Keep existing Gold formulas, 60s/300s finalized windows and all three grains. Require the entire expected direction-slot population for each metric. Measured empty may be zero; missing is null/unavailable. Moving speed weights moving vehicles only; the capture convention is speed <0.1 m/s stopped and >=0.1 m/s moving. Queue is an approach measurement with retained method/scope, not a proven full-link queue. Adjacent deltas require the exact predecessor and compatible definition/context; load absolute delta is vehicles, stopped ratio is percentage points, and zero-baseline relative delta is null.
+
+`quality.status` describes requested-range publication coverage only: all expected windows published COMPLETE, some PARTIAL, none UNAVAILABLE. Selected/predecessor support windows and individual KPI/Pressure status do not change range quality. Physical verification failures fail closed. Empty Overview retains all KPI keys, null values and unavailable deltas, including observedLoad with vehicles units; it never fabricates zero.
+
+`highShare = 100 * observedHigh / valid`, percentage [0,100], only for complete valid ranges with one known compatible definition/context. Otherwise null; expose actual expected/valid/observedHigh counts. Known context change is CONTEXT_CHANGED; mixed definitions INCOMPATIBLE_DEFINITION. Isolated development correction in existing v1 is owner-authorized. External compatibility not established; no production rollout authorized. Repository consumers are the API test, selection/helper tests, Stage A pressure test and retained verifier; no frontend consumer was found by repository search, which cannot establish the absence of external clients.
+
+Persistence segments are maximal adjacent qualified HIGH windows, inclusive fromSec/exclusive toSec, status OBSERVED_HIGH_WINDOWS. Missing/reprocessing/invalid/non-HIGH windows break runs. No crossing unknown/mixed definition/context; local runs in incomplete ranges require all valid observations to share one known definition/context. leftCensored/rightCensored are true at range edges or adjacent unobserved gaps and false at observed non-HIGH boundaries. These describe classified window coverage, never exact continuous congestion onset or duration. Inactive/unavailable Pressure emits no persistence rows. React only formats returned values/statuses and never infers zero or reconstructs metrics.
+
 Status: **FUNCTIONALLY_ACCEPTED_ISOLATED_STAGE_B**. Separate OpenAPI files, internal routes and additive Spring controllers implement this contract. Real PostgreSQL ADMIN/Spring/retained Gold, fixture/regression and public failure evidence passes; see [evidence](evidence-index.md) and [acceptance](functional-acceptance-result.md). Source baseline/old endpoint inventory: [audit](source-audit.md). Selection algorithm/budgets: [query contract](query-refresh-and-pagination.md). Stage C UI and production deployment are separate.
 
 ## Namespace, security and encoding
@@ -137,7 +149,7 @@ type Metric = {
 };
 type Delta = {
   previousStartSec: number | null; previousPublication: WindowIdentity | null;
-  absolute: number | null; absoluteUnit: "km/h" | "pp" | "m" | "intersections" | "points";
+  absolute: number | null; absoluteUnit: "vehicles" | "km/h" | "pp" | "m" | "intersections" | "points";
   relativePct: number | null;
   status: "OK" | "NO_PREVIOUS_WINDOW" | "PREVIOUS_UNAVAILABLE" | "CURRENT_UNAVAILABLE"
     | "DEFINITION_UNKNOWN" | "INCOMPATIBLE_DEFINITION" | "CONTEXT_UNKNOWN" | "CONTEXT_CHANGED";
@@ -207,7 +219,7 @@ type PersistenceRow = {
   expected:number;valid:number;observedHigh:number;
   highShare:number|null;longestObservedStreak:number;currentObservedStreak:number;
   firstHighStartSec:number|null;peak:number|null;peakStartSec:number|null;
-  segments:Array<{fromSec:number;toSec:number;status:string}>;
+  segments:Array<{fromSec:number;toSec:number;status:"OBSERVED_HIGH_WINDOWS";leftCensored:boolean;rightCensored:boolean}>;
 };
 type OverviewPage = Header & {
   run:RunSummary;duration:60|300;mode:"FOLLOW_LATEST"|"HISTORICAL";
@@ -215,7 +227,7 @@ type OverviewPage = Header & {
   selectedOutsideAnalysisRange:boolean;latest:TimelineWindow|null;
   definition:DefinitionIdentity;
   selectionToken:string;publicationToken:string;selectionFence:string;expiresAt:string;
-  kpis:{highPressureCount:Kpi;movingSpeed:Kpi;stoppedRatio:Kpi;queueP95:Kpi};
+  kpis:{observedLoad:Kpi;movingSpeed:Kpi;stoppedRatio:Kpi;queueP95:Kpi;highPressureCount:Kpi};
   ranking:{status:"AVAILABLE"|"INCOMPLETE_COVERAGE"|"CALIBRATION_REQUIRED"|"SOURCE_PROFILE_UNQUALIFIED"|"UNAVAILABLE";
     rankScope:"FULL_POPULATION"|"KNOWN_SUBSET";rows:RankingRow[]};
   analysis:{fromSec:number|null;toSec:number|null;expectedWindows:number;pageOffset:number;
@@ -331,3 +343,9 @@ Prefix `/internal/gold/v1`, localhost only, internal bearer required on every ro
 Direct unauthenticated Python request →401 `INTERNAL_UNAUTHORIZED`; forbidden authenticated scope →403 `INTERNAL_FORBIDDEN`. Spring maps these to 502 upstream auth failure, never public user-session 401/403. No forwarded user cookie or Control credentials. Internal unknown route 404; Python validation is normalized to the same documented 400/422 split instead of exposing default framework errors.
 
 `Readiness = Header & {state:"READY"|"NOT_READY",adapter:"UP"|"DOWN",authority:"UP"|"DOWN"|"DEGRADED",clickhouse:"UP"|"DOWN"|"DEGRADED",entries:Array<{runKey:string|null,ready:boolean,code:string|null}>,legacyMartReadiness:"NOT_EVALUATED",physicalCoverage:"NOT_EVALUATED"}`. Public report excludes paths, target names, credentials and SQL. Readiness success is neither metric completeness nor full Stage A/performance acceptance.
+
+### SB-ALIGN examples (illustrative partial objects)
+
+Published fixture: `observedLoad: {value:10,unit:"vehicles",status:"OK",delta:{absolute:0,absoluteUnit:"vehicles",relativePct:0}}`. This is a synthetic example, not retained-run measurement evidence.
+
+Empty/unpublished: `observedLoad: {value:null,unit:"vehicles",status:"UNAVAILABLE",delta:{absolute:null,absoluteUnit:"vehicles",relativePct:null,status:"CURRENT_UNAVAILABLE",relativeStatus:"UNAVAILABLE"}}`. Both response paths retain the full Kpi/Delta schema, all required keys and existing reasons.

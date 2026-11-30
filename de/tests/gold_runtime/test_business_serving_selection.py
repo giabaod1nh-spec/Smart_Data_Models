@@ -254,6 +254,10 @@ def test_exact_predecessor_outside_range_and_percentage_points(published):
     assert dto['selected']['startSec']==180
     assert dto['timeline'][0]['startSec']==300
     assert dto['kpis']['movingSpeed']['value']==25
+    assert dto['kpis']['observedLoad']['value']==20
+    assert dto['kpis']['observedLoad']['delta']['absolute']==0
+    assert dto['kpis']['observedLoad']['delta']['absoluteUnit']=='vehicles'
+    assert dto['kpis']['observedLoad']['delta']['relativePct']==0
     ratio=dto['kpis']['stoppedRatio']['delta']
     assert ratio['absolute']==5 and ratio['absoluteUnit']=='pp' and ratio['relativePct']==25
     assert dto['ranking']['rows'][0]['pressureDelta']['absolute']==5
@@ -262,6 +266,8 @@ def test_exact_predecessor_outside_range_and_percentage_points(published):
     dto=overview_dto(plan,summary,pressure)
     assert dto['kpis']['movingSpeed']['delta']['status']=='PREVIOUS_UNAVAILABLE'
     assert dto['kpis']['movingSpeed']['delta']['absolute'] is None
+    assert dto['kpis']['observedLoad']['delta']['absolute'] is None
+    assert dto['kpis']['observedLoad']['delta']['status']=='PREVIOUS_UNAVAILABLE'
 
 
 def test_persistence_breaks_at_gap_without_fabricating_full_range_share():
@@ -321,3 +327,72 @@ def test_second_work_group_failure_never_returns_partial_composite(published):
     with pytest.raises(ConnectionError,match='second work group'):
         query.read(selector)
     assert len(calls)==13
+
+
+@pytest.mark.parametrize('duration',[60,300])
+@pytest.mark.parametrize('labels,share,intervals',[
+    (['H','L'],50,[(0,1,True,False)]),
+    (['L','L'],0,[]),
+    (['H','H'],100,[(0,2,True,True)]),
+    (['H','H','gap','H','L'],None,[(0,2,True,True),(3,4,True,False)]),
+    (['L','H','L'],100/3,[(1,2,False,False)]),
+    (['gap','gap'],None,[]),
+])
+def test_alignment_persistence_independent_window_oracle(duration,labels,share,intervals):
+    from de.gold_runtime.business_reader import summarize_persistence
+    cells=[dict(start=i*duration,value=None if label=='gap' else 30 if label=='H' else 10,
+        status='MISSING_WINDOW' if label=='gap' else 'OK',severity='HIGH' if label=='H' else 'LOW',
+        definition=None if label=='gap' else 'v1',context_key=None if label=='gap' else ('normal','FIXED'))
+        for i,label in enumerate(labels)]
+    result=summarize_persistence(cells,duration)
+    assert result['expected']==len(labels)
+    assert result['valid']==sum(x!='gap' for x in labels)
+    assert result['observed_high']==labels.count('H')
+    assert result['high_share']==pytest.approx(share) if share is not None else result['high_share'] is None
+    assert result['segments']==[dict(fromSec=a*duration,toSec=b*duration,status='OBSERVED_HIGH_WINDOWS',
+        leftCensored=left,rightCensored=right) for a,b,left,right in intervals]
+
+
+@pytest.mark.parametrize('duration',[60,300])
+@pytest.mark.parametrize('change,status',[('definition','INCOMPATIBLE_DEFINITION'),('context_key','CONTEXT_CHANGED'),
+                                        ('unknown','INCOMPLETE_COVERAGE'),('unknown_definition','INCOMPLETE_COVERAGE')])
+def test_alignment_incompatible_summary_preserves_observed_counts(duration,change,status):
+    from de.gold_runtime.business_reader import summarize_persistence
+    cells=[dict(start=i*duration,value=30,status='OK',severity='HIGH',definition='v1',context_key=('normal','FIXED'))
+           for i in range(2)]
+    if change=='unknown': cells[1]['context_key']=None
+    elif change=='unknown_definition': cells[1]['definition']=None
+    else: cells[1][change]='other'
+    result=summarize_persistence(cells,duration)
+    assert result['status']==status
+    assert (result['expected'],result['valid'],result['observed_high'])==(2,2,2)
+    assert result['high_share'] is None and result['segments']==[]
+
+
+@pytest.mark.parametrize('published',[{'duration':d} for d in (60,300)],indirect=True)
+def test_alignment_quality_excludes_selected_and_previous_support(published):
+    from copy import deepcopy
+    from de.gold_runtime.business_selection import run_snapshot,run_summary_dto,pressure_metadata,overview_dto
+    query,key,_,state,_=published
+    duration=state.store.conn.execute("SELECT duration FROM core_window WHERE id='w1'").fetchone()[0]
+    summary=run_summary_dto(run_snapshot(query.reader,key),dict(status='UNKNOWN',digest=None,qualificationReference=None))
+    pressure=pressure_metadata(duration,None,summary['sourceProfile'])
+    plan=query.read(Selection(key,duration,0,0,duration))
+    template=deepcopy(plan['windows'][0])
+    plan['selector']=Selection(key,duration,0,duration,3*duration)
+    for range_states,expected in [(('PUBLISHED','PUBLISHED'),'COMPLETE'),(('PUBLISHED','REPROCESSING'),'PARTIAL'),
+                                  (('MISSING_WINDOW','REPROCESSING'),'UNAVAILABLE')]:
+        plan['windows']=[deepcopy(template)]+[dict(deepcopy(template),start=(i+1)*duration,state=status,
+            rows=template['rows'] if status=='PUBLISHED' else [],slot_states=[]) for i,status in enumerate(range_states)]
+        dto=overview_dto(plan,summary,pressure)
+        assert dto['kpis']['observedLoad']['value']==10
+        assert dto['selectedOutsideAnalysisRange']
+        assert dto['quality']['status']==expected
+        assert dto['quality']['missingWindows']==range_states.count('MISSING_WINDOW')
+        assert dto['quality']['reprocessingWindows']==range_states.count('REPROCESSING')
+        assert dto['quality']['slotStates']==[]
+        assert dto['quality']['physicalVerification']==('NO_EFFECTIVE_ROWS' if expected=='UNAVAILABLE' else 'VERIFIED')
+
+
+def test_alignment_zero_length_selection_rejected():
+    with pytest.raises(ValueError): Selection('a'*64,60,0,0,0)

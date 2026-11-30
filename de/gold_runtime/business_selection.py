@@ -596,7 +596,7 @@ def overview_dto(plan, run_summary, pressure):
     network = find(selected,'network')
     kpis = {}
     for public, name in _METRIC_NAMES.items():
-        if name not in ('moving_speed','stopped_ratio','queue_p95','high_pressure_count'):
+        if name not in ('observed_load','moving_speed','stopped_ratio','queue_p95','high_pressure_count'):
             continue
         kpis[public] = dict(metric(selected,name), delta=delta(name),
             highIntersectionIds=(network.get('high_pressure_count') or {}).get('high_intersections')
@@ -622,7 +622,7 @@ def overview_dto(plan, run_summary, pressure):
             expected=len(cells),valid=stats.get('valid',0),observedHigh=stats.get('observed_high',0),
             highShare=stats.get('high_share'),longestObservedStreak=stats.get('longest_streak',0),
             currentObservedStreak=stats.get('current_streak',0),firstHighStartSec=stats.get('first_high_start'),
-            peak=stats.get('peak'),peakStartSec=stats.get('peak_start'),segments=[]))
+            peak=stats.get('peak'),peakStartSec=stats.get('peak_start'),segments=stats['segments']))
         row = find(selected,'intersection',node)
         pressure_ref = row.get('worst_pressure_direction') if pressure['state']=='ACTIVE' else None
         diagnostics = find(selected,'direction',*pressure_ref) if pressure_ref else None
@@ -658,7 +658,7 @@ def overview_dto(plan, run_summary, pressure):
                     metric=metric(w,_METRIC_NAMES[name],grain,node),publication=timeline_dto(w,duration)['publication'],
                     definitionRef='stage_a_verified_v2/'+_METRIC_NAMES[name],context=context_dto(w,node)) for w in ranged]))
     slots = []
-    for window in plan['windows']:
+    for window in ranged:
         for node,unique,missing,waiting,conflicted,invalid in window.get('slot_states',[]):
             slots.append(dict(intersectionId=node,startSec=window['start'],expected=unique+missing+waiting+conflicted+invalid,
                 unique=unique,missing=missing,waiting=waiting,conflicted=conflicted,invalid=invalid))
@@ -681,10 +681,9 @@ def overview_dto(plan, run_summary, pressure):
         timeline=[timeline_dto(w,duration) for w in ranged],heatmap=heatmap,trends=trends,
         persistence=dict(summaryScope='FULL_ANALYSIS_RANGE',fromSec=selector.from_sec,toSec=selector.to_sec,
                          rows=persistence if pressure['state']=='ACTIVE' else []),
-        contextMarkers=markers,quality=dict(status='UNAVAILABLE' if not any(w['state']=='PUBLISHED' for w in plan['windows'])
-            else 'COMPLETE' if all(w['state']=='PUBLISHED' for w in plan['windows']) and all(
-                k['status'] in ('OK','NOT_APPLICABLE') for k in kpis.values()) else 'PARTIAL',
-            physicalVerification='VERIFIED' if any(w['state']=='PUBLISHED' for w in plan['windows']) else 'NO_EFFECTIVE_ROWS',
+        contextMarkers=markers,quality=dict(status='UNAVAILABLE' if not any(w['state']=='PUBLISHED' for w in ranged)
+            else 'COMPLETE' if all(w['state']=='PUBLISHED' for w in ranged) else 'PARTIAL',
+            physicalVerification='VERIFIED' if any(w['state']=='PUBLISHED' for w in ranged) else 'NO_EFFECTIVE_ROWS',
             missingWindows=sum(w['state'] not in ('PUBLISHED','REPROCESSING') for w in ranged),
             reprocessingWindows=sum(w['state']=='REPROCESSING' for w in ranged),slotStates=slots))
 
@@ -750,7 +749,7 @@ def empty_overview_dto(run_summary, duration, mode, pressure, *, node=None):
     return dict(run=run_summary,duration=duration,mode=mode,selectionState='NO_PUBLISHED_RESULT',selected=None,
         selectedOutsideAnalysisRange=False,definition=definition_dto(pressure),
         kpis={key:dict(missing(name),delta=delta(name),highIntersectionIds=None,worstQueueDirection=None)
-            for key,name in _METRIC_NAMES.items() if name in ('moving_speed','stopped_ratio','queue_p95','high_pressure_count')},
+            for key,name in _METRIC_NAMES.items() if name in ('observed_load','moving_speed','stopped_ratio','queue_p95','high_pressure_count')},
         ranking=dict(status='UNAVAILABLE',rankScope='KNOWN_SUBSET',rows=[dict(intersectionId=p['intersectionId'],rank=None,
             score=missing('pressure_score'),pressureDelta=delta('pressure_score'),worstPressureDirection=None,
             worstQueueDirection=None,worstPressureMetrics=None,context=context,

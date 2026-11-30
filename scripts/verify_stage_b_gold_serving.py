@@ -77,10 +77,21 @@ def verify_chart_oracle(data,windows,duration,same):
             longest=max(longest,current)
         peak_start,peak=min(scores,key=lambda item:(-item[1]['value'],item[0]))
         assert row['status']=='OK' and row['expected']==row['valid']==len(scores)
-        assert row['observedHigh']==len(high) and same(row['highShare'],len(high)/len(scores))
+        assert row['observedHigh']==len(high) and same(row['highShare'],100*len(high)/len(scores))
         assert row['longestObservedStreak']==longest and row['currentObservedStreak']==current
         assert row['firstHighStartSec']==(high[0] if high else None)
         assert same(row['peak'],peak['value']) and row['peakStartSec']==peak_start
+        # Independent interval oracle from source-derived window severities.
+        intervals=[]
+        for index,(start,score) in enumerate(scores):
+            if score['severity']!='HIGH': continue
+            if not intervals or intervals[-1]['toSec']!=start:
+                intervals.append(dict(fromSec=start,toSec=start+duration,status='OBSERVED_HIGH_WINDOWS',
+                    leftCensored=index==0,rightCensored=False))
+            else: intervals[-1]['toSec']=start+duration
+            intervals[-1]['rightCensored']=index==len(scores)-1
+        assert row['segments']==intervals
+
     return dict(heatmapCells=len(data['heatmap']),trendPoints=points,persistenceRows=len(nodes),oracle='INDEPENDENT_SOURCE_SAMPLES')
 
 
@@ -173,6 +184,12 @@ def main():
                     assert metric['valid']==metric['expected']==(latest['expectedIntersections']
                         if name=='highPressureCount' else latest['expectedSourceSlots'])
                 assert data['kpis']['queueP95']['worstQueueDirection']==latest['worstQueueDirection']
+                selected_oracle=dict(independent[duration])[data['selected']['startSec']]['network',None,None]
+                load=data['kpis']['observedLoad']
+                for field,value in selected_oracle['observed_load'].items():
+                    assert _same(load[field],value),('observedLoad',duration,field)
+                assert load['unit']=='vehicles' and load['delta']['absoluteUnit']=='vehicles'
+                assert data['quality']['status']=='COMPLETE' and data['quality']['physicalVerification']=='VERIFIED'
                 chart_check=verify_chart_oracle(data,independent[duration],duration,_same)
                 write(output/f'chart-oracle-{duration}-{behavior}.json',chart_check)
                 write(output/f'overview-{duration}-{behavior}.json',data)
