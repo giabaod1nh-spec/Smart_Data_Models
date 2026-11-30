@@ -1,6 +1,6 @@
 # Query, refresh, cache and pagination contract
 
-Status: `PROPOSED_FOR_STAGE_B`. Existing per-result read behavior and limits are `VERIFIED_IN_SOURCE` in [audit](source-audit.md). Numeric defaults below are admission/measurement candidates, not measured performance SLAs.
+Status: **FUNCTIONALLY_ACCEPTED_ISOLATED_STAGE_B**, with real public retained/disposable physical results indexed in [evidence](evidence-index.md). Finite selected/5m/15m/30m/120-window cold/warm costs and process high-water memory are measured; general capacity/SLA is not established. Defaults remain safeguards rather than promises. The primitive is intact; composite query and safe fallback are in `business_selection.py`.
 
 ## Four different clocks
 

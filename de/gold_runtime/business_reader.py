@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+from re import fullmatch
 from contextlib import closing
 from types import SimpleNamespace
 
@@ -22,6 +23,10 @@ class StaleGoldSelection(RuntimeError):
     """The effective revisions changed while physical rows were being read."""
 
 
+class IncompleteGoldResult(DivergentResult):
+    """Stable authority selected a physical manifest with missing rows."""
+
+
 class GoldReader:
     def __init__(self, checkpoint, physical_rows, *, namespace="live"):
         self.checkpoint = IsolatedBusinessStore(checkpoint).db_path
@@ -31,8 +36,9 @@ class GoldReader:
     def _connection(self):
         # Each phase uses an independent short read snapshot. No transaction spans ClickHouse I/O.
         IsolatedBusinessStore._verify_isolation(self.checkpoint)
-        db = sqlite3.connect(self.checkpoint.as_uri() + "?mode=ro", uri=True, timeout=2)
+        db = sqlite3.connect(self.checkpoint.as_uri() + "?mode=ro", uri=True, timeout=1)
         db.row_factory = sqlite3.Row
+        db.execute("PRAGMA query_only=ON")
         return db
 
     def runs(self, *, after="", limit=10):
@@ -47,10 +53,13 @@ class GoldReader:
                     participants=json.loads(row["schedule"])["participants"]) for row in rows[:limit]],
                     after=rows[limit - 1]["id"] if len(rows) > limit else None)
 
-    def _select(self, db, run_key, duration, start, end, *, latest):
-        return db.execute("""
-            SELECT w.start,w.duration,w.generation,r.id AS result_id,r.revision,r.payload,r.payload_hash,
-                   r.row_manifest,r.manifest_hash,s.epoch,b.binding_id,o.input_hash,o.work_id,o.population_digest,
+    def _select(self, db, run_key, duration, start, end, *, latest, metadata_only=False):
+        # Both projections share exactly the same publication predicates.
+        payload_columns = "" if metadata_only else "r.payload,r.row_manifest,"
+        return db.execute(f"""
+            SELECT w.id AS window_id,o.id AS obligation_id,r.scope_id,r.codec,o.codec AS obligation_codec,
+                   w.start,w.duration,w.generation,r.id AS result_id,r.revision,{payload_columns}r.payload_hash,
+                   r.manifest_hash,s.epoch,b.binding_id,o.input_hash,o.work_id,o.population_digest,
                    o.metadata_digest,o.definition_set,o.coverage_policy,o.source_semantics
             FROM business_scope s
             JOIN business_result r ON r.id=s.result_id AND r.scope_id=s.id
@@ -84,7 +93,8 @@ class GoldReader:
                     JOIN business_result r ON r.obligation_id=o.id
                     JOIN business_publication p ON p.result_id=r.id AND p.state='PUBLISHED'
                     JOIN core_binding b ON b.binding_id=o.binding_id AND b.namespace=?
-                    WHERE w.run_key=? AND w.duration=? AND o.state='SUPERSEDED'
+                    WHERE w.run_key=? AND w.duration=? AND o.definition_set='stage_a_verified_v2'
+                        AND o.source_semantics='silver_observation_metadata_v1' AND o.coverage_policy='isolated_strict_v1'
                     ORDER BY w.start DESC LIMIT 1""", (self.namespace, run_key, duration)).fetchone()
                 if unpublished and (not rows or unpublished[0] > rows[0]["start"]):
                     latest_reprocessing = unpublished[0]
@@ -119,11 +129,22 @@ class GoldReader:
                                     tuple(schedule) if schedule else None, tuple(cursor) if cursor else None])
             return json.loads(run[0]), rows, gaps, fence, nodes
 
-    def _physical_window(self, row):
+    def _physical_window(self, row, *, observed=None):
+        scope=canonical_hash(['stage-a-scope-v1',self.namespace,row['binding_id'],row['window_id'],
+            row['definition_set'],row['source_semantics'],row['coverage_policy']])
+        obligation=canonical_hash(['stage-a-obligation-v1',self.namespace,row['binding_id'],row['window_id'],
+            row['generation'],row['work_id'],row['input_hash'],row['definition_set'],row['source_semantics'],
+            row['coverage_policy'],row['population_digest'],row['metadata_digest'],1])
+        result=canonical_hash(['stage-a-result-v1',obligation,row['revision'],1])
+        if (row['codec']!=1 or row['obligation_codec']!=1 or row['scope_id']!=scope
+                or row['obligation_id']!=obligation or row['result_id']!=result):
+            raise DivergentResult('Gold durable result identity differs from its sealed scope')
         if (_verify_canonical(row["payload"], _RESULT_LIMIT) != row["payload_hash"]
                 or _verify_canonical(row["row_manifest"], _MANIFEST_LIMIT) != row["manifest_hash"]):
             raise DivergentResult("Gold result or row manifest hash changed")
         document = json.loads(row["payload"])
+        if type(document.get('codec_version')) is not int or document['codec_version']!=1:
+            raise DivergentResult('Unsupported canonical Gold result codec')
         if (document["start_us"], document["duration_s"], document["definition_set"]) != (
                 row["start"] * TICKS_PER_SECOND, row["duration"], row["definition_set"]):
             raise DivergentResult("Gold result differs from its durable window")
@@ -131,7 +152,8 @@ class GoldReader:
         if _manifest(expected) != row["row_manifest"]:
             raise DivergentResult("Gold result rows differ from the published manifest")
         by_key = {(item.grain, item.key): item.payload for item in expected}
-        observed = self.physical_rows.read(row["result_id"], limit=2 * _MAX_ROWS + 1)
+        if observed is None:
+            observed = self.physical_rows.read(row["result_id"], limit=2 * _MAX_ROWS + 1)
         seen = {}
         if len(observed) > 2 * _MAX_ROWS:
             raise DivergentResult("Gold physical result exceeds its duplicate inspection cap")
@@ -141,7 +163,7 @@ class GoldReader:
                 raise DivergentResult("Physical Gold row differs from its published manifest")
             seen[key] = item.payload
         if seen != by_key:
-            raise DivergentResult("Published physical Gold result is incomplete")
+            raise IncompleteGoldResult("Published physical Gold result is incomplete")
         physical = [json.loads(payload) for payload in seen.values()]
         physical.sort(key=lambda item: (item["grain"], item["intersection"] or "", item["direction"] or ""))
         lineage = {name: row[name] for name in ("result_id", "revision", "epoch", "generation", "binding_id",
@@ -154,7 +176,7 @@ class GoldReader:
         """Return latest finalized or an explicit aligned range with visible gaps."""
         maximum = MAX_CANONICAL_INTEGER // TICKS_PER_SECOND
         if (type(duration) is not int or duration not in (60, 300) or not isinstance(run_key, str)
-                or len(run_key) != 64):
+                or not fullmatch(r"[0-9a-f]{64}", run_key)):
             raise ValueError("Expected an explicit run and a 60s or 300s interval")
         latest = start is None and end is None
         if latest:
@@ -198,16 +220,40 @@ def compare_adjacent(points, duration):
         a, b = left["value"], right["value"]
         definition_changed = left.get("definition") != right.get("definition")
         context_changed = left.get("context_key") != right.get("context_key")
+        definition_unknown = not left.get("definition") or not right.get("definition")
+        context_unknown = left.get("context_key") is None or right.get("context_key") is None
         available = (left["status"] == right["status"] == "OK" and a is not None and b is not None
-                     and right["start"] - left["start"] == duration and not definition_changed and not context_changed)
+                     and right["start"] - left["start"] == duration and not definition_changed and not context_changed
+                     and not definition_unknown and not context_unknown)
         changes.append(dict(start=right["start"], absolute=b-a if available else None,
                            relative_pct=100*(b-a)/a if available and a else None,
-                           status=("OK" if available else "INCOMPATIBLE_DEFINITION" if definition_changed
+                           status=("OK" if available else "DEFINITION_UNKNOWN" if definition_unknown
+                                   else "CONTEXT_UNKNOWN" if context_unknown else "INCOMPATIBLE_DEFINITION" if definition_changed
                                    else "CONTEXT_CHANGED" if context_changed else "UNAVAILABLE")))
     return changes
 
 
-def historical_trend(selection, *, metric, grain="network", intersection=None, direction=None):
+def _known_context(window, intersection=None):
+    """Only complete single-label samples establish comparison compatibility."""
+    rows = [row for row in window['rows'] if row['grain'] == 'intersection'
+            and (intersection is None or row['intersection'] == intersection)]
+    if not rows:
+        return None
+    signatures = []
+    for row in rows:
+        context = row.get('traffic_context') or {}
+        expected = row.get('time_slots')
+        labels = []
+        for name in ('scenario_samples', 'control_samples'):
+            samples = context.get(name) or {}
+            if (not expected or len(samples) != 1 or any(type(v) is not int or v != expected for v in samples.values())):
+                return None
+            labels.append(next(iter(samples)))
+        signatures.append((row['intersection'], *labels))
+    return tuple(sorted(signatures))
+
+
+def historical_trend(selection, *, metric, grain="network", intersection=None, direction=None, with_identity=False):
     """One point per requested window with no interpolation through gaps."""
     if (metric not in _METRICS or grain not in ("network", "intersection", "direction")
             or (intersection is None) != (grain == "network")
@@ -219,7 +265,31 @@ def historical_trend(selection, *, metric, grain="network", intersection=None, d
         row = next((row for row in window["rows"]
                     if (row["grain"], row["intersection"], row["direction"]) == (grain, intersection, direction)), None)
         value = metric_status(row, metric) if row else dict(value=None, status=state if state != "PUBLISHED" else "NO_ENTITY")
-        points.append(dict(start=window["start"], **value))
+        point = dict(start=window["start"], **value)
+        if with_identity:
+            lineage = window.get('lineage') or {}
+            required = ('definition_set', 'source_semantics', 'coverage_policy', 'population_digest')
+            required_method={'queue_p95':'queue','queue_mean':'queue','queue_max':'queue',
+                'occupancy_mean':'occupancy','pressure_score':'occupancy','high_pressure_count':'occupancy'}.get(metric)
+            method_scope = [(item['intersection'], item['direction'],
+                (item.get('measurement_methods') or {}).get(required_method))
+                for item in window['rows'] if item['grain'] == 'direction'
+                and (intersection is None or item['intersection'] == intersection)
+                and (direction is None or item['direction'] == direction)]
+            method_scope.sort(key=lambda item: (item[0], item[1]))
+            methods_known=not required_method or bool(method_scope) and all(
+                methods for _,_,methods in method_scope)
+            if not required_method:
+                method_scope=[]
+            pressure_identity = row.get('pressure_definition_digest') if row and metric in _PRESSURE else None
+            point['definition'] = canonical_hash([selection.get('run'), selection['duration'],
+                [lineage.get(key) for key in required],
+                pressure_identity, method_scope]) if (all(lineage.get(k) for k in required)
+                    and methods_known and (metric not in _PRESSURE or pressure_identity)) else None
+            point['context_key'] = _known_context(window, intersection)
+            point['publication'] = window.get('lineage')
+            point['end'] = window['start'] + selection['duration']
+        points.append(point)
     return points
 
 
@@ -238,13 +308,14 @@ def overview(selection, *, selected_start=None):
     intersections = [row for row in newest["rows"] if row["grain"] == "intersection"] if newest else []
     queue_order = sorted((row for row in intersections if row["queue_p95"]["status"] == "OK"),
                          key=lambda row: (-row["queue_p95"]["value"], row["intersection"]))
-    trends = {metric: historical_trend(selection, metric=metric) for metric in
+    trends = {metric: historical_trend(selection, metric=metric, with_identity=True) for metric in
               ("moving_speed", "stopped_ratio", "observed_load", "queue_p95", "high_pressure_count")}
     calibrated = any(row.get("pressure_definition_digest") for window in published for row in window["rows"])
     participants = selection.get("participants") or sorted({row["intersection"] for window in published
         for row in window["rows"] if row["grain"] == "intersection"})
     intersection_trends = {node: {metric: [dict(point, end=point["start"] + selection["duration"])
-        for point in historical_trend(selection, metric=metric, grain="intersection", intersection=node)] for metric in
+        for point in historical_trend(selection, metric=metric, grain="intersection", intersection=node,
+                                      with_identity=True)] for metric in
         ("moving_speed", "stopped_ratio", "observed_load", "queue_p95")} for node in participants}
     heatmap = []
     markers = []
@@ -254,8 +325,7 @@ def overview(selection, *, selected_start=None):
         for node in participants:
             row = rows.get(node)
             context = row.get("traffic_context") or {} if row else {}
-            context_key = (tuple(sorted(context.get("scenario_samples", {}))),
-                           tuple(sorted(context.get("control_samples", {}))))
+            context_key = _known_context(window, node)
             prior = previous.get(node)
             if row and prior and prior[0] + selection["duration"] == window["start"] and prior[1] != context_key:
                 markers.append(dict(intersection=node, state="OBSERVED_WINDOW_CHANGE", start=window["start"],
@@ -313,10 +383,20 @@ def overview(selection, *, selected_start=None):
 def summarize_persistence(cells, duration):
     valid = high = longest = streak = 0
     first = peak = peak_start = previous = None
-    definitions = {cell["definition"] for cell in cells if cell["status"] == "OK"}
+    definitions = {cell.get("definition") for cell in cells if cell["status"] == "OK"}
     if len(definitions) > 1:
         return dict(status="INCOMPATIBLE_DEFINITION", expected=len(cells))
+    prior_cell = None
+    compatible = True
     for cell in cells:
+        known = bool(cell.get('definition')) and cell.get('context_key') is not None
+        if not known:
+            compatible = False
+            streak = 0
+        if prior_cell is not None and (prior_cell.get('context_key') != cell.get('context_key')
+                or prior_cell.get('definition') != cell.get('definition')):
+            compatible = False
+            streak = 0
         if cell["status"] != "OK":
             streak = 0
         else:
@@ -331,7 +411,8 @@ def summarize_persistence(cells, duration):
             else:
                 streak = 0
         previous = cell["start"]
-    complete = bool(cells) and valid == len(cells)
+        prior_cell = cell
+    complete = bool(cells) and valid == len(cells) and compatible
     changes = compare_adjacent(cells, duration)
     return dict(status="OK" if complete else "INCOMPLETE_COVERAGE", expected=len(cells), valid=valid,
                 observed_high=high, high_share=high / len(cells) if complete else None,

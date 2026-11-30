@@ -1,6 +1,6 @@
 # Stage B acceptance and verification
 
-Status: **PROPOSED_FOR_STAGE_B**. No new Stage B test, service or physical API acceptance has run in this documentation task. Source inspection, retained-evidence reads and the small read-only helper probes in [audit](source-audit.md) do not count as implementation acceptance.
+Status: **FUNCTIONALLY_ACCEPTED_ISOLATED_STAGE_B**, final audit2026-11-30. AllB-AC-01–25 PASS using actual public PostgreSQL ADMIN/Spring/retained Gold plus scoped disposable failure/race/quality evidence. This file preserves the normative criteria; [acceptance](functional-acceptance-result.md) and [evidence](evidence-index.md) record expected/observed scope and limits. No physical PASS is inferred from source inspection, metadata-only results or an opt-in skip.
 
 ## Result classification and gates
 
@@ -65,13 +65,13 @@ Planned new test modules are named in [implementation plan](implementation-plan.
 6. Use small 30-window deterministic fixture for pagination, exact adjacent gaps, missing context, version boundary and concurrent invalidation. The retained source has 600s only; do not rerun SUMO/Kafka/Raw/Bronze to fabricate long-range acceptance. Validate physical batching with isolated real CH rows as well as fake query-count assertions.
 7. Inject failures only on disposable authorities/physical fixture/proxy or owned service lifecycle. Revoke an internal test token, stop/restart owned CH, simulate locked SQLite in fixture, remove a fixture row, inject divergence, race invalidation between pin/read/final validation and page requests. Recover normally and prove fresh successful reads; do not repair stored results through serving.
 8. Capture a finite diagnostic sample: one cold and warm request per retained duration/range, unchanged/changed metadata, two concurrent requests, one canceled slow operation, one idle interval with no callers. Record count/sample size/latencies/queries/rows/bytes/SQLite times/retries/RSS; no sustained pipeline benchmark or production SLA.
-9. Run targeted Python/Spring regressions, verify original evidence/data unchanged, and stop only processes started by the verifier. Index every B-AC result with expected/actual/hash/log references. Retain binary/log evidence ignored and outside the documentation-only Git deliverable.
+9. Run targeted Python/Spring regressions, verify original evidence/data unchanged, and stop only processes started by the verifier. Index every B-AC result with expected/actual/hash/log references. Retain binary/log evidence ignored and outside the source/document Git deliverable; never include private credentials.
 
-Illustrative future targeted commands (test files must first exist; these commands were **not run here**):
+Implemented targeted regression entry points are shown below. Exact executed commands, counts and configuration are recorded in [the evidence index](evidence-index.md); these fixture commands do not qualify the physical gate:
 
 ```powershell
 python -B -m pytest de/tests/gold_runtime/test_business_serving_selection.py de/tests/gold_runtime/test_business_serving_batch.py de/tests/gold_serving -q
-# From server/, after implementation; live groups stay explicit.
+# From server/; live groups stay explicit.
 .\mvnw.cmd '-Dtest=Gold*Test,NetworkAnalyticsControllerTest,IntersectionAnalyticsServiceTest,GoldAnalyticsMapperTest,GoldQueryAllowlistTest,SecurityIntegrationTest,RealtimeAggregateServiceCurrentRunTest,RealtimeConsistencyCheckerTest' test
 ```
 

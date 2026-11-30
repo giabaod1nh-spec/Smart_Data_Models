@@ -1,0 +1,3968 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Gold Serving Public",
+    "version": "gold-serving-v1"
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:8081/api/analytics/v1"
+    }
+  ],
+  "security": [
+    {
+      "adminSession": []
+    }
+  ],
+  "paths": {
+    "/runs": {
+      "get": {
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 25,
+              "default": 10
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 2048,
+              "pattern": "^[A-Za-z0-9_.-]+$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Verified success or explicit domain state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data",
+                    "message"
+                  ],
+                  "properties": {
+                    "status": {
+                      "const": 200
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/RunPage"
+                    },
+                    "message": {
+                      "const": "Success"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Selector exclusivity and aligned range constraints are normative in api-contract.md."
+      }
+    },
+    "/runs/{runKey}": {
+      "get": {
+        "parameters": [
+          {
+            "name": "runKey",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Verified success or explicit domain state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data",
+                    "message"
+                  ],
+                  "properties": {
+                    "status": {
+                      "const": 200
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/RunDetail"
+                    },
+                    "message": {
+                      "const": "Success"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Selector exclusivity and aligned range constraints are normative in api-contract.md."
+      }
+    },
+    "/publication": {
+      "get": {
+        "parameters": [
+          {
+            "name": "runKey",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          {
+            "name": "duration",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "enum": [
+                60,
+                300
+              ]
+            }
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "FOLLOW_LATEST",
+                "HISTORICAL"
+              ],
+              "default": "FOLLOW_LATEST"
+            }
+          },
+          {
+            "name": "selectedStartSec",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254
+            }
+          },
+          {
+            "name": "range",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "LAST_5M",
+                "LAST_15M",
+                "LAST_30M",
+                "CUSTOM",
+                "FULL_RUN"
+              ],
+              "default": "LAST_15M"
+            }
+          },
+          {
+            "name": "fromSec",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254
+            }
+          },
+          {
+            "name": "toSec",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Verified success or explicit domain state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data",
+                    "message"
+                  ],
+                  "properties": {
+                    "status": {
+                      "const": 200
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Publication"
+                    },
+                    "message": {
+                      "const": "Success"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Fresh SQLite authority check and identical metadata ETag; empty body"
+          }
+        },
+        "description": "Selector exclusivity and aligned range constraints are normative in api-contract.md.",
+        "x-query-constraints": {
+          "rejectUnknownAndDuplicateParameters": true,
+          "requiredWithoutCursor": [
+            "runKey",
+            "duration"
+          ],
+          "cursorExclusive": false,
+          "historicalRequires": [
+            "selectedStartSec"
+          ],
+          "followLatestForbids": [
+            "selectedStartSec"
+          ],
+          "customRequires": [
+            "fromSec",
+            "toSec"
+          ],
+          "nonCustomForbids": [
+            "fromSec",
+            "toSec"
+          ],
+          "alignedToDuration": [
+            "selectedStartSec",
+            "fromSec",
+            "toSec"
+          ],
+          "maximumAnalysisWindows": 120,
+          "integerWireSyntax": "0|[1-9][0-9]{0,15}"
+        }
+      }
+    },
+    "/overview": {
+      "get": {
+        "parameters": [
+          {
+            "name": "runKey",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          {
+            "name": "duration",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "enum": [
+                60,
+                300
+              ]
+            }
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "FOLLOW_LATEST",
+                "HISTORICAL"
+              ],
+              "default": "FOLLOW_LATEST"
+            }
+          },
+          {
+            "name": "selectedStartSec",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254
+            }
+          },
+          {
+            "name": "range",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "LAST_5M",
+                "LAST_15M",
+                "LAST_30M",
+                "CUSTOM",
+                "FULL_RUN"
+              ],
+              "default": "LAST_15M"
+            }
+          },
+          {
+            "name": "fromSec",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254
+            }
+          },
+          {
+            "name": "toSec",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12,
+              "default": 12
+            }
+          },
+          {
+            "name": "publicationToken",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 2048,
+              "pattern": "^[A-Za-z0-9_.-]+$"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 2048,
+              "pattern": "^[A-Za-z0-9_.-]+$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Verified success or explicit domain state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data",
+                    "message"
+                  ],
+                  "properties": {
+                    "status": {
+                      "const": 200
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/OverviewPage"
+                    },
+                    "message": {
+                      "const": "Success"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Selector exclusivity and aligned range constraints are normative in api-contract.md.",
+        "x-query-constraints": {
+          "rejectUnknownAndDuplicateParameters": true,
+          "requiredWithoutCursor": [
+            "runKey",
+            "duration"
+          ],
+          "cursorExclusive": true,
+          "historicalRequires": [
+            "selectedStartSec"
+          ],
+          "followLatestForbids": [
+            "selectedStartSec"
+          ],
+          "customRequires": [
+            "fromSec",
+            "toSec"
+          ],
+          "nonCustomForbids": [
+            "fromSec",
+            "toSec"
+          ],
+          "alignedToDuration": [
+            "selectedStartSec",
+            "fromSec",
+            "toSec"
+          ],
+          "maximumAnalysisWindows": 120,
+          "integerWireSyntax": "0|[1-9][0-9]{0,15}"
+        }
+      }
+    },
+    "/intersections/{intersectionId}": {
+      "get": {
+        "parameters": [
+          {
+            "name": "intersectionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "selectionToken",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 2048,
+              "pattern": "^[A-Za-z0-9_.-]+$"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 2048,
+              "pattern": "^[A-Za-z0-9_.-]+$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Verified success or explicit domain state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data",
+                    "message"
+                  ],
+                  "properties": {
+                    "status": {
+                      "const": 200
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/IntersectionDetailPage"
+                    },
+                    "message": {
+                      "const": "Success"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Selector exclusivity and aligned range constraints are normative in api-contract.md."
+      }
+    },
+    "/readiness": {
+      "get": {
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Verified success or explicit domain state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data",
+                    "message"
+                  ],
+                  "properties": {
+                    "status": {
+                      "const": 200
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Readiness"
+                    },
+                    "message": {
+                      "const": "Success"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependency readiness is NOT_READY; no physical coverage claim",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data",
+                    "message"
+                  ],
+                  "properties": {
+                    "status": {
+                      "const": 503
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Readiness"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Typed failure; no partial success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Selector exclusivity and aligned range constraints are normative in api-contract.md."
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Header": {
+        "type": "object",
+        "properties": {
+          "contractVersion": {
+            "const": "gold-serving-v1"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "verifiedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "contractVersion",
+          "requestId",
+          "verifiedAt"
+        ]
+      },
+      "Participant": {
+        "type": "object",
+        "properties": {
+          "intersectionId": {
+            "type": "string"
+          },
+          "displayName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "directions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "intersectionId",
+          "displayName",
+          "directions"
+        ]
+      },
+      "SourceProfile": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "anyOf": [
+              {
+                "const": "VERIFIED"
+              },
+              {
+                "const": "UNKNOWN"
+              },
+              {
+                "const": "UNQUALIFIED"
+              }
+            ]
+          },
+          "digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "qualificationReference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "digest",
+          "qualificationReference"
+        ]
+      },
+      "VerifiedSourceProfile": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "const": "VERIFIED"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "qualificationReference": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "digest",
+          "qualificationReference"
+        ]
+      },
+      "RunIdentity": {
+        "type": "object",
+        "properties": {
+          "runKey": {
+            "type": "string"
+          },
+          "simulationRunId": {
+            "type": "string"
+          },
+          "runGeneration": {
+            "type": "number"
+          },
+          "topologyDigest": {
+            "type": "string"
+          },
+          "manifestIdentity": {
+            "type": "string"
+          },
+          "sourceNamespace": {
+            "const": "live"
+          }
+        },
+        "required": [
+          "runKey",
+          "simulationRunId",
+          "runGeneration",
+          "topologyDigest",
+          "manifestIdentity",
+          "sourceNamespace"
+        ]
+      },
+      "DurationAvailability": {
+        "type": "object",
+        "properties": {
+          "duration": {
+            "anyOf": [
+              {
+                "const": 60
+              },
+              {
+                "const": 300
+              }
+            ]
+          },
+          "supported": {
+            "type": "boolean"
+          },
+          "firstAlignedStartSec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "closedThroughSec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "firstEffectiveStartSec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "latestEffective": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WindowIdentity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "latestSelectionState": {
+            "$ref": "#/components/schemas/SelectionState"
+          },
+          "everPublishedThroughSec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "publishedWindowCount": {
+            "type": "number"
+          },
+          "reprocessingWindowCount": {
+            "type": "number"
+          },
+          "availableExtentIsContiguous": {
+            "type": "boolean"
+          },
+          "physicalVerification": {
+            "const": "NOT_CHECKED"
+          }
+        },
+        "required": [
+          "duration",
+          "supported",
+          "firstAlignedStartSec",
+          "closedThroughSec",
+          "firstEffectiveStartSec",
+          "latestEffective",
+          "latestSelectionState",
+          "everPublishedThroughSec",
+          "publishedWindowCount",
+          "reprocessingWindowCount",
+          "availableExtentIsContiguous",
+          "physicalVerification"
+        ]
+      },
+      "RunSummary": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/RunIdentity"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "lifecycle": {
+                "anyOf": [
+                  {
+                    "const": "REGISTERED"
+                  },
+                  {
+                    "const": "RUNNING"
+                  },
+                  {
+                    "const": "PAUSED"
+                  },
+                  {
+                    "const": "ENDED"
+                  },
+                  {
+                    "const": "ABORTED"
+                  },
+                  {
+                    "const": "UNKNOWN"
+                  }
+                ]
+              },
+              "sourceLifecycleRaw": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "sourceStartTick": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "sourceObservedThroughTick": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "cutoffTick": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "ticksPerSecond": {
+                "const": 1000000
+              },
+              "sourceFinality": {
+                "anyOf": [
+                  {
+                    "const": "TERMINAL"
+                  },
+                  {
+                    "const": "OPEN"
+                  },
+                  {
+                    "const": "UNKNOWN"
+                  }
+                ]
+              },
+              "participantCount": {
+                "type": "number"
+              },
+              "approachCount": {
+                "type": "number"
+              },
+              "participants": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Participant"
+                }
+              },
+              "scheduleId": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "sourceProfile": {
+                "$ref": "#/components/schemas/SourceProfile"
+              },
+              "durations": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/DurationAvailability"
+                }
+              },
+              "qualitySummary": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "const": "METADATA_ONLY"
+                  },
+                  "physicalVerification": {
+                    "const": "NOT_CHECKED"
+                  }
+                },
+                "required": [
+                  "status",
+                  "physicalVerification"
+                ]
+              }
+            },
+            "required": [
+              "lifecycle",
+              "sourceLifecycleRaw",
+              "sourceStartTick",
+              "sourceObservedThroughTick",
+              "cutoffTick",
+              "ticksPerSecond",
+              "sourceFinality",
+              "participantCount",
+              "approachCount",
+              "participants",
+              "scheduleId",
+              "sourceProfile",
+              "durations",
+              "qualitySummary"
+            ]
+          }
+        ]
+      },
+      "RunPage": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Header"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/RunSummary"
+                }
+              },
+              "nextCursor": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "registryVersion": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "items",
+              "nextCursor",
+              "registryVersion"
+            ]
+          }
+        ]
+      },
+      "RunDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Header"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "run": {
+                "$ref": "#/components/schemas/RunSummary"
+              },
+              "definition": {
+                "$ref": "#/components/schemas/DefinitionIdentity"
+              }
+            },
+            "required": [
+              "run",
+              "definition"
+            ]
+          }
+        ]
+      },
+      "DefinitionIdentity": {
+        "type": "object",
+        "properties": {
+          "definitionSet": {
+            "type": "string"
+          },
+          "sourceSemantics": {
+            "type": "string"
+          },
+          "coveragePolicy": {
+            "type": "string"
+          },
+          "pressure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActivePressureDefinition"
+              },
+              {
+                "$ref": "#/components/schemas/InactivePressureDefinition"
+              }
+            ]
+          }
+        },
+        "required": [
+          "definitionSet",
+          "sourceSemantics",
+          "coveragePolicy",
+          "pressure"
+        ]
+      },
+      "ActivePressureDefinition": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "const": "ACTIVE"
+          },
+          "reasonCode": {
+            "type": "null"
+          },
+          "version": {
+            "type": "string"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "applicability": {
+            "$ref": "#/components/schemas/VerifiedSourceProfile"
+          },
+          "occupancyWeightPct": {
+            "const": 80
+          },
+          "stoppedRatioWeightPct": {
+            "const": 20
+          },
+          "moderateThreshold": {
+            "const": 20
+          },
+          "highThreshold": {
+            "anyOf": [
+              {
+                "const": 25
+              },
+              {
+                "const": 20.4
+              }
+            ]
+          },
+          "emptyPolicy": {
+            "const": "MEASURED_ZERO"
+          },
+          "occupancyMethod": {
+            "const": "e2_percent_v2"
+          }
+        },
+        "required": [
+          "state",
+          "reasonCode",
+          "version",
+          "digest",
+          "applicability",
+          "occupancyWeightPct",
+          "stoppedRatioWeightPct",
+          "moderateThreshold",
+          "highThreshold",
+          "emptyPolicy",
+          "occupancyMethod"
+        ]
+      },
+      "InactivePressureDefinition": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "anyOf": [
+              {
+                "const": "INACTIVE"
+              },
+              {
+                "const": "UNAVAILABLE"
+              }
+            ]
+          },
+          "reasonCode": {
+            "type": "string"
+          },
+          "version": {
+            "type": "null"
+          },
+          "digest": {
+            "type": "null"
+          },
+          "applicability": {
+            "$ref": "#/components/schemas/SourceProfile"
+          },
+          "occupancyWeightPct": {
+            "type": "null"
+          },
+          "stoppedRatioWeightPct": {
+            "type": "null"
+          },
+          "moderateThreshold": {
+            "type": "null"
+          },
+          "highThreshold": {
+            "type": "null"
+          },
+          "emptyPolicy": {
+            "type": "null"
+          },
+          "occupancyMethod": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "state",
+          "reasonCode",
+          "version",
+          "digest",
+          "applicability",
+          "occupancyWeightPct",
+          "stoppedRatioWeightPct",
+          "moderateThreshold",
+          "highThreshold",
+          "emptyPolicy",
+          "occupancyMethod"
+        ]
+      },
+      "WindowIdentity": {
+        "type": "object",
+        "properties": {
+          "startSec": {
+            "type": "number"
+          },
+          "endSec": {
+            "type": "number"
+          },
+          "duration": {
+            "anyOf": [
+              {
+                "const": 60
+              },
+              {
+                "const": 300
+              }
+            ]
+          },
+          "coreGeneration": {
+            "type": "number"
+          },
+          "resultId": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "number"
+          },
+          "scopeEpoch": {
+            "type": "number"
+          },
+          "manifestHash": {
+            "type": "string"
+          },
+          "payloadHash": {
+            "type": "string"
+          },
+          "workId": {
+            "type": "string"
+          },
+          "inputHash": {
+            "type": "string"
+          },
+          "bindingId": {
+            "type": "string"
+          },
+          "populationDigest": {
+            "type": "string"
+          },
+          "metadataDigest": {
+            "type": "string"
+          },
+          "definitionSet": {
+            "type": "string"
+          },
+          "sourceSemantics": {
+            "type": "string"
+          },
+          "coveragePolicy": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "startSec",
+          "endSec",
+          "duration",
+          "coreGeneration",
+          "resultId",
+          "revision",
+          "scopeEpoch",
+          "manifestHash",
+          "payloadHash",
+          "workId",
+          "inputHash",
+          "bindingId",
+          "populationDigest",
+          "metadataDigest",
+          "definitionSet",
+          "sourceSemantics",
+          "coveragePolicy"
+        ]
+      },
+      "SelectionState": {
+        "enum": [
+          "AVAILABLE",
+          "REPROCESSING",
+          "NO_PUBLISHED_RESULT"
+        ]
+      },
+      "WindowState": {
+        "enum": [
+          "PUBLISHED",
+          "REPROCESSING",
+          "PROCESSING",
+          "WAITING",
+          "MISSING_WINDOW",
+          "CONFLICTED_WINDOW",
+          "TERMINAL_PARTIAL",
+          "PARTIAL_BOUNDARY",
+          "OUTSIDE_RUN",
+          "UNSUPPORTED_SCHEDULE"
+        ]
+      },
+      "TimelineWindow": {
+        "type": "object",
+        "properties": {
+          "startSec": {
+            "type": "number"
+          },
+          "endSec": {
+            "type": "number"
+          },
+          "state": {
+            "$ref": "#/components/schemas/WindowState"
+          },
+          "reasonCode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "goldState": {
+            "type": "string"
+          },
+          "publication": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WindowIdentity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "startSec",
+          "endSec",
+          "state",
+          "reasonCode",
+          "goldState",
+          "publication"
+        ]
+      },
+      "Metric": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "const": "km/h"
+              },
+              {
+                "const": "%"
+              },
+              {
+                "const": "m"
+              },
+              {
+                "const": "vehicles"
+              },
+              {
+                "const": "intersections"
+              },
+              {
+                "const": "points"
+              }
+            ]
+          },
+          "status": {
+            "anyOf": [
+              {
+                "const": "OK"
+              },
+              {
+                "const": "NOT_APPLICABLE"
+              },
+              {
+                "const": "UNAVAILABLE"
+              },
+              {
+                "const": "CALIBRATION_REQUIRED"
+              }
+            ]
+          },
+          "reasonCode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expected": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "valid": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "severity": {
+            "anyOf": [
+              {
+                "const": "LOW"
+              },
+              {
+                "const": "MODERATE"
+              },
+              {
+                "const": "HIGH"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "definitionRef": {
+            "type": "string"
+          },
+          "measurementMethods": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "type": "string"
+                },
+                "scopeDigest": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "method",
+                "scopeDigest"
+              ]
+            }
+          }
+        },
+        "required": [
+          "value",
+          "unit",
+          "status",
+          "reasonCode",
+          "expected",
+          "valid",
+          "severity",
+          "definitionRef",
+          "measurementMethods"
+        ]
+      },
+      "Delta": {
+        "type": "object",
+        "properties": {
+          "previousStartSec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "previousPublication": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WindowIdentity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "absolute": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "absoluteUnit": {
+            "anyOf": [
+              {
+                "const": "km/h"
+              },
+              {
+                "const": "pp"
+              },
+              {
+                "const": "m"
+              },
+              {
+                "const": "intersections"
+              },
+              {
+                "const": "points"
+              }
+            ]
+          },
+          "relativePct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "anyOf": [
+              {
+                "const": "OK"
+              },
+              {
+                "const": "NO_PREVIOUS_WINDOW"
+              },
+              {
+                "const": "PREVIOUS_UNAVAILABLE"
+              },
+              {
+                "const": "CURRENT_UNAVAILABLE"
+              },
+              {
+                "const": "DEFINITION_UNKNOWN"
+              },
+              {
+                "const": "INCOMPATIBLE_DEFINITION"
+              },
+              {
+                "const": "CONTEXT_UNKNOWN"
+              },
+              {
+                "const": "CONTEXT_CHANGED"
+              }
+            ]
+          },
+          "relativeStatus": {
+            "anyOf": [
+              {
+                "const": "OK"
+              },
+              {
+                "const": "ZERO_BASELINE"
+              },
+              {
+                "const": "UNAVAILABLE"
+              }
+            ]
+          }
+        },
+        "required": [
+          "previousStartSec",
+          "previousPublication",
+          "absolute",
+          "absoluteUnit",
+          "relativePct",
+          "status",
+          "relativeStatus"
+        ]
+      },
+      "Context": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "anyOf": [
+              {
+                "const": "KNOWN"
+              },
+              {
+                "const": "MIXED"
+              },
+              {
+                "const": "UNKNOWN"
+              }
+            ]
+          },
+          "signature": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scenarioSamples": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            }
+          },
+          "controlSamples": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            }
+          },
+          "expected": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "valid": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "incidentObservedCount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "spillbackValidCount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "spillbackDetectedCount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "evidenceKind": {
+            "const": "WINDOW_SAMPLES"
+          }
+        },
+        "required": [
+          "status",
+          "signature",
+          "scenarioSamples",
+          "controlSamples",
+          "expected",
+          "valid",
+          "incidentObservedCount",
+          "spillbackValidCount",
+          "spillbackDetectedCount",
+          "evidenceKind"
+        ]
+      },
+      "Publication": {
+        "type": "object",
+        "properties": {
+          "contractVersion": {
+            "const": "gold-serving-v1"
+          },
+          "run": {
+            "$ref": "#/components/schemas/RunIdentity"
+          },
+          "duration": {
+            "anyOf": [
+              {
+                "const": 60
+              },
+              {
+                "const": 300
+              }
+            ]
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "const": "FOLLOW_LATEST"
+              },
+              {
+                "const": "HISTORICAL"
+              }
+            ]
+          },
+          "selectionState": {
+            "$ref": "#/components/schemas/SelectionState"
+          },
+          "selected": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TimelineWindow"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "analysis": {
+            "type": "object",
+            "properties": {
+              "fromSec": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "toSec": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "expectedWindows": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "fromSec",
+              "toSec",
+              "expectedWindows"
+            ]
+          },
+          "latest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TimelineWindow"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "publicationToken": {
+            "type": "string"
+          },
+          "selectionFence": {
+            "type": "string"
+          },
+          "progress": {
+            "type": "object",
+            "properties": {
+              "scheduleCursor": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "measurementCursor": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "scheduleCursor",
+              "measurementCursor"
+            ]
+          },
+          "sourceLifecycle": {
+            "type": "string"
+          },
+          "sourceFinality": {
+            "anyOf": [
+              {
+                "const": "TERMINAL"
+              },
+              {
+                "const": "OPEN"
+              },
+              {
+                "const": "UNKNOWN"
+              }
+            ]
+          },
+          "sourceObservedThroughTick": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cutoffTick": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "definition": {
+            "$ref": "#/components/schemas/DefinitionIdentity"
+          },
+          "physicalVerification": {
+            "const": "NOT_CHECKED"
+          }
+        },
+        "required": [
+          "contractVersion",
+          "run",
+          "duration",
+          "mode",
+          "selectionState",
+          "selected",
+          "analysis",
+          "latest",
+          "publicationToken",
+          "selectionFence",
+          "progress",
+          "sourceLifecycle",
+          "sourceFinality",
+          "sourceObservedThroughTick",
+          "cutoffTick",
+          "definition",
+          "physicalVerification"
+        ]
+      },
+      "ScopeRef": {
+        "type": "object",
+        "properties": {
+          "intersectionId": {
+            "type": "string"
+          },
+          "directionId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "intersectionId",
+          "directionId"
+        ]
+      },
+      "Kpi": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Metric"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "delta": {
+                "$ref": "#/components/schemas/Delta"
+              },
+              "highIntersectionIds": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "worstQueueDirection": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ScopeRef"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "delta",
+              "highIntersectionIds",
+              "worstQueueDirection"
+            ]
+          }
+        ]
+      },
+      "RankingRow": {
+        "type": "object",
+        "properties": {
+          "intersectionId": {
+            "type": "string"
+          },
+          "rank": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "score": {
+            "$ref": "#/components/schemas/Metric"
+          },
+          "pressureDelta": {
+            "$ref": "#/components/schemas/Delta"
+          },
+          "worstPressureDirection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScopeRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "worstQueueDirection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScopeRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "worstPressureMetrics": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "movingSpeed": {
+                    "$ref": "#/components/schemas/Metric"
+                  },
+                  "stoppedRatio": {
+                    "$ref": "#/components/schemas/Metric"
+                  },
+                  "queueP95": {
+                    "$ref": "#/components/schemas/Metric"
+                  },
+                  "occupancyMean": {
+                    "$ref": "#/components/schemas/Metric"
+                  }
+                },
+                "required": [
+                  "movingSpeed",
+                  "stoppedRatio",
+                  "queueP95",
+                  "occupancyMean"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "context": {
+            "$ref": "#/components/schemas/Context"
+          },
+          "currentHighStreak": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "status": {
+                "anyOf": [
+                  {
+                    "const": "OK"
+                  },
+                  {
+                    "const": "UNAVAILABLE"
+                  },
+                  {
+                    "const": "INCOMPATIBLE_DEFINITION"
+                  },
+                  {
+                    "const": "CONTEXT_UNKNOWN"
+                  },
+                  {
+                    "const": "CONTEXT_CHANGED"
+                  },
+                  {
+                    "const": "OUTSIDE_ANALYSIS_RANGE"
+                  }
+                ]
+              },
+              "fromSec": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "toSec": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "lowerBound": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "status",
+              "fromSec",
+              "toSec",
+              "lowerBound"
+            ]
+          }
+        },
+        "required": [
+          "intersectionId",
+          "rank",
+          "score",
+          "pressureDelta",
+          "worstPressureDirection",
+          "worstQueueDirection",
+          "worstPressureMetrics",
+          "context",
+          "currentHighStreak"
+        ]
+      },
+      "HeatmapCell": {
+        "type": "object",
+        "properties": {
+          "intersectionId": {
+            "type": "string"
+          },
+          "startSec": {
+            "type": "number"
+          },
+          "endSec": {
+            "type": "number"
+          },
+          "windowState": {
+            "$ref": "#/components/schemas/WindowState"
+          },
+          "pressure": {
+            "$ref": "#/components/schemas/Metric"
+          },
+          "worstPressureDirection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScopeRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "publication": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WindowIdentity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "context": {
+            "$ref": "#/components/schemas/Context"
+          }
+        },
+        "required": [
+          "intersectionId",
+          "startSec",
+          "endSec",
+          "windowState",
+          "pressure",
+          "worstPressureDirection",
+          "publication",
+          "context"
+        ]
+      },
+      "TrendPoint": {
+        "type": "object",
+        "properties": {
+          "startSec": {
+            "type": "number"
+          },
+          "endSec": {
+            "type": "number"
+          },
+          "windowState": {
+            "$ref": "#/components/schemas/WindowState"
+          },
+          "metric": {
+            "$ref": "#/components/schemas/Metric"
+          },
+          "publication": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WindowIdentity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "definitionRef": {
+            "type": "string"
+          },
+          "context": {
+            "$ref": "#/components/schemas/Context"
+          }
+        },
+        "required": [
+          "startSec",
+          "endSec",
+          "windowState",
+          "metric",
+          "publication",
+          "definitionRef",
+          "context"
+        ]
+      },
+      "TrendSeries": {
+        "type": "object",
+        "properties": {
+          "grain": {
+            "anyOf": [
+              {
+                "const": "network"
+              },
+              {
+                "const": "intersection"
+              },
+              {
+                "const": "direction"
+              }
+            ]
+          },
+          "intersectionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "directionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metricKey": {
+            "anyOf": [
+              {
+                "const": "movingSpeed"
+              },
+              {
+                "const": "stoppedRatio"
+              },
+              {
+                "const": "observedLoad"
+              },
+              {
+                "const": "queueP95"
+              },
+              {
+                "const": "occupancyMean"
+              },
+              {
+                "const": "pressureScore"
+              },
+              {
+                "const": "highPressureCount"
+              }
+            ]
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TrendPoint"
+            }
+          }
+        },
+        "required": [
+          "grain",
+          "intersectionId",
+          "directionId",
+          "metricKey",
+          "points"
+        ]
+      },
+      "PersistenceRow": {
+        "type": "object",
+        "properties": {
+          "intersectionId": {
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "const": "OK"
+              },
+              {
+                "const": "INCOMPLETE_COVERAGE"
+              },
+              {
+                "const": "INCOMPATIBLE_DEFINITION"
+              },
+              {
+                "const": "CONTEXT_CHANGED"
+              },
+              {
+                "const": "UNAVAILABLE"
+              }
+            ]
+          },
+          "expected": {
+            "type": "number"
+          },
+          "valid": {
+            "type": "number"
+          },
+          "observedHigh": {
+            "type": "number"
+          },
+          "highShare": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "longestObservedStreak": {
+            "type": "number"
+          },
+          "currentObservedStreak": {
+            "type": "number"
+          },
+          "firstHighStartSec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "peak": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "peakStartSec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "segments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "fromSec": {
+                  "type": "number"
+                },
+                "toSec": {
+                  "type": "number"
+                },
+                "status": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "fromSec",
+                "toSec",
+                "status"
+              ]
+            }
+          }
+        },
+        "required": [
+          "intersectionId",
+          "status",
+          "expected",
+          "valid",
+          "observedHigh",
+          "highShare",
+          "longestObservedStreak",
+          "currentObservedStreak",
+          "firstHighStartSec",
+          "peak",
+          "peakStartSec",
+          "segments"
+        ]
+      },
+      "OverviewPage": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Header"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "run": {
+                "$ref": "#/components/schemas/RunSummary"
+              },
+              "duration": {
+                "anyOf": [
+                  {
+                    "const": 60
+                  },
+                  {
+                    "const": 300
+                  }
+                ]
+              },
+              "mode": {
+                "anyOf": [
+                  {
+                    "const": "FOLLOW_LATEST"
+                  },
+                  {
+                    "const": "HISTORICAL"
+                  }
+                ]
+              },
+              "selectionState": {
+                "$ref": "#/components/schemas/SelectionState"
+              },
+              "selected": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/TimelineWindow"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "selectedOutsideAnalysisRange": {
+                "type": "boolean"
+              },
+              "latest": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/TimelineWindow"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "definition": {
+                "$ref": "#/components/schemas/DefinitionIdentity"
+              },
+              "selectionToken": {
+                "type": "string"
+              },
+              "publicationToken": {
+                "type": "string"
+              },
+              "selectionFence": {
+                "type": "string"
+              },
+              "expiresAt": {
+                "type": "string"
+              },
+              "kpis": {
+                "type": "object",
+                "properties": {
+                  "highPressureCount": {
+                    "$ref": "#/components/schemas/Kpi"
+                  },
+                  "movingSpeed": {
+                    "$ref": "#/components/schemas/Kpi"
+                  },
+                  "stoppedRatio": {
+                    "$ref": "#/components/schemas/Kpi"
+                  },
+                  "queueP95": {
+                    "$ref": "#/components/schemas/Kpi"
+                  }
+                },
+                "required": [
+                  "highPressureCount",
+                  "movingSpeed",
+                  "stoppedRatio",
+                  "queueP95"
+                ]
+              },
+              "ranking": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "anyOf": [
+                      {
+                        "const": "AVAILABLE"
+                      },
+                      {
+                        "const": "INCOMPLETE_COVERAGE"
+                      },
+                      {
+                        "const": "CALIBRATION_REQUIRED"
+                      },
+                      {
+                        "const": "SOURCE_PROFILE_UNQUALIFIED"
+                      },
+                      {
+                        "const": "UNAVAILABLE"
+                      }
+                    ]
+                  },
+                  "rankScope": {
+                    "anyOf": [
+                      {
+                        "const": "FULL_POPULATION"
+                      },
+                      {
+                        "const": "KNOWN_SUBSET"
+                      }
+                    ]
+                  },
+                  "rows": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/RankingRow"
+                    }
+                  }
+                },
+                "required": [
+                  "status",
+                  "rankScope",
+                  "rows"
+                ]
+              },
+              "analysis": {
+                "type": "object",
+                "properties": {
+                  "fromSec": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "toSec": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "expectedWindows": {
+                    "type": "number"
+                  },
+                  "pageOffset": {
+                    "type": "number"
+                  },
+                  "pageSize": {
+                    "type": "number"
+                  },
+                  "returnedWindows": {
+                    "type": "number"
+                  },
+                  "pageComplete": {
+                    "type": "boolean"
+                  },
+                  "nextCursor": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "fromSec",
+                  "toSec",
+                  "expectedWindows",
+                  "pageOffset",
+                  "pageSize",
+                  "returnedWindows",
+                  "pageComplete",
+                  "nextCursor"
+                ]
+              },
+              "timeline": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/TimelineWindow"
+                }
+              },
+              "heatmap": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/HeatmapCell"
+                }
+              },
+              "trends": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/TrendSeries"
+                }
+              },
+              "persistence": {
+                "type": "object",
+                "properties": {
+                  "summaryScope": {
+                    "const": "FULL_ANALYSIS_RANGE"
+                  },
+                  "fromSec": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "toSec": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "rows": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/PersistenceRow"
+                    }
+                  }
+                },
+                "required": [
+                  "summaryScope",
+                  "fromSec",
+                  "toSec",
+                  "rows"
+                ]
+              },
+              "contextMarkers": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "intersectionId": {
+                      "type": "string"
+                    },
+                    "startSec": {
+                      "type": "number"
+                    },
+                    "endSec": {
+                      "type": "number"
+                    },
+                    "kind": {
+                      "const": "OBSERVED_WINDOW_CHANGE"
+                    },
+                    "before": {
+                      "$ref": "#/components/schemas/Context"
+                    },
+                    "after": {
+                      "$ref": "#/components/schemas/Context"
+                    }
+                  },
+                  "required": [
+                    "intersectionId",
+                    "startSec",
+                    "endSec",
+                    "kind",
+                    "before",
+                    "after"
+                  ]
+                }
+              },
+              "quality": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "anyOf": [
+                      {
+                        "const": "COMPLETE"
+                      },
+                      {
+                        "const": "PARTIAL"
+                      },
+                      {
+                        "const": "UNAVAILABLE"
+                      }
+                    ]
+                  },
+                  "physicalVerification": {
+                    "anyOf": [
+                      {
+                        "const": "VERIFIED"
+                      },
+                      {
+                        "const": "NO_EFFECTIVE_ROWS"
+                      }
+                    ]
+                  },
+                  "missingWindows": {
+                    "type": "number"
+                  },
+                  "reprocessingWindows": {
+                    "type": "number"
+                  },
+                  "slotStates": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "intersectionId": {
+                          "type": "string"
+                        },
+                        "startSec": {
+                          "type": "number"
+                        },
+                        "expected": {
+                          "type": "number"
+                        },
+                        "unique": {
+                          "type": "number"
+                        },
+                        "missing": {
+                          "type": "number"
+                        },
+                        "waiting": {
+                          "type": "number"
+                        },
+                        "conflicted": {
+                          "type": "number"
+                        },
+                        "invalid": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "intersectionId",
+                        "startSec",
+                        "expected",
+                        "unique",
+                        "missing",
+                        "waiting",
+                        "conflicted",
+                        "invalid"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "status",
+                  "physicalVerification",
+                  "missingWindows",
+                  "reprocessingWindows",
+                  "slotStates"
+                ]
+              }
+            },
+            "required": [
+              "run",
+              "duration",
+              "mode",
+              "selectionState",
+              "selected",
+              "selectedOutsideAnalysisRange",
+              "latest",
+              "definition",
+              "selectionToken",
+              "publicationToken",
+              "selectionFence",
+              "expiresAt",
+              "kpis",
+              "ranking",
+              "analysis",
+              "timeline",
+              "heatmap",
+              "trends",
+              "persistence",
+              "contextMarkers",
+              "quality"
+            ]
+          }
+        ]
+      },
+      "Readiness": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Header"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "state": {
+                "anyOf": [
+                  {
+                    "const": "READY"
+                  },
+                  {
+                    "const": "NOT_READY"
+                  }
+                ]
+              },
+              "adapter": {
+                "anyOf": [
+                  {
+                    "const": "UP"
+                  },
+                  {
+                    "const": "DOWN"
+                  }
+                ]
+              },
+              "authority": {
+                "anyOf": [
+                  {
+                    "const": "UP"
+                  },
+                  {
+                    "const": "DOWN"
+                  },
+                  {
+                    "const": "DEGRADED"
+                  }
+                ]
+              },
+              "clickhouse": {
+                "anyOf": [
+                  {
+                    "const": "UP"
+                  },
+                  {
+                    "const": "DOWN"
+                  },
+                  {
+                    "const": "DEGRADED"
+                  }
+                ]
+              },
+              "entries": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "runKey": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "ready": {
+                      "type": "boolean"
+                    },
+                    "code": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "runKey",
+                    "ready",
+                    "code"
+                  ]
+                }
+              },
+              "legacyMartReadiness": {
+                "const": "NOT_EVALUATED"
+              },
+              "physicalCoverage": {
+                "const": "NOT_EVALUATED"
+              }
+            },
+            "required": [
+              "state",
+              "adapter",
+              "authority",
+              "clickhouse",
+              "entries",
+              "legacyMartReadiness",
+              "physicalCoverage"
+            ]
+          }
+        ]
+      },
+      "Health": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Header"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "state": {
+                "const": "UP"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          }
+        ]
+      },
+      "Error": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "number"
+          },
+          "data": {
+            "type": "null"
+          },
+          "message": {
+            "type": "string"
+          },
+          "error": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "requestId": {
+                "type": "string"
+              },
+              "retryable": {
+                "type": "boolean"
+              },
+              "details": {
+                "type": "object",
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            },
+            "required": [
+              "code",
+              "requestId",
+              "retryable",
+              "details"
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "data",
+          "message",
+          "error"
+        ]
+      },
+      "DirectionDetail": {
+        "type": "object",
+        "properties": {
+          "directionId": {
+            "type": "string"
+          },
+          "metrics": {
+            "type": "object",
+            "properties": {
+              "movingSpeed": {
+                "$ref": "#/components/schemas/Metric"
+              },
+              "stoppedRatio": {
+                "$ref": "#/components/schemas/Metric"
+              },
+              "observedLoad": {
+                "$ref": "#/components/schemas/Metric"
+              },
+              "queueMean": {
+                "$ref": "#/components/schemas/Metric"
+              },
+              "queueP95": {
+                "$ref": "#/components/schemas/Metric"
+              },
+              "queueMax": {
+                "$ref": "#/components/schemas/Metric"
+              },
+              "occupancyMean": {
+                "$ref": "#/components/schemas/Metric"
+              },
+              "pressureScore": {
+                "$ref": "#/components/schemas/Metric"
+              }
+            },
+            "required": [
+              "movingSpeed",
+              "stoppedRatio",
+              "observedLoad",
+              "queueMean",
+              "queueP95",
+              "queueMax",
+              "occupancyMean",
+              "pressureScore"
+            ]
+          },
+          "isWorstPressure": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "isWorstQueue": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "directionId",
+          "metrics",
+          "isWorstPressure",
+          "isWorstQueue"
+        ]
+      },
+      "IntersectionDetailPage": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Header"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "run": {
+                "$ref": "#/components/schemas/RunIdentity"
+              },
+              "duration": {
+                "anyOf": [
+                  {
+                    "const": 60
+                  },
+                  {
+                    "const": 300
+                  }
+                ]
+              },
+              "selected": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/TimelineWindow"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "definition": {
+                "$ref": "#/components/schemas/DefinitionIdentity"
+              },
+              "selectionToken": {
+                "type": "string"
+              },
+              "selectionFence": {
+                "type": "string"
+              },
+              "intersectionId": {
+                "type": "string"
+              },
+              "directions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "selectedDirections": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/DirectionDetail"
+                }
+              },
+              "analysis": {
+                "type": "object",
+                "properties": {
+                  "fromSec": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "toSec": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "expectedWindows": {
+                    "type": "number"
+                  },
+                  "pageOffset": {
+                    "type": "number"
+                  },
+                  "pageSize": {
+                    "type": "number"
+                  },
+                  "returnedWindows": {
+                    "type": "number"
+                  },
+                  "pageComplete": {
+                    "type": "boolean"
+                  },
+                  "nextCursor": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "fromSec",
+                  "toSec",
+                  "expectedWindows",
+                  "pageOffset",
+                  "pageSize",
+                  "returnedWindows",
+                  "pageComplete",
+                  "nextCursor"
+                ]
+              },
+              "timeline": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/TimelineWindow"
+                }
+              },
+              "trends": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/DetailTrendSeries"
+                }
+              },
+              "context": {
+                "$ref": "#/components/schemas/Context"
+              }
+            },
+            "required": [
+              "run",
+              "duration",
+              "selected",
+              "definition",
+              "selectionToken",
+              "selectionFence",
+              "intersectionId",
+              "directions",
+              "selectedDirections",
+              "analysis",
+              "timeline",
+              "trends",
+              "context"
+            ]
+          }
+        ]
+      },
+      "DetailTrendSeries": {
+        "type": "object",
+        "properties": {
+          "grain": {
+            "anyOf": [
+              {
+                "const": "network"
+              },
+              {
+                "const": "intersection"
+              },
+              {
+                "const": "direction"
+              }
+            ]
+          },
+          "intersectionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "directionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metricKey": {
+            "anyOf": [
+              {
+                "const": "movingSpeed"
+              },
+              {
+                "const": "stoppedRatio"
+              },
+              {
+                "const": "observedLoad"
+              },
+              {
+                "const": "queueP95"
+              },
+              {
+                "const": "occupancyMean"
+              },
+              {
+                "const": "pressureScore"
+              },
+              {
+                "const": "highPressureCount"
+              },
+              {
+                "const": "queueMean"
+              },
+              {
+                "const": "queueMax"
+              }
+            ]
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TrendPoint"
+            }
+          }
+        },
+        "required": [
+          "grain",
+          "intersectionId",
+          "directionId",
+          "metricKey",
+          "points"
+        ]
+      }
+    },
+    "securitySchemes": {
+      "adminSession": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "JSESSIONID",
+        "description": "Existing ADMIN HttpSession"
+      }
+    }
+  }
+}

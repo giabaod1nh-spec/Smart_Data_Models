@@ -1,10 +1,10 @@
 # Gold serving API contract, version 1
 
-Status: **PROPOSED_FOR_STAGE_B**, implementation-ready contract. No endpoint in this document exists merely because it is listed here. Source baseline and old endpoint inventory: [audit](source-audit.md). Selection algorithm/budgets: [query contract](query-refresh-and-pagination.md).
+Status: **FUNCTIONALLY_ACCEPTED_ISOLATED_STAGE_B**. Separate OpenAPI files, internal routes and additive Spring controllers implement this contract. Real PostgreSQL ADMIN/Spring/retained Gold, fixture/regression and public failure evidence passes; see [evidence](evidence-index.md) and [acceptance](functional-acceptance-result.md). Source baseline/old endpoint inventory: [audit](source-audit.md). Selection algorithm/budgets: [query contract](query-refresh-and-pagination.md). Stage C UI and production deployment are separate.
 
 ## Namespace, security and encoding
 
-Public prefix `/api/analytics/v1`. Existing `/api/analytics/{congestion,priority,network,...}` routes remain unchanged. No current controller mapping conflicts with this prefix. Existing OpenAPI document `contracts/analytics-api-v1.openapi.yaml` has an unversioned route inventory and `info.version: v1`; retain it. Later add `contracts/gold-serving-api-v1.openapi.yaml` for this distinct HTTP schema. `contractVersion="gold-serving-v1"` is unrelated to V1 observation wire format, `stage_a_verified_v2` or Pressure definition versions.
+Public prefix `/api/analytics/v1`. Existing `/api/analytics/{congestion,priority,network,...}` routes remain unchanged. No legacy mapping conflicts with this prefix. Existing `contracts/analytics-api-v1.openapi.yaml` has an unversioned route inventory and `info.version: v1` and is preserved. Separate `contracts/gold-serving-api-v1.openapi.yaml` and `contracts/gold-serving-internal-v1.openapi.yaml` now define the new schemas. `contractVersion="gold-serving-v1"` is unrelated to V1 observation wire format, `stage_a_verified_v2` or Pressure definition versions.
 
 Every public route below requires existing Spring ADMIN HttpSession, same CORS/cookie model. No public token/API key replacement. Success uses existing `ApiResponse<T>`: `{status:200,data:T,message:"Success"}`. Error adds a structured `error` field through a new v1-specific error DTO/advice while retaining `status`, `data:null`, `message`. Do not change old error responses. `X-Request-Id` returned on all new responses, safe correlation ≤64 characters. Public HTTP cache policy `Cache-Control:no-store`.
 
@@ -82,7 +82,7 @@ Used by first `/overview` and `/publication` requests:
 | `range` | Default `LAST_15M` | `LAST_5M`, `LAST_15M`, `LAST_30M`, `CUSTOM`, `FULL_RUN` |
 | `fromSec`, `toSec` | Both required only CUSTOM | Aligned, 0≤from<to; max 120 windows; forbidden otherwise |
 | `pageSize` | Overview only, default/max 12 | Integer 1–12, fixed for session |
-| `publicationToken` | Optional Overview only | Condition full query on exact prior metadata identity; mismatch →409 `SELECTION_CHANGED` |
+| `publicationToken` | Optional Overview only | Condition full query on exact prior effective selection identity; mismatch →409 `SELECTION_CHANGED` |
 
 `/publication` additionally accepts `If-None-Match` for conditional 304, not `pageSize` or `publicationToken` query arguments. It returns current metadata; no full Gold row load. If desired selection has no anchor yet (no publication in Follow mode), return 200 with no selected window/range for relative presets and explicit `NO_PUBLISHED_RESULT`. CUSTOM can still return its bounded expected timeline metadata. Do not arbitrarily anchor at wall time or a different duration's latest result.
 

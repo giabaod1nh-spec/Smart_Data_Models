@@ -1,6 +1,6 @@
 # ADR B-01 — Persistent local Gold serving adapter
 
-Status: `PROPOSED_FOR_STAGE_B`; recommended for owner approval as part of the scoped implementation authorization. Baseline and evidence are in [source audit](source-audit.md). This is a planning decision, not a deployed service.
+Status: **IMPLEMENTED_AND_FUNCTIONALLY_ACCEPTED_FOR_ISOLATED_STAGE_B** at the owner's authorized baseline `3633cf861de94c41de1133b19ffba9d3b75b6792`. All25 scoped acceptance gates pass with actual public physical evidence. See [execution result](functional-acceptance-result.md). Historical recommendation/approval wording below records the frozen decision, not a renewed approval request or production authorization.
 
 ## Frozen constraints
 

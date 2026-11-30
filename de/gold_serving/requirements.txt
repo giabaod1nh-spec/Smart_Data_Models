@@ -1,0 +1,3 @@
+-r ../requirements.txt
+# Stage B process memory diagnostics; existing Stage A physical probes use this too.
+psutil>=6.0.0

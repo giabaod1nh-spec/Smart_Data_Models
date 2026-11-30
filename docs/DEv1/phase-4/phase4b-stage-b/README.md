@@ -2,13 +2,13 @@
 
 Review date: 2026-11-29 (Asia/Bangkok). Audited branch: `codex/phase-1-v1-raw`. Source baseline: `223acc0d3153e018a9c8cf49ccf6882f4c4b3a90`.
 
-**PLAN READY FOR OWNER REVIEW. Stage B application implementation has not started.** This delivery changes only this directory's Markdown. The assignment authorizes planning, commit and push; it does not authorize executing the implementation packages below.
+**STAGE B FUNCTIONAL ACCEPTANCE PASS — READY FOR STAGE C.** Final audit2026-11-30: allB-AC-01–25 PASS, including real PostgreSQL ADMIN → Spring → Python → retained SQLite/ClickHouse and public failure/recovery/memory checks. Implementation was accepted at authorized baseline `3633cf861de94c41de1133b19ffba9d3b75b6792`; this document records acceptance scope, not Git delivery state or production/Phase5 authorization. See [execution progress](execution-progress.md), [acceptance](functional-acceptance-result.md), [evidence](evidence-index.md) and [portable setup](portable-setup.md). The source audit below records the earlier planning baseline.
 
 ## Objective and evidence vocabulary
 
 Make the approved isolated Analytics Overview accessible through an authenticated Spring API, with historical discovery, four selected-window cards, priority ranking, pressure heatmap, trends, persistence and P0 historical direction detail. Preserve Gold publication correctness and existing Analytics/Realtime behavior. Stage C implements the frontend; Phase 5 owns deployment/cutover.
 
-Every current-state finding is classified as `VERIFIED_IN_SOURCE` or `VERIFIED_BY_RETAINED_EVIDENCE`. All new routes, budgets, modules and algorithms in this set are `PROPOSED_FOR_STAGE_B`, even when written imperatively as implementation requirements. `OWNER_APPROVAL_REQUIRED` identifies scope/deployment authorization, not a request to approve routine programming choices. `DEFERRED` means no acceptance credit.
+The original specification uses `VERIFIED_IN_SOURCE`, `VERIFIED_BY_RETAINED_EVIDENCE` and `PROPOSED_FOR_STAGE_B` to distinguish its planning inputs. The proposed routes, modules and bounded algorithms have now been implemented in the authorized worktree; their actual verification scope is recorded in [execution progress](execution-progress.md) and [functional acceptance](functional-acceptance-result.md). Historical `OWNER_APPROVAL_REQUIRED` labels do not revoke the owner's B-01–B-06 implementation authorization. Production deployment remains outside scope. `DEFERRED` means no acceptance credit.
 
 ## Stage A readiness
 
@@ -20,7 +20,7 @@ Every current-state finding is classified as `VERIFIED_IN_SOURCE` or `VERIFIED_B
 
 ## Recommended architecture
 
-`PROPOSED_FOR_STAGE_B`: React → Spring ADMIN-session API → localhost HTTP/JSON FastAPI adapter → existing, minimally extended GoldReader → SQLite authority + immutable ClickHouse rows. One Python process, one Uvicorn worker, bounded reads and bounded memory; no scheduler, Redis, gateway, new database, WebSocket or SSE. Spring does not query new physical Gold tables or mirror effective revisions.
+`IMPLEMENTED_AND_PHYSICALLY_VERIFIED`: React consumer boundary → Spring ADMIN-session API → localhost HTTP/JSON FastAPI adapter → extended GoldReader → SQLite authority + immutable ClickHouse rows. One Python process, one Uvicorn worker, bounded reads/memory; no scheduler, Redis, gateway, new database, WebSocket or SSE. Spring does not query physical Gold tables or mirror revisions. The real authenticated chain passes at the recorded isolated configuration; React implementation belongs to Stage C.
 
 SQLite remains the sole publication authority. GoldReader pins the complete selection, releases SQLite, reads and verifies exact physical manifests, and revalidates the complete fence before response. Cache and pagination also revalidate. Replay is excluded from normal serving. See [decision](architecture-decision.md) and [runtime design](serving-architecture.md).
 
@@ -37,10 +37,10 @@ SQLite remains the sole publication authority. GoldReader pins the complete sele
 | [acceptance-and-verification.md](acceptance-and-verification.md) | Executable gates and physical API/oracle requirements |
 | [stage-c-handover.md](stage-c-handover.md) | Frontend integration and supported/deferred behavior |
 
-## Outstanding owner decisions
+## Authorized implementation scope
 
-1. `OWNER_APPROVAL_REQUIRED`: authorize later execution of B-01–B-06 for the isolated Overview and P0 direction-read scope. This task authorizes documents only. Approve the persistent local transport/credential boundary and additive API contract together; FastAPI and `/api/analytics/v1` are the concrete recommendations.
-2. `OWNER_APPROVAL_REQUIRED`: approve the single retained, non-replicated ClickHouse deployment as the initial physical read-consistency scope. Replication, remote exposure, production credentials and cutover require later deployment review. Do not generalize local exact-read verification to arbitrary replicas.
+1. The owner authorized B-01–B-06 for isolated Overview and P0 direction reads, including the persistent localhost FastAPI boundary, internal bearer and additive `/api/analytics/v1` API.
+2. The existing retained, non-replicated ClickHouse deployment is authorized for isolated verification. Replication, remote exposure, production deployment and cutover remain outside this task. Git delivery is separately controlled by the owner's explicit commit/push instruction and does not authorize deployment.
 
 Routine request/resource guards are resolved here: two concurrent data reads, at most 12 result IDs in a work group, at most 120 analysis windows plus selected/predecessor scope, 10-second visible Follow Latest metadata polling and a bounded ephemeral selection cache. The initial 8s Python/10s Spring deadlines are failure limits, not a promise that every request within the window cap completes. Expensive valid requests fail explicitly with `QUERY_TIMEOUT`; over-budget requests fail with `QUERY_BUDGET_EXCEEDED` or admission `429`, never with truncated success. Longer Full Run is outside the cap. Functional capacity inside these limits remains to be measured and may be tuned from B-05 evidence before B-06.
 

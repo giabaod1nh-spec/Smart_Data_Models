@@ -102,6 +102,11 @@ class IsolatedClickHouseRows:
                 rows.append(PhysicalRow(grain, key, body))
         return tuple(rows)
 
+    def read_many(self, result_ids, *, deadline=None):
+        """Safe ≤12-ID orchestration; exact manifest checks remain in GoldReader."""
+        from de.gold_runtime.business_selection import read_many_exact
+        return read_many_exact(self, result_ids, deadline=deadline)
+
     def insert(self, result_id, rows):
         result_id = self._identity(result_id)
         if len(rows) > _MAX_ROWS or sum(len(row.payload) for row in rows) > _RESULT_LIMIT:

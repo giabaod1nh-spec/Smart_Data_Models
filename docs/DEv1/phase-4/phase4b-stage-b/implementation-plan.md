@@ -1,6 +1,6 @@
 # Stage B implementation work packages
 
-All packages are **PROPOSED_FOR_STAGE_B / NOT STARTED**. This assignment delivers their plan only. Later implementation requires the scoped owner authorization identified in [README](README.md), not another open-ended architecture exercise. The proposed affected paths below must not be confused with files changed by this documentation commit.
+The owner authorized execution of these frozen packages at baseline `3633cf861de94c41de1133b19ffba9d3b75b6792`. B-01–B-06 and B-AC-01–25 now PASS at the recorded isolated configuration; [execution progress](execution-progress.md) and [acceptance](functional-acceptance-result.md) give actual evidence/limits. Requirements below preserve the frozen specification; planning-era future wording is not a new approval requirement or production authorization.
 
 ## Dependency order
 

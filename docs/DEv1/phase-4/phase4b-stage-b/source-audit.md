@@ -1,6 +1,6 @@
 # Source audit and reconciliation
 
-Baseline: `223acc0d3153e018a9c8cf49ccf6882f4c4b3a90`, 2026-11-29. Anchors below refer to this SHA. Repository-relative code paths are exact. New behavior and fixes are `PROPOSED_FOR_STAGE_B`; none is implemented by this documentation delivery.
+Historical audit baseline: `223acc0d3153e018a9c8cf49ccf6882f4c4b3a90`, 2026-11-29. Anchors below refer to this SHA and pre-implementation findings. The owner subsequently authorized execution at `3633cf861de94c41de1133b19ffba9d3b75b6792`; current changes and tested dispositions are in [execution progress](execution-progress.md). Original Stage A evidence and definitions remain intact.
 
 ## Gold Reader and authority — VERIFIED_IN_SOURCE
 

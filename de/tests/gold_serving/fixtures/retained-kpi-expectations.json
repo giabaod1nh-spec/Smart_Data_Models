@@ -1,0 +1,25 @@
+{
+  "kind": "EXPECTED_VALUES_FROM_APPROVED_STAGE_A_ORACLE_NOT_NEW_API_EVIDENCE",
+  "60": {
+    "startSec": 540,
+    "endSec": 600,
+    "highPressureCount": 0,
+    "expectedIntersections": 5,
+    "movingSpeed": 43.3441651613235,
+    "stoppedRatio": 64.26116838487972,
+    "queueP95": 9.5,
+    "worstQueueDirection": {"intersectionId": "B", "directionId": "East"},
+    "expectedSourceSlots": 1020
+  },
+  "300": {
+    "startSec": 300,
+    "endSec": 600,
+    "highPressureCount": 1,
+    "expectedIntersections": 5,
+    "movingSpeed": 43.73115628583342,
+    "stoppedRatio": 68.00766283524904,
+    "queueP95": 17,
+    "worstQueueDirection": {"intersectionId": "C", "directionId": "South"},
+    "expectedSourceSlots": 5100
+  }
+}

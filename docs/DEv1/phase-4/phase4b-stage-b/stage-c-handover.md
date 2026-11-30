@@ -1,6 +1,6 @@
 # Stage C handover — historical Analytics frontend
 
-Status: `PROPOSED_FOR_STAGE_B`. This document specifies what Stage C may consume **after B-06 functional acceptance**. No new serving endpoint or UI is implemented by this planning delivery. Stage C must use the final accepted OpenAPI/actual evidence indexed by B-06 if implementation refines this draft.
+Status: **STAGE B FUNCTIONAL ACCEPTANCE PASS — READY FOR STAGE C**. Final audit2026-11-30: real PostgreSQL ADMIN → Spring → persistent Python → GoldReader → retained SQLite/CH passes both durations/all retained windows, independent oracle/charts/lineage, public failure/recovery/cancellation/restart and finite memory cases. AllB-AC-01–25 PASS; see [acceptance](functional-acceptance-result.md) and [evidence](evidence-index.md). Stage C frontend implementation and production cutover remain separate and are not claimed complete.
 
 ## Endpoint and ownership boundary
 
@@ -62,4 +62,55 @@ If old data remains visible during outage, label “last verified/as-of”, mark
 
 Required Stage C checks: no Realtime request on historical entry; catalog and archived topology render with source services stopped; all four cards/ranking selected cell agree on publication; historical pin/outside-range and duration mapping; true visible-only metadata polling; unchanged token no full fetch; same-end correction invalidates all dependent panels; sequential pages reject stale revisions; gap/zero/N/A/unavailable/quality states distinct; stale responses ignored; secure P0 detail preserves context and independent argmax.
 
-`DEFERRED`: P1 storage/sampled signal/exact context enhancements, Adaptive Experiments, trip completion/waiting/crossing, >120-window Full Run, production/cutover readiness and unmeasured performance promises. Existing Gold helper or old endpoint existence does not qualify these features. Stage C starts against accepted B-06 contract/evidence; this planning handover does not claim the API is ready to run now.
+`DEFERRED`: P1 storage/sampled signal/exact context enhancements, Adaptive Experiments, trip completion/waiting/crossing, >120-window Full Run, production/cutover readiness and unmeasured performance promises. Existing helpers/old endpoints do not qualify these. Stage C receives the accepted isolated backend contract/evidence; cutover and frontend acceptance require their own work.
+
+## Implemented configuration and startup
+
+The real accepted stack ran existing PostgreSQL18.3, retained CH24.3.18.7, one Python process and Spring8081. PostgreSQL uses read-only driver/Hikari connections and Hibernate `validate`; an existing ADMIN row is prechecked, so acceptance performs no seeding. To repeat, verify approved memory reserve and use only that minimal stack. Keep source/materialization/Realtime/Control services disabled. Do not regenerate retained source or run writer migrations through serving. Docker is currently unavailable after the explicit pause; use recorded completed evidence rather than treating that later environment state as a failed historical test.
+
+From the repository root, use the existing Python environment and install `de/gold_serving/requirements.txt`. For the retained approved example, `python -B -m scripts.configure_stage_b_retained --output .pytest_cache/stage-b-serving-<new-id>/registry.json` discovers the checkpoint through its allocation file, validates the isolation marker/runtime/manifest, and writes only a new private config. It refuses an existing output. For other runs an operator must supply independently verified entries conforming to `registry.py`; HTTP clients cannot choose paths, database or namespace. Registry changes require restarting the process and invalidate old sessions.
+
+Set private environment values outside source control:
+
+| Variable | Meaning |
+|---|---|
+| `GOLD_SERVING_REGISTRY_FILE` | Absolute path to the validated private JSON registry |
+| `GOLD_SERVING_INTERNAL_TOKEN` | Shared printable ASCII bearer secret, 32–1024 characters; same value in Python and Spring |
+| `GOLD_SERVING_CURSOR_KEY` | Separate private signing secret, at least32 bytes; never the bearer secret |
+| `GOLD_SERVING_CH_USER`, `GOLD_SERVING_CH_PASSWORD` | Retained target's operator-provisioned SELECT-only account; these names are referenced by the example registry |
+| `APP_GOLD_SERVING_ENABLED` | `true` only for the new Spring path; absent/false disables it independently of legacy Analytics |
+| `APP_GOLD_SERVING_BASE_URL` | Optional Spring override; default `http://127.0.0.1:18095`, loopback HTTP only |
+
+Provision the service account externally with direct SELECT on the three configured `gold_v1_*_window` tables. Readiness conservatively rejects broad database grants, write grants, role inheritance and grant options; it never creates users or tables. Actual24.3.18.7 grants/schema/read-only access passed with uniquely named temporary accounts, removed after each run. SQLite opens with `mode=ro` and `query_only`; registry/catalog are not a new publication ledger. Serving owns a bounded HTTP pool because installed clickhouse-connect1.6.0 coerces fractional constructor timeouts to zero; the public `pool_mgr` seam enforces0.5s connect/2s read on actual requests and cleans the pool on every creation/grant/read failure.
+
+Run `python -B -m de.gold_serving.main` from the repository root. The launcher fixes bind127.0.0.1, port18095, workers1, no reload and startup reserve2,500,000,000B; physical data queries retain1GiB runtime floor. Configure Spring through standard `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` and your existing ADMIN account, with `SERVER_PORT=8081` and `SERVER_ADDRESS=127.0.0.1`. Spring's unchanged generic default is8080; the acceptance runner explicitly chooses8081. With your Java21 JDK on JAVA_HOME/PATH, use the Maven wrapper and new feature flag, disabling legacy/Control flags. No Spring YAML/POM/shared security defaults changed. See [portable setup](portable-setup.md) and [safe environment example](../../../../server/.env.stage-b.example) for a fresh clone/own database.
+
+Internal endpoints under `/internal/gold/v1` are `/runs`, `/runs/{runKey}`, `/publication`, `/overview`, `/intersections/{intersectionId}`, `/health`, `/ready`. Every endpoint, including health/readiness, requires the internal bearer. Public endpoints under `/api/analytics/v1` are `/runs`, `/runs/{runKey}`, `/publication`, `/overview`, `/intersections/{intersectionId}`, `/readiness`; all use the existing ADMIN session. Python returns contract DTOs directly; Spring adds `ApiResponse<T>`. The two OpenAPI documents define the complete DTOs, statuses and nullability.
+
+## Postman/API examples
+
+Log in using the existing `POST /api/auth/login` with an operator ADMIN account and keep its cookie only in the private Postman session. The following requests use that session; do not attach the internal token to browser requests. Let `{{runKey}}` be the chosen catalog key and `{{selectionToken}}` the transient value returned by Overview.
+
+```http
+GET http://127.0.0.1:8081/api/analytics/v1/runs?limit=10
+GET http://127.0.0.1:8081/api/analytics/v1/runs/{{runKey}}
+GET http://127.0.0.1:8081/api/analytics/v1/publication?runKey={{runKey}}&duration=60&mode=FOLLOW_LATEST&range=LAST_5M
+GET http://127.0.0.1:8081/api/analytics/v1/overview?runKey={{runKey}}&duration=60&mode=FOLLOW_LATEST&range=CUSTOM&fromSec=0&toSec=600&pageSize=10
+GET http://127.0.0.1:8081/api/analytics/v1/overview?runKey={{runKey}}&duration=300&mode=HISTORICAL&selectedStartSec=300&range=CUSTOM&fromSec=0&toSec=600
+GET http://127.0.0.1:8081/api/analytics/v1/intersections/A?selectionToken={{selectionToken}}
+GET http://127.0.0.1:8081/api/analytics/v1/readiness
+```
+
+Condition a new Overview with the metadata `publicationToken`. For the next Overview page send **only** `cursor={{nextCursor}}`; for detail paging send its cursor together with the matching selectionToken. Opaque tokens bind run/duration/selected/range/fingerprint and detail intersection; they expire after60s and are not durable URLs. Custom bounds are aligned; a relative default may retain a partial first boundary while excluding it from full-window analysis. Poll `publication` with its ETag, and compare `publicationToken` independently of that ETag and the cursor-inclusive `selectionFence`.
+
+## Observed limits and diagnostics
+
+Reused199-pass Python/21-pass Spring evidence and affected62+2 overlapping targeted checks are indexed in [evidence](evidence-index.md). Actual public ADMIN/Spring HTTP matches every retained KPI/ranking/direction/chart/persistence result and source-event lineage against independent source samples. All552 original physical rows and SQLite companion hashes remain unchanged. Metadata polling performs0 physical row reads.
+
+Payload-fixture raw JSON sizes for60s were495,798 bytes Overview,392,105 detailA and518,142 detailM;300s were124,256,88,457 and116,178. Spring adds its envelope and enforces the final512KiB cap too. M is close to that limit; choose a smaller `pageSize` for wider/dense detail selections. Up to120 analysis windows is a request-shape bound, not proven capacity. Eight-second data/two-second metadata deadlines and row/byte caps fail with typed errors; there is no silent truncation. The retained600s run cannot prove15/30-minute or near-cap physical capacity.
+
+`gold_query` logs record data-query count/raw rows/payload bytes/physical time, composite SQLite phases/time, current RSS and process-lifetime peak RSS. Counts exclude health/grant/schema probes. Real retained cold/warm/concurrent requests and five fresh-process selected/5m/15m/30m/120-window cases record latency, data cost, Python/Spring lifetime peaks and CH kernel VmHWM. These include startup, use small fixtures and are not17-direction capacity guarantees or an SLA. CH raw process high-water differs from cgroup charge; memory.peak was unavailable,768MiB ceiling and OOM0 remained. Spring exposes bounded-route `gold.serving.upstream` timing.
+
+Use `scripts.run_stage_b_retained_acceptance` for the finite stack/probe/cleanup protocol. It creates and removes one temporary SELECT-only CH account, keeps secrets in memory, starts only its own Python/Spring children, enforces memory floors, validates the existing PG schema and verifies original authority hashes. `--internal-only` explicitly excludes Spring/ADMIN; `--failure-checks` exercises owned CH stop/restart and cache recovery. Disposable physical pytest fixtures create and drop only their uniquely named databases/users, never retained data. The serving package itself performs no DDL or writes.
+
+The operator-provided private datasource resolved the former28P01 blocker; read-only JDBC and actual ADMIN login pass. Applications use standard environment variables and have no dependency on that private file or its Windows path. The optional finite runner can read operator-selected `--connection-file` containing datasource environment keys and optional existing-account `STAGE_B_ADMIN_USERNAME`/`STAGE_B_ADMIN_PASSWORD`; no secret values are copied to evidence/source. Java is discovered from JAVA_HOME/PATH and optional Docker context from STAGE_B_DOCKER_CONTEXT/current context. Fresh development initialization is documented separately and never applied to the owner's existing data. A legacy README password literal matching the private password was exposed in an earlier inspection and removed from the current worktree; rotate it locally before sharing. No assistant password reset, schema repair or original database recreation occurred.

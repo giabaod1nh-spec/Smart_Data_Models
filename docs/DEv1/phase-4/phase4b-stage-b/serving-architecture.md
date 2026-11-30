@@ -1,6 +1,6 @@
 # Serving architecture and local operations
 
-All new components and behavior here are `PROPOSED_FOR_STAGE_B`. Existing constraints and evidence are classified in [source audit](source-audit.md); architecture authorization is recorded in [ADR](architecture-decision.md).
+The owner authorized this scoped architecture; its components passed isolated physical acceptance. [Execution progress](execution-progress.md) and [functional result](functional-acceptance-result.md) record tested behavior and the measured deployment scope. Existing constraints and historical evidence are classified in [source audit](source-audit.md); authorization is recorded in [ADR](architecture-decision.md). Budgets remain safeguards to measure rather than performance promises.
 
 ## Component boundary
 
@@ -110,7 +110,7 @@ For B-05, first inventory ports, services, available RAM and retained authority 
 
 Then start Python with its private registry/secrets, verify authenticated `/internal/gold/v1/ready`, start existing Spring with PostgreSQL, `local` plus the new independent serving flag/profile, keep `app.analytics.enabled=false` if legacy marts are absent, and log in through the existing ADMIN mechanism. Query new historical endpoints with SUMO/Kafka/pipeline/Gold writer/Projector/Orion/Control confirmed stopped. Spring must not use `/api/system/health` as an aggregate readiness prerequisite. Stop only services started/owned for this verification afterwards; retain stores and data.
 
-No physical startup is performed by this planning task. If resource reserve or file authority is unavailable, future physical acceptance is `BLOCKED`, not permission to replay source, lower guards, clean caches or manufacture replacement data.
+Execution resolved its historical Docker/PG blockers using available resources and the operator's private external configuration. The real PostgreSQL18.3 ADMIN → Spring8081 → Python18095 → retained CH24.3.18.7/SQLite chain passes; additional disposable physical/public cases prove failure/pagination/range behavior and fresh-process memory costs. Existing PG is driver/Hikari read-only with schema validate and existing ADMIN precheck; no original data/schema/password repair or source regeneration. After the explicit pause Docker is unavailable again; completed physical evidence remains indexed, and no workload is restarted just to repeat it. See [evidence](evidence-index.md) and [portable setup](portable-setup.md).
 
 ## Readiness, failures and recovery
 

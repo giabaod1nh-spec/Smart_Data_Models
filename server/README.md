@@ -1,11 +1,13 @@
 # Smart Traffic Server (Phase 1)
 
+For historical Stage B Analytics, use the [portable external-configuration setup](../docs/DEv1/phase-4/phase4b-stage-b/portable-setup.md) and [credential-free environment reference](.env.stage-b.example). This path does not require Realtime/source services or the owner's local acceptance JSON.
+
 Spring Boot BFF at **http://localhost:8080** — reads Orion entity state and proxies Visualize Control API commands.
 
 ## Prerequisites
 
 - Java 21
-- PostgreSQL (`traffic` DB, user `erp_user` / `123456`)
+- PostgreSQL (`traffic` database; supply your own external credentials using the portable setup guide)
 - Docker: Orion + context-server (`docker compose up -d mongo-db orion context-server`)
 - Visualize running with Control API `:9090` and Orion publish (for live control/read)
 
