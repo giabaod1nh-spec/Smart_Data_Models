@@ -682,6 +682,9 @@ class GoldCoreStore(GoldRuntimeStore):
 
     schema_version = CORE_SCHEMA_VERSION
 
+    def _accepted_schema_versions(self):
+        return (0, CORE_SCHEMA_VERSION)
+
     def open(self) -> None:
         if self._conn is not None:
             return
@@ -693,7 +696,7 @@ class GoldCoreStore(GoldRuntimeStore):
             populated = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' LIMIT 1").fetchone()
             if application != CORE_APPLICATION_ID and (populated or application or version):
                 raise CoreStateFault("Refusing to adopt a non-Core SQLite database")
-            if version not in (0, CORE_SCHEMA_VERSION, self.schema_version) or (application and not version):
+            if version not in self._accepted_schema_versions() or (application and not version):
                 raise CoreStateFault("Unsupported Gold Core SQLite migration version")
             db.execute("PRAGMA journal_mode=WAL")
             db.execute("PRAGMA synchronous=FULL")

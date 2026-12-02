@@ -176,7 +176,8 @@ def test_disposable_coordinator_drains_and_replays_effective_revision(tmp_path, 
     def measurement(before, number, value):
         after = replace(before, sequence=number, digest=str(number) * 64)
         values = None if value is None else {
-            "directions": {"East": {"occupancy": {"method": "e2_percent_v2", "scopeDigest": None, "value": value}}},
+            "directions": {"East": {"occupancy": {"method": "e2_percent_v2", "scopeDigest": None,
+                "measurementId": canonical_hash(['fixture-occupancy',number,value]), "value": value}}},
             "spillback": None}
         payload = dict(anchor=anchor, objectDigest=str(number + 3) * 64,
                        revision=number, previousDigest="4" * 64 if number == 2 else None, measurements=values)

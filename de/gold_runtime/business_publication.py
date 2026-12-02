@@ -117,6 +117,13 @@ class BusinessPublisher:
             """, (obligation_id, self.state.namespace)).fetchone()
             if obligation is None or obligation["projection_hash"] != projection_hash:
                 raise CoreStateFault("Computed result does not match current obligation")
+            if 'identity_version' in obligation.keys() and obligation['identity_version']==2:
+                eligible=db.execute("SELECT 1 FROM core_work c WHERE c.window_id=? AND c.generation=? "
+                    "AND c.state='COMPLETE' AND c.work_id=? AND c.input_hash=? AND NOT EXISTS "
+                    "(SELECT 1 FROM business_metadata_dirty d WHERE d.window_id=c.window_id)",
+                    (obligation['window_id'],obligation['generation'],obligation['work_id'],obligation['input_hash'])).fetchone()
+                if eligible is None:
+                    raise CoreStateFault('SQL result save lost the current work or metadata fence')
             if (obligation["source_semantics"] == "silver_observation_metadata_v1" and
                     obligation["population_digest"] != population_hash):
                 raise DivergentResult("Computed result does not cover the sealed approach population")

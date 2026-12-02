@@ -1,4 +1,4 @@
-"""Finite isolated acceptance runner; temporary secrets stay only in memory.
+"""Historical Python equivalence reference; normal acceptance runs Java directly.
 
 Uses the existing retained CH and local PostgreSQL. No source services, Gold
 writers, migrations or metric data writes. The only CH mutation is provisioning
@@ -48,14 +48,29 @@ def retained_physical_integrity():
 
 
 def main():
+    global CONTAINER,DATABASE
     parser=argparse.ArgumentParser()
     parser.add_argument('--evidence-dir',type=Path,required=True)
     parser.add_argument('--registry',type=Path,required=True)
+    parser.add_argument('--python-reference',action='store_true',
+        help='Explicit historical Python reference only; normal serving is Spring-only')
     parser.add_argument('--internal-only',action='store_true',help='Verify physical Python path; public ADMIN chain remains unverified')
     parser.add_argument('--failure-checks',action='store_true',help='Exercise owned retained CH stop/restart and cached internal read recovery')
     parser.add_argument('--connection-file',type=Path,help='Private JSON with existing local datasource/admin environment overrides; never copied to evidence')
+    parser.add_argument('--container',default=CONTAINER,help='Explicit owned disposable ClickHouse container')
+    parser.add_argument('--database',default=DATABASE,help='Explicit isolated Gold database')
+    parser.add_argument('--allocation-file',type=Path,
+        default=ROOT/'.pytest_cache/stage-a-e2e-e2-8d902990-isolated/gold-checkpoint.txt')
     parser.add_argument('--public-cases',action='store_true',help='Finite public negatives/navigation on an additional disposable physical fixture; reuses prior all-window oracle evidence')
     args=parser.parse_args()
+    if not args.python_reference:
+        from scripts.run_java_gold_retained_acceptance import main as java_acceptance
+        sys.argv=[sys.argv[0],'--registry',str(args.registry),'--output',str(args.evidence_dir),'--container',args.container]
+        raise SystemExit(java_acceptance())
+    import re
+    if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}',args.container) or not re.fullmatch(r'stage_a_probe_[0-9a-f]{16}',args.database):
+        raise ValueError('Expected a named isolated container and Stage A database')
+    CONTAINER,DATABASE=args.container,args.database
     if args.public_cases and args.internal_only:
         raise ValueError('Public cases require the actual ADMIN/Spring path')
     output=args.evidence_dir.resolve()
@@ -74,7 +89,7 @@ def main():
     output.mkdir(parents=True)
     properties=dict(line.split('=',1) for line in (ROOT/'server/src/main/resources/application.properties').read_text().splitlines()
         if '=' in line and not line.startswith('#'))
-    environment=os.environ.copy()
+    environment=dict(os.environ,GOLD_SERVING_REFERENCE_ONLY='1')
     user='stage_b_serving_'+secrets.token_hex(6)
     password=secrets.token_hex(32)
     environment.update(GOLD_SERVING_CH_USER=user,GOLD_SERVING_CH_PASSWORD=password,
@@ -264,7 +279,7 @@ def main():
             else:
                 result=subprocess.run([sys.executable,'-B','-m','scripts.verify_stage_b_gold_serving',
                 '--run-key',RUN,'--evidence-dir',str(output/'public-probe'),
-                '--allocation-file',str(ROOT/'.pytest_cache/stage-a-e2e-e2-8d902990-isolated/gold-checkpoint.txt'),
+                '--allocation-file',str(args.allocation_file.resolve()),
                 '--source-outbox',config['outbox']]+(['--internal','--base-url','http://127.0.0.1:18095'] if args.internal_only else []),
                 cwd=ROOT,env=environment,capture_output=True,text=True)
             (output/'public-probe.log').write_text(result.stdout+result.stderr,encoding='utf-8')

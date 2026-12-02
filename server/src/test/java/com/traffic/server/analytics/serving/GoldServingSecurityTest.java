@@ -9,18 +9,19 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.security.test.context.support.WithMockUser;
 import tools.jackson.databind.ObjectMapper;
+import com.traffic.server.analytics.serving.direct.GoldDirectBackend;
 
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest(properties={"app.gold-serving.enabled=true","GOLD_SERVING_INTERNAL_TOKEN=fixture-token-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"})
+@SpringBootTest(properties={"app.gold-serving.enabled=true"})
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 class GoldServingSecurityTest {
     @Autowired MockMvc mvc;
-    @MockitoBean GoldServingClient client;
+    @MockitoBean GoldDirectBackend client;
 
     @Test void anonymousCannotReachAdapter() throws Exception {
         mvc.perform(get("/api/analytics/v1/runs")).andExpect(status().isUnauthorized())
@@ -32,7 +33,7 @@ class GoldServingSecurityTest {
         verifyNoInteractions(client);
     }
     @Test @WithMockUser(roles="ADMIN") void adminUsesIndependentServingPath() throws Exception {
-        when(client.get(any(),any(),any(),any())).thenReturn(new GoldServingClient.Reply(200,
+        when(client.read(any(),any(),any(),any())).thenReturn(new GoldDirectBackend.Reply(200,
             new ObjectMapper().readTree("{\"contractVersion\":\"gold-serving-v1\",\"items\":[]}"),null,null,null));
         mvc.perform(get("/api/analytics/v1/runs")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value(200)).andExpect(jsonPath("$.data.items").isArray());
@@ -45,7 +46,7 @@ class GoldServingSecurityTest {
 
     @Test @WithMockUser(roles="ADMIN") void encodedPublicEnvelopeCannotExceedBudget() throws Exception {
         var oversized=new ObjectMapper().readTree("{\"blob\":\""+"x".repeat(512*1024)+"\"}");
-        when(client.get(any(),any(),any(),any())).thenReturn(new GoldServingClient.Reply(200,oversized,null,null,null));
+        when(client.read(any(),any(),any(),any())).thenReturn(new GoldDirectBackend.Reply(200,oversized,null,null,null));
         mvc.perform(get("/api/analytics/v1/overview").param("runKey","a".repeat(64)).param("duration","60"))
                 .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.error.code").value("QUERY_BUDGET_EXCEEDED"));
     }

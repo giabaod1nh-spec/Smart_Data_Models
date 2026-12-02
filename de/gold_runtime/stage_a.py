@@ -72,13 +72,17 @@ class StageABusinessProcessor(GoldCoreProcessor):
     """Drive Silver receipts, Core proofs, Business computation and publication under one lease."""
 
     def __init__(self, settings, silver, store, lock, *, run, target, deadline, archive_head=None,
-                 pressure_definition=None, **kwargs):
+                 pressure_definition=None, sql_connection=None, sql_read_connection=None, **kwargs):
         super().__init__(settings, silver, store, lock, **kwargs)
         self.run_coordinates = run
         self.run_identity = canonical_run_identity(*run)
         self.run_key = canonical_hash(self.run_identity)
         self.deadline = deadline
         self.business = BusinessState(store, self.namespace, lock.lease_token)
+        self.sql_engine = None
+        if sql_connection is not None:
+            from de.gold_runtime.business_sql_engine import BusinessSqlEngine
+            self.sql_engine = BusinessSqlEngine(self.business,sql_connection,target.database,sql_read_connection)
         self.metadata = BusinessMetadata(self.business)
         self.publisher = BusinessPublisher(self.business, target)
         self._proof = None
@@ -227,13 +231,15 @@ class StageABusinessProcessor(GoldCoreProcessor):
         promoted = self.ledger.promote(self.settings.promotion_limit)
         promoted += self.business.promote_terminal_windows(self.run_key, limit=self.settings.promotion_limit)
         rechecked = self.business.recheck_waiting_schedule()
-        computed = compute_business_once(self.publisher, pressure_definition=self.pressure_definition)
+        computed = compute_business_once(self.publisher, pressure_definition=self.pressure_definition,
+                                         sql_engine=self.sql_engine)
         publication = self.publisher.publish_once()
         work = self.business.reserve_next()
         if work is None:
             return bool(promoted or rechecked or computed or publication != "IDLE")
         self._proof = work, iter_seal_business_work(self.business, self.ledger, work, self.materialize,
-            deadline=self.deadline, measure_occupancy=True, pressure_definition=self.pressure_definition)
+            deadline=self.deadline, measure_occupancy=True, pressure_definition=self.pressure_definition,
+            sql_mode=('python_decimal_v1' if self.pressure_definition else 'disabled_v1') if self.sql_engine else None)
         self._proof_started = time.monotonic()
         return self._continue_proof()
 
@@ -323,6 +329,12 @@ def open_clickhouse_target(silver=None):
     if silver is not None and database == silver.clickhouse_database:
         raise ValueError("Gold Business requires a ClickHouse database distinct from Bronze/Silver")
     target = IsolatedClickHouseRows(None, database, max_query_seconds=2)
+    target.sql_connection = dict(host=values['HOST'],port=int(values['PORT']),username=values['USER'],
+        password=password or '',secure=os.environ.get('STAGE_A_CH_PROBE_SECURE')=='1',
+        connect_timeout=2,send_receive_timeout=5)
+    target.sql_read_connection=dict(target.sql_connection,
+        username=os.environ.get('STAGE_A_CH_SQL_USER',values['USER']),
+        password=os.environ.get('STAGE_A_CH_SQL_PASSWORD',password or ''))
     target.client = clickhouse_connect.get_client(host=values["HOST"], port=int(values["PORT"]),
         username=values["USER"], password=password or "", database=database,
         secure=os.environ.get("STAGE_A_CH_PROBE_SECURE") == "1",
@@ -390,9 +402,15 @@ def drain(args):
         lock.acquire(open_store=True)
         processor = StageABusinessProcessor(settings, silver, store, lock,
             run=coordinates, target=target, deadline=deadline, replay=replay, archive_head=archive_head,
-            pressure_definition=pressure_definition)
+            pressure_definition=pressure_definition,sql_connection=target.sql_connection,
+            sql_read_connection=target.sql_read_connection)
         processor.bind_runtime()
-        target.initialize()
+        from de.gold_runtime.business_verified_input import initialize_verified_tables,verify_analytical_schema
+        if os.environ.get('STAGE_A_CH_INITIALIZE_SCHEMA','1')=='1':
+            target.initialize()
+            initialize_verified_tables(target.client,target.database)
+        else:
+            verify_analytical_schema(target.client,target.database)
         next_guard = 0.0
         while time.monotonic() < deadline:
             if time.monotonic() >= next_guard:

@@ -24,31 +24,31 @@ public class GoldServingController {
     @GetMapping("/runs")
     public ResponseEntity<?> runs(@RequestParam MultiValueMap<String,String> query, HttpServletRequest request) {
         validate(query, Set.of("limit","cursor"));
-        return forward(new String[]{"runs"},query,request);
+        return respond(new String[]{"runs"},query,request);
     }
     @GetMapping("/runs/{key}")
     public ResponseEntity<?> run(@PathVariable String key, @RequestParam MultiValueMap<String,String> query, HttpServletRequest request) {
         validate(query,Set.of());
         if (!key.matches("[0-9a-f]{64}")) throw new GoldServingFailure(400,"INVALID_RUN_KEY");
-        return forward(new String[]{"runs",key},query,request);
+        return respond(new String[]{"runs",key},query,request);
     }
     @GetMapping({"/overview","/publication"})
     public ResponseEntity<?> selection(@RequestParam MultiValueMap<String,String> query, HttpServletRequest request) {
         boolean metadata=request.getRequestURI().endsWith("/publication");
         validate(query,metadata ? Set.of("runKey","duration","mode","selectedStartSec","range","fromSec","toSec") :
                 Set.of("runKey","duration","mode","selectedStartSec","range","fromSec","toSec","pageSize","publicationToken","cursor"));
-        return forward(new String[]{metadata ? "publication" : "overview"},query,request);
+        return respond(new String[]{metadata ? "publication" : "overview"},query,request);
     }
     @GetMapping("/intersections/{intersectionId}")
     public ResponseEntity<?> detail(@PathVariable String intersectionId,@RequestParam MultiValueMap<String,String> query,HttpServletRequest request) {
         validate(query,Set.of("selectionToken","cursor"));
         if (intersectionId.length()>256 || !query.containsKey("selectionToken")) throw new GoldServingFailure(400,"INVALID_QUERY");
-        return forward(new String[]{"intersections",intersectionId},query,request);
+        return respond(new String[]{"intersections",intersectionId},query,request);
     }
     @GetMapping("/readiness")
     public ResponseEntity<?> readiness(@RequestParam MultiValueMap<String,String> query,HttpServletRequest request) {
         validate(query,Set.of());
-        return forward(new String[]{"ready"},query,request);
+        return respond(new String[]{"ready"},query,request);
     }
 
     private void validate(MultiValueMap<String,String> query,Set<String> allowed) {
@@ -58,9 +58,9 @@ public class GoldServingController {
         });
     }
 
-    private ResponseEntity<?> forward(String[] segments,MultiValueMap<String,String> query,HttpServletRequest request) {
+    private ResponseEntity<?> respond(String[] segments,MultiValueMap<String,String> query,HttpServletRequest request) {
         String requestId = requestId(request);
-            GoldServingClient.Reply reply=service.read(segments,query,request.getHeader("If-None-Match"),requestId);
+            var reply=service.read(segments,query,request.getHeader("If-None-Match"),requestId);
             var builder=ResponseEntity.status(reply.status()).header("X-Request-Id",requestId).header("Cache-Control","no-store");
             if (reply.etag()!=null) builder.header("ETag",reply.etag());
             if (reply.verifiedAt()!=null) builder.header("X-Verified-At",reply.verifiedAt());
@@ -70,7 +70,7 @@ public class GoldServingController {
                     new ApiResponse<>(reply.status(),reply.data(),"Gold serving is not ready.");
             byte[] encoded;
             try { encoded=mapper.writeValueAsBytes(envelope); }
-            catch (Exception e) { throw new GoldServingFailure(502,"GOLD_UPSTREAM_PROTOCOL"); }
+            catch (Exception e) { throw new GoldServingFailure(500,"GOLD_INTERNAL_ERROR"); }
             if (encoded.length>512*1024) throw new GoldServingFailure(422,"QUERY_BUDGET_EXCEEDED");
             return builder.contentType(org.springframework.http.MediaType.APPLICATION_JSON).body(encoded);
     }

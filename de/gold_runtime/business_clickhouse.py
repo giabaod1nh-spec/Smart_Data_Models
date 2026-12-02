@@ -49,10 +49,11 @@ class IsolatedClickHouseRows:
         return f"{self.database}.{_TABLES[grain]}"
 
     def initialize(self):
-        existing = self.client.query("SELECT name FROM system.tables WHERE database={db:String} LIMIT 4",
+        existing = self.client.query("SELECT name FROM system.tables WHERE database={db:String} LIMIT 7",
                                      parameters={"db": self.database},
                                      settings={"max_execution_time": self.max_query_seconds}).result_rows
-        if any(name not in _TABLES.values() for (name,) in existing):
+        analytical = {'gold_verified_direction_fact_v1','gold_verified_window_manifest_v1','gold_verified_window_member_v1'}
+        if any(name not in set(_TABLES.values()) | analytical for (name,) in existing):
             raise ValueError("disposable database contains unrelated tables")
         known = {name for (name,) in existing}
         typed_ddl = ", ".join(f"{name} {definition}" for name, definition in _TYPED.items())

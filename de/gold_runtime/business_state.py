@@ -15,7 +15,7 @@ from tempfile import mkdtemp
 from de.gold_runtime.checkpoint_store import GoldCoreStore, CoreStateFault
 from de.silver.incremental_contract import canonical_bytes, canonical_hash
 
-_PROJECTION_LIMIT = 256 * 1024
+_PROJECTION_LIMIT = 2 * 1024 * 1024
 _RESULT_LIMIT = _MANIFEST_LIMIT = 32 * 1024
 _RESERVATION = _PROJECTION_LIMIT + _RESULT_LIMIT + _MANIFEST_LIMIT
 _TASK_LIMIT = 16
@@ -140,7 +140,10 @@ CREATE TABLE IF NOT EXISTS business_runtime_binding (
 class IsolatedBusinessStore(GoldCoreStore):
     """Opt-in additive schema; the production Core opener rejects this version."""
 
-    schema_version = 2
+    schema_version = 3
+
+    def _accepted_schema_versions(self):
+        return (0, 1, 2, 3)
 
     @classmethod
     def allocate_checkpoint(cls, scratch_parent):
@@ -194,7 +197,7 @@ class IsolatedBusinessStore(GoldCoreStore):
         if version == 1:
             db.executescript(f"BEGIN IMMEDIATE; {_SCHEMA} {_PUBLICATION_VERIFICATION} {_COVERAGE_INDEX} {_RUNTIME_BINDING} "
                              "PRAGMA user_version=2; COMMIT;")
-            return
+            version = 2
         names = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE name IN "
                  "('business_publication_verification','business_core_generation_fence','business_suppression_window',"
                  "'business_runtime_binding')")}
@@ -206,6 +209,11 @@ class IsolatedBusinessStore(GoldCoreStore):
                             if "lifecycle_tick" not in columns else "")
             db.executescript(f"BEGIN IMMEDIATE; {_PUBLICATION_VERIFICATION} {_COVERAGE_INDEX} {_RUNTIME_BINDING} "
                              f"{clock_column} COMMIT;")
+        if version == 2:
+            from de.gold_runtime.business_schema_v3 import migrate
+            migrate(db, self.db_path)
+        from de.gold_runtime.business_schema_v3 import IDENTITY_GUARD
+        db.execute(IDENTITY_GUARD)
 
 
 def _digest(payload):
@@ -368,10 +376,15 @@ class BusinessState:
 
     def finish(self, ledger, work, input_hash, member_count, projection, *,
                definition_set, source_semantics, coverage_policy, population_digest, metadata_digest,
-               metadata_marker=None, verify_metadata=False, barrier=None):
+               metadata_marker=None, verify_metadata=False, barrier=None, computation=None):
         if type(member_count) is not int or not 0 <= member_count <= _MEMBER_LIMIT:
             raise CoreStateFault("Business projection exceeds fixture member budget")
         projection_hash = _verify_canonical(projection, _PROJECTION_LIMIT)
+        if computation is not None:
+            from de.gold_runtime.business_materialization import _decode_projection
+            pinned = _decode_projection(projection, 2).get('verified_input')
+            if pinned is None or canonical_bytes(pinned) != canonical_bytes(computation):
+                raise CoreStateFault('SQL input attestations must be retained in the durable projection')
         key = work["window_id"], work["generation"]
 
         def seal(db, work_id):
@@ -393,15 +406,34 @@ class BusinessState:
             identity = canonical_hash(["stage-a-obligation-v1", self.namespace, binding_id, *key,
                                        work_id, input_hash, definition_set, source_semantics, coverage_policy,
                                        population_digest, metadata_digest, 1])
+            version, engine, seal_hash, mode = 1, 'python_v1', None, None
+            if computation is not None:
+                from de.gold_runtime.business_identity import COMPUTATION_VERSION, validate_mode, obligation_identity
+                mode = validate_mode(computation['pressure_compute_mode'], computation['pressure_enabled'])
+                version, engine = 2, COMPUTATION_VERSION
+                # Input documents and mode participate once. No obligation/member ID is hashed here.
+                attested = computation['attestations']
+                seal_hash = canonical_hash(['gold-sealed-input-v1', self.namespace, binding_id, *key,
+                    work_id,input_hash,projection_hash,population_digest,metadata_digest,definition_set,
+                    source_semantics,coverage_policy,engine,mode,attested['members'],attested['slots'],
+                    attested['population'],attested['slot_states'],attested['method_qualification'],
+                    attested['pressure_definition_digest']])
+                identity = obligation_identity(self.namespace, dict(binding_id=binding_id,window_id=key[0],
+                    generation=key[1],work_id=work_id,input_hash=input_hash,definition_set=definition_set,
+                    source_semantics=source_semantics,coverage_policy=coverage_policy,population_digest=population_digest,
+                    metadata_digest=metadata_digest,identity_version=version,computation_version=engine,
+                    sealed_input_hash=seal_hash,pressure_compute_mode=mode))
             db.execute("""
                 INSERT INTO business_obligation(
                     id,window_id,generation,work_id,input_hash,binding_id,scope_id,definition_set,
                     source_semantics,coverage_policy,population_digest,metadata_digest,codec,
-                    state,projection,projection_hash,remaining_reserve,created_at)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,1,'PENDING',?,?,?,?)
+                    state,projection,projection_hash,remaining_reserve,created_at,
+                    identity_version,computation_version,sealed_input_hash,pressure_compute_mode)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,1,'PENDING',?,?,?,?,?,?,?,?)
             """, (identity, *key, work_id, input_hash, binding_id, scope, definition_set,
                   source_semantics, coverage_policy, population_digest, metadata_digest,
-                  projection, projection_hash, _RESULT_LIMIT + _MANIFEST_LIMIT, time.time()))
+                  projection, projection_hash, _RESULT_LIMIT + _MANIFEST_LIMIT, time.time(),
+                  version,engine,seal_hash,mode))
             db.execute("DELETE FROM business_reservation WHERE window_id=? AND generation=?", key)
             if barrier:
                 barrier(db)

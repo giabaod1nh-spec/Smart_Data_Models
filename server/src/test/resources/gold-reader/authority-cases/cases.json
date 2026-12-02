@@ -1,0 +1,334 @@
+[
+  {
+    "duration": 60,
+    "fault": "published",
+    "runKey": "aa0251c8b8641e1d7bcc4a15de8d9abd8315b3ee0b373e065361c0e28782a896",
+    "beforeFingerprint": "e07b4520c4b03eab4143b10b81aa3d27ffc5ac001a95c4956711b3e2f491f1ab",
+    "afterFingerprint": "e07b4520c4b03eab4143b10b81aa3d27ffc5ac001a95c4956711b3e2f491f1ab",
+    "states": [
+      {
+        "start": 0,
+        "state": "PUBLISHED",
+        "reason": null
+      }
+    ],
+    "latest": {
+      "window_id": "w1",
+      "obligation_id": "682fa6e7989a180e332019739d83ce4f4329ee2a30e946491e1b6e75bd16a0be",
+      "scope_id": "cc9c3ad72c5149233b3c479b25f88a4f70a796d0983c2f6e5637592b8b4f4651",
+      "codec": 1,
+      "obligation_codec": 1,
+      "start": 0,
+      "duration": 60,
+      "generation": 1,
+      "result_id": "87319b44f9c2023e540557e9bfeb951b41e1fed861741455d739aea6461028a7",
+      "revision": 1,
+      "payload_hash": "7bf2b55d18f1c67ce4b1feeec7634008fa09a2c1333c4b2590c2da5f8f196896",
+      "identity_version": 1,
+      "computation_version": "python_v1",
+      "sealed_input_hash": null,
+      "pressure_compute_mode": null,
+      "manifest_hash": "e23e6870962a892e1a6dbc39aaab3b49dd88d3939a4d854913136ff47006b406",
+      "epoch": 1,
+      "binding_id": "binding",
+      "input_hash": "proof",
+      "work_id": "7d5054bc95d81da57814c31bc366eec4f4653f05dc290df1f59fb2d409edaef9",
+      "population_digest": "f016e29c3e8d7eea3be38cbb3575c1fafc0c57dd0f30501936fbeb3f69460376",
+      "metadata_digest": "metadata",
+      "definition_set": "stage_a_verified_v2",
+      "coverage_policy": "isolated_strict_v1",
+      "source_semantics": "silver_observation_metadata_v1"
+    },
+    "published": 1,
+    "database": "60-published.sqlite3"
+  },
+  {
+    "duration": 60,
+    "fault": "pointer_clear",
+    "runKey": "aa0251c8b8641e1d7bcc4a15de8d9abd8315b3ee0b373e065361c0e28782a896",
+    "beforeFingerprint": "4f77f1252cc0b6003499f545520cdab3752e0899e6c2da63c479e5c5cacbe4cf",
+    "afterFingerprint": "77d97704f8b4900badd92dadf7c372ffdee5699c01ba2014fcb356314b64c405",
+    "states": [
+      {
+        "start": 0,
+        "state": "REPROCESSING",
+        "reason": "REPROCESSING"
+      }
+    ],
+    "latest": {
+      "start": 0,
+      "state": "REPROCESSING"
+    },
+    "published": 0,
+    "database": "60-pointer_clear.sqlite3"
+  },
+  {
+    "duration": 60,
+    "fault": "generation",
+    "runKey": "aa0251c8b8641e1d7bcc4a15de8d9abd8315b3ee0b373e065361c0e28782a896",
+    "beforeFingerprint": "0393cfd1ab96292232a7e5631ca0867401c3a1ec716f20881643dae84a291858",
+    "afterFingerprint": "d0a20f33a832aebc96bc502785671442d283936819d15cac467283ccc4d2a6c7",
+    "states": [
+      {
+        "start": 0,
+        "state": "REPROCESSING",
+        "reason": "REPROCESSING"
+      }
+    ],
+    "latest": {
+      "start": 0,
+      "state": "REPROCESSING"
+    },
+    "published": 0,
+    "database": "60-generation.sqlite3"
+  },
+  {
+    "duration": 60,
+    "fault": "waiting",
+    "runKey": "aa0251c8b8641e1d7bcc4a15de8d9abd8315b3ee0b373e065361c0e28782a896",
+    "beforeFingerprint": "51be19f782c7dd3361f618a9ca827b30b5b1bff8feb6a16755072e4b97eb62fd",
+    "afterFingerprint": "46f5fb39fe50fd2c91b0ee318b000511d019139b8b078d90378bcca8b9cda90d",
+    "states": [
+      {
+        "start": 0,
+        "state": "REPROCESSING",
+        "reason": "REPROCESSING"
+      }
+    ],
+    "latest": {
+      "start": 0,
+      "state": "REPROCESSING"
+    },
+    "published": 0,
+    "database": "60-waiting.sqlite3"
+  },
+  {
+    "duration": 60,
+    "fault": "hold",
+    "runKey": "aa0251c8b8641e1d7bcc4a15de8d9abd8315b3ee0b373e065361c0e28782a896",
+    "beforeFingerprint": "cf3cc23bcd1c03bb399f9b323b8d17848e17ab000057e29af31154d9643b91a6",
+    "afterFingerprint": "65b7a956d27cc2042876d246594a352b8819d2c0ea414ced6e7946aae2a59430",
+    "states": [
+      {
+        "start": 0,
+        "state": "REPROCESSING",
+        "reason": "REPROCESSING"
+      }
+    ],
+    "latest": {
+      "start": 0,
+      "state": "REPROCESSING"
+    },
+    "published": 0,
+    "database": "60-hold.sqlite3"
+  },
+  {
+    "duration": 60,
+    "fault": "metadata_progress",
+    "runKey": "aa0251c8b8641e1d7bcc4a15de8d9abd8315b3ee0b373e065361c0e28782a896",
+    "beforeFingerprint": "f1f658371069501db01ae4a074f0a1fdc2ac9352e3d97390442505dfb29eb7c8",
+    "afterFingerprint": "f1f658371069501db01ae4a074f0a1fdc2ac9352e3d97390442505dfb29eb7c8",
+    "states": [
+      {
+        "start": 0,
+        "state": "PUBLISHED",
+        "reason": null
+      }
+    ],
+    "latest": {
+      "window_id": "w1",
+      "obligation_id": "682fa6e7989a180e332019739d83ce4f4329ee2a30e946491e1b6e75bd16a0be",
+      "scope_id": "cc9c3ad72c5149233b3c479b25f88a4f70a796d0983c2f6e5637592b8b4f4651",
+      "codec": 1,
+      "obligation_codec": 1,
+      "start": 0,
+      "duration": 60,
+      "generation": 1,
+      "result_id": "87319b44f9c2023e540557e9bfeb951b41e1fed861741455d739aea6461028a7",
+      "revision": 1,
+      "payload_hash": "7bf2b55d18f1c67ce4b1feeec7634008fa09a2c1333c4b2590c2da5f8f196896",
+      "identity_version": 1,
+      "computation_version": "python_v1",
+      "sealed_input_hash": null,
+      "pressure_compute_mode": null,
+      "manifest_hash": "e23e6870962a892e1a6dbc39aaab3b49dd88d3939a4d854913136ff47006b406",
+      "epoch": 1,
+      "binding_id": "binding",
+      "input_hash": "proof",
+      "work_id": "7d5054bc95d81da57814c31bc366eec4f4653f05dc290df1f59fb2d409edaef9",
+      "population_digest": "f016e29c3e8d7eea3be38cbb3575c1fafc0c57dd0f30501936fbeb3f69460376",
+      "metadata_digest": "metadata",
+      "definition_set": "stage_a_verified_v2",
+      "coverage_policy": "isolated_strict_v1",
+      "source_semantics": "silver_observation_metadata_v1"
+    },
+    "published": 1,
+    "database": "60-metadata_progress.sqlite3"
+  },
+  {
+    "duration": 300,
+    "fault": "published",
+    "runKey": "aa0251c8b8641e1d7bcc4a15de8d9abd8315b3ee0b373e065361c0e28782a896",
+    "beforeFingerprint": "611173d7de05059bf849adfafe4f97c60a17cc69f7279a8de523572511f3dbc1",
+    "afterFingerprint": "611173d7de05059bf849adfafe4f97c60a17cc69f7279a8de523572511f3dbc1",
+    "states": [
+      {
+        "start": 0,
+        "state": "PUBLISHED",
+        "reason": null
+      }
+    ],
+    "latest": {
+      "window_id": "w1",
+      "obligation_id": "682fa6e7989a180e332019739d83ce4f4329ee2a30e946491e1b6e75bd16a0be",
+      "scope_id": "cc9c3ad72c5149233b3c479b25f88a4f70a796d0983c2f6e5637592b8b4f4651",
+      "codec": 1,
+      "obligation_codec": 1,
+      "start": 0,
+      "duration": 300,
+      "generation": 1,
+      "result_id": "87319b44f9c2023e540557e9bfeb951b41e1fed861741455d739aea6461028a7",
+      "revision": 1,
+      "payload_hash": "42935966dbc2b718412a3e3af3f4a9c78144c648c5f9989725f585f9bb4be3ee",
+      "identity_version": 1,
+      "computation_version": "python_v1",
+      "sealed_input_hash": null,
+      "pressure_compute_mode": null,
+      "manifest_hash": "1099f079855c9da36f5086051bf7096219cd64d65033abba39cd974dcfbe7ac0",
+      "epoch": 1,
+      "binding_id": "binding",
+      "input_hash": "proof",
+      "work_id": "7d5054bc95d81da57814c31bc366eec4f4653f05dc290df1f59fb2d409edaef9",
+      "population_digest": "f016e29c3e8d7eea3be38cbb3575c1fafc0c57dd0f30501936fbeb3f69460376",
+      "metadata_digest": "metadata",
+      "definition_set": "stage_a_verified_v2",
+      "coverage_policy": "isolated_strict_v1",
+      "source_semantics": "silver_observation_metadata_v1"
+    },
+    "published": 1,
+    "database": "300-published.sqlite3"
+  },
+  {
+    "duration": 300,
+    "fault": "pointer_clear",
+    "runKey": "aa0251c8b8641e1d7bcc4a15de8d9abd8315b3ee0b373e065361c0e28782a896",
+    "beforeFingerprint": "fba3e8911caf971af9f35176480b5a166665fd506d8b0fe97e0bf3556a803e6f",
+    "afterFingerprint": "86122d3587d125ba98e1b62547632aad9439447af6123dadda1665029901853a",
+    "states": [
+      {
+        "start": 0,
+        "state": "REPROCESSING",
+        "reason": "REPROCESSING"
+      }
+    ],
+    "latest": {
+      "start": 0,
+      "state": "REPROCESSING"
+    },
+    "published": 0,
+    "database": "300-pointer_clear.sqlite3"
+  },
+  {
+    "duration": 300,
+    "fault": "generation",
+    "runKey": "aa0251c8b8641e1d7bcc4a15de8d9abd8315b3ee0b373e065361c0e28782a896",
+    "beforeFingerprint": "51a735c0ea10f503a29a6e6fa5b636ce55705137d5bed031e6e40b71a3c3c738",
+    "afterFingerprint": "9d2f399cbf578d5d005381fa45d3f5f6b77d4e1c731d2503811262fbea3c5c4d",
+    "states": [
+      {
+        "start": 0,
+        "state": "REPROCESSING",
+        "reason": "REPROCESSING"
+      }
+    ],
+    "latest": {
+      "start": 0,
+      "state": "REPROCESSING"
+    },
+    "published": 0,
+    "database": "300-generation.sqlite3"
+  },
+  {
+    "duration": 300,
+    "fault": "waiting",
+    "runKey": "aa0251c8b8641e1d7bcc4a15de8d9abd8315b3ee0b373e065361c0e28782a896",
+    "beforeFingerprint": "350721aae89ebfe5004794664a89d625bae1064366b865533a14aded0378fbfd",
+    "afterFingerprint": "a9649837344f32a92c19aefefd2910092809ac37ad3bb8fd6abc1fabf0c375cb",
+    "states": [
+      {
+        "start": 0,
+        "state": "REPROCESSING",
+        "reason": "REPROCESSING"
+      }
+    ],
+    "latest": {
+      "start": 0,
+      "state": "REPROCESSING"
+    },
+    "published": 0,
+    "database": "300-waiting.sqlite3"
+  },
+  {
+    "duration": 300,
+    "fault": "hold",
+    "runKey": "aa0251c8b8641e1d7bcc4a15de8d9abd8315b3ee0b373e065361c0e28782a896",
+    "beforeFingerprint": "a9e61ad79e389233c44b803556a362c205824b5cfeb703773af263235f78e4e9",
+    "afterFingerprint": "6c87902c72ad49a5c2ed518e5b5ee33797cfbeeb48d149cfe4e97b41343ddcdc",
+    "states": [
+      {
+        "start": 0,
+        "state": "REPROCESSING",
+        "reason": "REPROCESSING"
+      }
+    ],
+    "latest": {
+      "start": 0,
+      "state": "REPROCESSING"
+    },
+    "published": 0,
+    "database": "300-hold.sqlite3"
+  },
+  {
+    "duration": 300,
+    "fault": "metadata_progress",
+    "runKey": "aa0251c8b8641e1d7bcc4a15de8d9abd8315b3ee0b373e065361c0e28782a896",
+    "beforeFingerprint": "741faf07eabb535ad6076550d53354a4028e9c844e6ac0af1c905571c0816995",
+    "afterFingerprint": "741faf07eabb535ad6076550d53354a4028e9c844e6ac0af1c905571c0816995",
+    "states": [
+      {
+        "start": 0,
+        "state": "PUBLISHED",
+        "reason": null
+      }
+    ],
+    "latest": {
+      "window_id": "w1",
+      "obligation_id": "682fa6e7989a180e332019739d83ce4f4329ee2a30e946491e1b6e75bd16a0be",
+      "scope_id": "cc9c3ad72c5149233b3c479b25f88a4f70a796d0983c2f6e5637592b8b4f4651",
+      "codec": 1,
+      "obligation_codec": 1,
+      "start": 0,
+      "duration": 300,
+      "generation": 1,
+      "result_id": "87319b44f9c2023e540557e9bfeb951b41e1fed861741455d739aea6461028a7",
+      "revision": 1,
+      "payload_hash": "42935966dbc2b718412a3e3af3f4a9c78144c648c5f9989725f585f9bb4be3ee",
+      "identity_version": 1,
+      "computation_version": "python_v1",
+      "sealed_input_hash": null,
+      "pressure_compute_mode": null,
+      "manifest_hash": "1099f079855c9da36f5086051bf7096219cd64d65033abba39cd974dcfbe7ac0",
+      "epoch": 1,
+      "binding_id": "binding",
+      "input_hash": "proof",
+      "work_id": "7d5054bc95d81da57814c31bc366eec4f4653f05dc290df1f59fb2d409edaef9",
+      "population_digest": "f016e29c3e8d7eea3be38cbb3575c1fafc0c57dd0f30501936fbeb3f69460376",
+      "metadata_digest": "metadata",
+      "definition_set": "stage_a_verified_v2",
+      "coverage_policy": "isolated_strict_v1",
+      "source_semantics": "silver_observation_metadata_v1"
+    },
+    "published": 1,
+    "database": "300-metadata_progress.sqlite3"
+  }
+]

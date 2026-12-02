@@ -88,8 +88,13 @@ class Entry:
         reader = GoldReader(self.checkpoint, None)
         with closing(reader._connection()) as db:
             db.execute('BEGIN')
-            if db.execute('PRAGMA user_version').fetchone()[0]!=2:
+            schema_version=db.execute('PRAGMA user_version').fetchone()[0]
+            if schema_version not in (2,3):
                 raise CoreStateFault('Unsupported Gold authority schema version')
+            if schema_version==3:
+                columns={row[1] for row in db.execute('PRAGMA table_info(business_obligation)')}
+                if not {'identity_version','computation_version','sealed_input_hash','pressure_compute_mode'}<=columns:
+                    raise CoreStateFault('Gold v3 obligation identity schema is incomplete')
             required={'core_run','core_binding','core_work','core_window','business_scope','business_result',
                 'business_publication','business_obligation','business_runtime_binding','business_metadata_cursor',
                 'business_observation_schedule','business_hold'}

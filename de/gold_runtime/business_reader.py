@@ -56,10 +56,13 @@ class GoldReader:
     def _select(self, db, run_key, duration, start, end, *, latest, metadata_only=False):
         # Both projections share exactly the same publication predicates.
         payload_columns = "" if metadata_only else "r.payload,r.row_manifest,"
+        versioned = 'identity_version' in {r[1] for r in db.execute('PRAGMA table_info(business_obligation)')}
+        identity_columns = ('o.identity_version,o.computation_version,o.sealed_input_hash,o.pressure_compute_mode,'
+                            if versioned else '1 AS identity_version,')
         return db.execute(f"""
             SELECT w.id AS window_id,o.id AS obligation_id,r.scope_id,r.codec,o.codec AS obligation_codec,
                    w.start,w.duration,w.generation,r.id AS result_id,r.revision,{payload_columns}r.payload_hash,
-                   r.manifest_hash,s.epoch,b.binding_id,o.input_hash,o.work_id,o.population_digest,
+                   {identity_columns}r.manifest_hash,s.epoch,b.binding_id,o.input_hash,o.work_id,o.population_digest,
                    o.metadata_digest,o.definition_set,o.coverage_policy,o.source_semantics
             FROM business_scope s
             JOIN business_result r ON r.id=s.result_id AND r.scope_id=s.id
@@ -132,9 +135,11 @@ class GoldReader:
     def _physical_window(self, row, *, observed=None):
         scope=canonical_hash(['stage-a-scope-v1',self.namespace,row['binding_id'],row['window_id'],
             row['definition_set'],row['source_semantics'],row['coverage_policy']])
-        obligation=canonical_hash(['stage-a-obligation-v1',self.namespace,row['binding_id'],row['window_id'],
-            row['generation'],row['work_id'],row['input_hash'],row['definition_set'],row['source_semantics'],
-            row['coverage_policy'],row['population_digest'],row['metadata_digest'],1])
+        from de.gold_runtime.business_identity import obligation_identity
+        try:
+            obligation=obligation_identity(self.namespace,row)
+        except (ValueError,KeyError,TypeError):
+            raise DivergentResult('Gold durable computation identity is unsupported or malformed') from None
         result=canonical_hash(['stage-a-result-v1',obligation,row['revision'],1])
         if (row['codec']!=1 or row['obligation_codec']!=1 or row['scope_id']!=scope
                 or row['obligation_id']!=obligation or row['result_id']!=result):

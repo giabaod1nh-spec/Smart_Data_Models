@@ -1,4 +1,8 @@
-"""Run the isolated adapter: python -m de.gold_serving.main."""
+"""Historical equivalence reference, never an Analytics runtime requirement.
+
+Spring owns the public Gold v1 request path. This process is available only to
+explicit reference acceptance tools; ordinary startup must use Spring.
+"""
 import os
 import logging
 
@@ -7,6 +11,9 @@ from de.gold_serving.registry import Registry
 
 
 def main():
+    if os.environ.get('GOLD_SERVING_REFERENCE_ONLY')!='1':
+        raise RuntimeError('Python Gold HTTP serving is retired. Start Spring with GOLD_SERVING_AUTHORITY_REGISTRY '
+                           'and GOLD_SERVING_CURSOR_SIGNING_SECRET. Reference tests require explicit opt-in.')
     import uvicorn
     import psutil
     if psutil.virtual_memory().available<2_500_000_000:

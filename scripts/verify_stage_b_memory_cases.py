@@ -28,13 +28,16 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--connection-file',type=Path)
     parser.add_argument('--evidence-dir',type=Path,required=True)
+    parser.add_argument('--python-reference',action='store_true',help='Opt in to the historical Python capacity reference')
     args=parser.parse_args()
+    if not args.python_reference:
+        parser.error('Historical Python capacity runner is retired. Use scripts.run_java_gold_physical_acceptance for Spring-only functional acceptance.')
     output=args.evidence_dir.resolve()
     if not output.is_relative_to((ROOT/'.pytest_cache').resolve()) or output.exists():
         raise ValueError('Choose a fresh ignored evidence directory')
     if psutil.virtual_memory().available<2_500_000_000: raise RuntimeError('Startup reserve unavailable')
     output.mkdir(parents=True)
-    environment=os.environ.copy()
+    environment=dict(os.environ,GOLD_SERVING_REFERENCE_ONLY='1')
     if args.connection_file:
         config,_=read_json(args.connection_file,16384)
         allowed={'SPRING_DATASOURCE_URL','SPRING_DATASOURCE_USERNAME','SPRING_DATASOURCE_PASSWORD','STAGE_B_ADMIN_USERNAME','STAGE_B_ADMIN_PASSWORD'}

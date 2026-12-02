@@ -1,0 +1,134 @@
+{
+  "vectors": [
+    {
+      "fields": {
+        "window_id": "window-60",
+        "binding_id": "binding",
+        "generation": 1,
+        "work_id": "work",
+        "input_hash": "input",
+        "definition_set": "stage_a_verified_v2",
+        "source_semantics": "silver_observation_metadata_v1",
+        "coverage_policy": "isolated_strict_v1",
+        "population_digest": "3f1a2f43fc04b67490ed4d6703be099d613b2f9247f4587f5d694d6a3c096e27",
+        "metadata_digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "identity_version": 1,
+        "revision": 1,
+        "start": 0,
+        "duration": 60,
+        "codec": 1,
+        "obligation_codec": 1,
+        "epoch": 1,
+        "scope_id": "fad80285c87fc7c1a3fc878054916861471c512a2620becd6f5d2c5b7d47b7f3",
+        "obligation_id": "d910ea690f2b873f8aa3449c2b24d8251eac3e00490ae40ec89e679f8cb6b7af",
+        "result_id": "8b3e41e858c7e4a3cf95993ff56fb68027b1d3ed2868a1afce383a114792c67f",
+        "payload_hash": "45615e6a0018ddb56ca8fc73fa4b9081a825fbbb2a840b03bfdb81e5d5fb2aab",
+        "manifest_hash": "6c257b32853730e8c85a7a85a56b65fdd2893a3a65e2411406f260319dd9277d"
+      },
+      "payload": "{\"codec_version\":1,\"definition_set\":\"stage_a_verified_v2\",\"duration_s\":60,\"rows\":[{\"direction\":\"east\",\"example\":{\"null\":null,\"text\":\"€ 😀\",\"value\":1e-7},\"grain\":\"direction\",\"intersection\":\"A\"},{\"direction\":null,\"example\":{\"null\":null,\"text\":\"€ 😀\",\"value\":1e-7},\"grain\":\"intersection\",\"intersection\":\"A\"},{\"direction\":null,\"example\":{\"null\":null,\"text\":\"€ 😀\",\"value\":1e-7},\"grain\":\"network\",\"intersection\":null}],\"slot_states\":[],\"start_us\":0}",
+      "manifest": "[[\"direction\",\"1919a0e63e5bbc8f2d40bb65a799dd085b889961b8cb68365814e3e650df8e04\",\"2736333dc7483608be7f0124688003c3fe64baa8f34efb0b1a54d5e34b18631b\"],[\"intersection\",\"b89183a70ba8d8b8b611f5d4057c4274cc4d70188cf336635cad1a1cc4cc339e\",\"ad9b59aeadd8fdab0c3de7801df806d1da9911190855e456a7ebe73aa2ed3d36\"],[\"network\",\"e440d1ae163c97f42c467362727f5ce83d9898760629cde19cd6aced474a6ade\",\"fdaea868c2913a7703bee8a9781b27b39a9196a9218c02fd7f048f1d62696af7\"]]",
+      "rows": [
+        {
+          "grain": "direction",
+          "key": "1919a0e63e5bbc8f2d40bb65a799dd085b889961b8cb68365814e3e650df8e04",
+          "hash": "2736333dc7483608be7f0124688003c3fe64baa8f34efb0b1a54d5e34b18631b",
+          "payload": "{\"definition_set\":\"stage_a_verified_v2\",\"direction\":\"east\",\"example\":{\"null\":null,\"text\":\"€ 😀\",\"value\":1e-7},\"grain\":\"direction\",\"intersection\":\"A\",\"window_duration_s\":60,\"window_start_us\":0}"
+        },
+        {
+          "grain": "intersection",
+          "key": "b89183a70ba8d8b8b611f5d4057c4274cc4d70188cf336635cad1a1cc4cc339e",
+          "hash": "ad9b59aeadd8fdab0c3de7801df806d1da9911190855e456a7ebe73aa2ed3d36",
+          "payload": "{\"definition_set\":\"stage_a_verified_v2\",\"direction\":null,\"example\":{\"null\":null,\"text\":\"€ 😀\",\"value\":1e-7},\"grain\":\"intersection\",\"intersection\":\"A\",\"window_duration_s\":60,\"window_start_us\":0}"
+        },
+        {
+          "grain": "network",
+          "key": "e440d1ae163c97f42c467362727f5ce83d9898760629cde19cd6aced474a6ade",
+          "hash": "fdaea868c2913a7703bee8a9781b27b39a9196a9218c02fd7f048f1d62696af7",
+          "payload": "{\"definition_set\":\"stage_a_verified_v2\",\"direction\":null,\"example\":{\"null\":null,\"text\":\"€ 😀\",\"value\":1e-7},\"grain\":\"network\",\"intersection\":null,\"window_duration_s\":60,\"window_start_us\":0}"
+        }
+      ]
+    },
+    {
+      "fields": {
+        "window_id": "window-300",
+        "binding_id": "binding",
+        "generation": 1,
+        "work_id": "work",
+        "input_hash": "input",
+        "definition_set": "stage_a_verified_v2",
+        "source_semantics": "silver_observation_metadata_v1",
+        "coverage_policy": "isolated_strict_v1",
+        "population_digest": "3f1a2f43fc04b67490ed4d6703be099d613b2f9247f4587f5d694d6a3c096e27",
+        "metadata_digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "identity_version": 2,
+        "revision": 1,
+        "start": 0,
+        "duration": 300,
+        "codec": 1,
+        "obligation_codec": 1,
+        "epoch": 1,
+        "computation_version": "clickhouse_gold_v1",
+        "sealed_input_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "pressure_compute_mode": "disabled_v1",
+        "scope_id": "b5b49d4211c6e4323eac0506400bd3b5d621df3ba3664a583ab8cc553ed9ff37",
+        "obligation_id": "7f3971158a1512e52c6b77f32c550c2e31c1ada0b79de0cf477f8013cfbdbaf5",
+        "result_id": "d7bf1d0082c9cfdd2ca6a60da902504cfd4ea70b3ff89d3aa84ea73d6f721bf8",
+        "payload_hash": "53585ef61d4757ba4f2722e967b47a3286b2e8cee3912d4bb122e14900d90604",
+        "manifest_hash": "2469ed9d32aa284524737ed7d5b1b213f267af10b17c16c73bbf1dcbd9f2adb6"
+      },
+      "payload": "{\"codec_version\":1,\"definition_set\":\"stage_a_verified_v2\",\"duration_s\":300,\"rows\":[{\"direction\":\"east\",\"example\":{\"null\":null,\"text\":\"€ 😀\",\"value\":1e-7},\"grain\":\"direction\",\"intersection\":\"A\"},{\"direction\":null,\"example\":{\"null\":null,\"text\":\"€ 😀\",\"value\":1e-7},\"grain\":\"intersection\",\"intersection\":\"A\"},{\"direction\":null,\"example\":{\"null\":null,\"text\":\"€ 😀\",\"value\":1e-7},\"grain\":\"network\",\"intersection\":null}],\"slot_states\":[],\"start_us\":0}",
+      "manifest": "[[\"direction\",\"1919a0e63e5bbc8f2d40bb65a799dd085b889961b8cb68365814e3e650df8e04\",\"e2f00b160be5683860ad76d1ac4d67e753577244c579d5eb6b434dd46057ab36\"],[\"intersection\",\"b89183a70ba8d8b8b611f5d4057c4274cc4d70188cf336635cad1a1cc4cc339e\",\"00d7e538ba617353e12852c2ebc43175c467b03a2e2039b75be3f5f2f5f7c2fe\"],[\"network\",\"e440d1ae163c97f42c467362727f5ce83d9898760629cde19cd6aced474a6ade\",\"25f675d4db1f797f6c199d0ead2fce8fe5dc7e9340648ffcaaa2e6b49ccadc5a\"]]",
+      "rows": [
+        {
+          "grain": "direction",
+          "key": "1919a0e63e5bbc8f2d40bb65a799dd085b889961b8cb68365814e3e650df8e04",
+          "hash": "e2f00b160be5683860ad76d1ac4d67e753577244c579d5eb6b434dd46057ab36",
+          "payload": "{\"definition_set\":\"stage_a_verified_v2\",\"direction\":\"east\",\"example\":{\"null\":null,\"text\":\"€ 😀\",\"value\":1e-7},\"grain\":\"direction\",\"intersection\":\"A\",\"window_duration_s\":300,\"window_start_us\":0}"
+        },
+        {
+          "grain": "intersection",
+          "key": "b89183a70ba8d8b8b611f5d4057c4274cc4d70188cf336635cad1a1cc4cc339e",
+          "hash": "00d7e538ba617353e12852c2ebc43175c467b03a2e2039b75be3f5f2f5f7c2fe",
+          "payload": "{\"definition_set\":\"stage_a_verified_v2\",\"direction\":null,\"example\":{\"null\":null,\"text\":\"€ 😀\",\"value\":1e-7},\"grain\":\"intersection\",\"intersection\":\"A\",\"window_duration_s\":300,\"window_start_us\":0}"
+        },
+        {
+          "grain": "network",
+          "key": "e440d1ae163c97f42c467362727f5ce83d9898760629cde19cd6aced474a6ade",
+          "hash": "25f675d4db1f797f6c199d0ead2fce8fe5dc7e9340648ffcaaa2e6b49ccadc5a",
+          "payload": "{\"definition_set\":\"stage_a_verified_v2\",\"direction\":null,\"example\":{\"null\":null,\"text\":\"€ 😀\",\"value\":1e-7},\"grain\":\"network\",\"intersection\":null,\"window_duration_s\":300,\"window_start_us\":0}"
+        }
+      ]
+    }
+  ],
+  "canonical": [
+    {
+      "input": {
+        "z": null,
+        "a": "€ 😀",
+        "number": 1e-07
+      },
+      "canonical": "{\"a\":\"€ 😀\",\"number\":1e-7,\"z\":null}",
+      "hash": "d8ca56ae9343c6d8318324573527c87dfba9cbb62374199450c0573db77017e5"
+    },
+    {
+      "input": {
+        "negativeZero": -0.0,
+        "boundary": 9007199254740991,
+        "small": 1e-06,
+        "large": 1e+21
+      },
+      "canonical": "{\"boundary\":9007199254740991,\"large\":1e+21,\"negativeZero\":0,\"small\":0.000001}",
+      "hash": "2fe0d3be69f02fff2e4efb1cd05e8c91cb08c928e8d25c51b987ecaf3df18dae"
+    }
+  ],
+  "token": {
+    "secret": "fixture-secret-aaaaaaaaaaaaaaaaaaaaaaaa",
+    "fields": {
+      "kind": "catalog",
+      "registry": "r",
+      "after": "a",
+      "expires": 123456
+    },
+    "signed": "eyJhZnRlciI6ImEiLCJleHBpcmVzIjoxMjM0NTYsImtpbmQiOiJjYXRhbG9nIiwicmVnaXN0cnkiOiJyIn0.3T4wqnh9FASRLbAiA100ViFFPGIN85vzj4EICELjH2s"
+  }
+}

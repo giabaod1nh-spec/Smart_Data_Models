@@ -75,7 +75,7 @@ def commit_projection(state, ledger, work, *, barrier=None):
 
 def test_isolated_migration_lease_restart_and_atomic_rollback(staged_v1):
     with opened(staged_v1, IsolatedBusinessStore) as (store, ledger):
-        assert store.conn.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert store.conn.execute("PRAGMA user_version").fetchone()[0] == 3
         assert store.cursors() == {"CHANGE": 1, "INVALIDATION": 0}
         state = BusinessState(store, "live", ledger.token)
         work = state.reserve_next()
@@ -246,7 +246,7 @@ def test_reopening_earlier_disposable_v2_preserves_immutable_results(staged_v1):
             db.execute("DROP TRIGGER business_core_generation_fence")
             db.execute("DROP TABLE business_publication_verification")
     with opened(staged_v1, IsolatedBusinessStore) as (store, ledger):
-        assert store.conn.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert store.conn.execute("PRAGMA user_version").fetchone()[0] == 3
         assert tuple(store.conn.execute("SELECT * FROM business_result WHERE id=?", (identifier,)).fetchone()) == before
         writer = BusinessPublisher(BusinessState(store, "live", ledger.token), target)
         assert writer.publish_once() == "PUBLISHED"

@@ -17,7 +17,7 @@ from de.silver.incremental_contract import canonical_bytes, canonical_hash
 
 _ENCODED_RECEIPT_BUDGET = 64 * 1024 * 1024
 _ISOLATED_WORK_SECONDS = 60
-_DECODED_PROJECTION_LIMIT = 512 * 1024
+_DECODED_PROJECTION_LIMIT = 16 * 1024 * 1024
 
 
 def _encode_projection(document):
@@ -160,7 +160,7 @@ def seal_business_work(state, ledger, work, materialize):
 
 
 def iter_seal_business_work(state, ledger, work, materialize, *, deadline, measure_occupancy=False,
-                            fixture_deadline=None, pressure_definition=None):
+                            fixture_deadline=None, pressure_definition=None, sql_mode=None):
     """Yield after each verified member so the coordinator can service other lanes."""
     window_id = work["window_id"]
     try:
@@ -177,6 +177,7 @@ def iter_seal_business_work(state, ledger, work, materialize, *, deadline, measu
     occupancy_methods = {}
     context = {}
     measurement_refs = []
+    facts = []
     stream = materialize(work)
 
     def check_time():
@@ -198,8 +199,11 @@ def iter_seal_business_work(state, ledger, work, materialize, *, deadline, measu
                 yield
                 continue
             coord = bundle.intersection
-            current = state.store.conn.execute("SELECT digest,payload FROM business_measurement WHERE event_id=?",
+            current = state.store.conn.execute("SELECT digest,payload,run_key,revision FROM business_measurement WHERE event_id=?",
                                               (event_id,)).fetchone()
+            if sql_mode is not None:
+                from de.gold_runtime.business_input import bundle_facts
+                facts.extend(bundle_facts(state,bundle,current))
             values = None
             if current is not None:
                 record = json.loads(current["payload"])
@@ -247,7 +251,7 @@ def iter_seal_business_work(state, ledger, work, materialize, *, deadline, measu
                 queue_m=None if (claim.intersection, sample.direction) in mixed_queue else sample.queue_m,
                 occupancy_pct=None if (claim.intersection, sample.direction) in mixed_occupancy else sample.occupancy_pct)
                 for sample in claim.directions)) for claim in claims]
-        projection = _encode_projection({
+        document = {
             "version": 2 if measure_occupancy else 1, "start": spec.start_us, "duration": spec.duration_s,
             "slots": spec.slots_us, "population": spec.population, "through": spec.settled_through_us,
             **({"context": context} if measure_occupancy else {}),
@@ -262,7 +266,15 @@ def iter_seal_business_work(state, ledger, work, materialize, *, deadline, measu
                         [[x.direction, x.vehicles, x.stopped, x.moving_speed_kmh, x.queue_m]
                          + ([x.occupancy_pct] if measure_occupancy else []) for x in claim.directions]]
                        for claim in sorted(claims, key=lambda item: (item.due_us, item.intersection, item.event_id))],
-        })
+        }
+        computation=None
+        if sql_mode is not None:
+            if not measure_occupancy:
+                raise CoreStateFault('SQL analytical work requires the verified Business definition')
+            from de.gold_runtime.business_input import qualify_input
+            computation=qualify_input(spec,claims,facts,document['measurement_methods'],pressure_definition,sql_mode)
+            document['verified_input']=computation
+        projection = _encode_projection(document)
         if len(projection) > _PROJECTION_LIMIT:
             raise ResourceLimit("Business projection exceeds its byte budget")
         check_time()
@@ -277,10 +289,11 @@ def iter_seal_business_work(state, ledger, work, materialize, *, deadline, measu
         definition_set=VERIFIED_DEFINITION if measure_occupancy else "stage_a_fixture_v1",
         source_semantics="silver_observation_metadata_v1",
         coverage_policy="isolated_strict_v1", population_digest=canonical_hash(spec.population),
-        metadata_digest=metadata_digest, metadata_marker=marker, verify_metadata=True) else "STALE"
+        metadata_digest=metadata_digest, metadata_marker=marker, verify_metadata=True,
+        computation=computation) else "STALE"
 
 
-def compute_business_once(publisher, *, pressure_definition=None):
+def compute_business_once(publisher, *, pressure_definition=None, sql_engine=None):
     """Compute the oldest durable supported projection, then persist its exact result bytes."""
     state = publisher.state
     row = state.store.conn.execute("""
@@ -295,6 +308,11 @@ def compute_business_once(publisher, *, pressure_definition=None):
         raise CoreStateFault("Sealed Business projection hash differs")
     expected_version = 2 if row["definition_set"] == VERIFIED_DEFINITION else 1
     value = _decode_projection(row["projection"], expected_version)
+    if 'identity_version' in row.keys() and row['identity_version'] == 2:
+        if sql_engine is None:
+            raise CoreStateFault('SQL v2 obligation requires its pinned ClickHouse engine')
+        payload = sql_engine.compute(row, value)
+        return publisher.save_computed(row['id'], row['projection_hash'], payload)
     spec = WindowSpec(value["start"], value["duration"], tuple(value["slots"]),
                       tuple((node, tuple(dirs)) for node, dirs in value["population"]), value["through"],
                       conflicted_slots=tuple(tuple(item) for item in value.get("conflicted_slots", ())))
