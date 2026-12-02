@@ -4,6 +4,7 @@
  * Keeps the latest frame in a ref for the canvas rAF loop; only bumps React
  * state for connection status + lightweight statistics HUD.
  */
+import { useCurrentRun } from './useCurrentRun'
 import { useEffect, useRef, useState } from 'react'
 import type { MutableRefObject } from 'react'
 import type {
@@ -55,6 +56,9 @@ export interface UseLiveVehicleStreamResult {
 }
 
 export function useLiveVehicleStream(enabled = true): UseLiveVehicleStreamResult {
+  const current = useCurrentRun()
+  const activeRunRef = useRef<string | null>(null)
+  activeRunRef.current = current.data?.simulationRunId ?? null
   const [status, setStatus] = useState<LiveWsStatus>('disconnected')
   const [frame, setFrame] = useState<LiveFrame | null>(null)
   const [network, setNetwork] = useState<LiveNetworkGeometry | null>(() => getBundledNetwork())
@@ -63,7 +67,6 @@ export function useLiveVehicleStream(enabled = true): UseLiveVehicleStreamResult
 
   const frameRef = useRef<LiveFrame | null>(null)
   const wsRef = useRef<WebSocket | null>(null)
-  const closedByUser = useRef(false)
   const attemptRef = useRef(0)
   const urlIndexRef = useRef(0)
   const reconnectTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -71,12 +74,18 @@ export function useLiveVehicleStream(enabled = true): UseLiveVehicleStreamResult
   const lastHudAt = useRef(0)
 
   useEffect(() => {
+    frameRef.current = null
+    setFrame(null); setStats(null); setSimulationTime(null)
+    lastHudAt.current = 0
+  }, [current.data?.simulationRunId, current.data?.runGeneration])
+
+  useEffect(() => {
     if (!enabled) {
       setStatus('disconnected')
       return
     }
 
-    closedByUser.current = false
+    let disposed = false
     urlIndexRef.current = 0
     const urls = candidateWsUrls()
 
@@ -88,6 +97,7 @@ export function useLiveVehicleStream(enabled = true): UseLiveVehicleStreamResult
     }
 
     const connect = () => {
+      if (disposed) return
       clearReconnect()
       const url = urls[urlIndexRef.current % urls.length]
       setStatus((prev) => (prev === 'connected' ? prev : 'connecting'))
@@ -104,14 +114,17 @@ export function useLiveVehicleStream(enabled = true): UseLiveVehicleStreamResult
       wsRef.current = ws
 
       ws.onopen = () => {
+        if (disposed || wsRef.current !== ws) return
         attemptRef.current = 0
         setStatus('connected')
       }
 
       ws.onmessage = (ev) => {
+        if (disposed || wsRef.current !== ws) return
         try {
           const msg = JSON.parse(String(ev.data)) as {
             type?: string
+            simulationRunId?: string
             network?: LiveNetworkGeometry
             seq?: number
             simulationTime?: number
@@ -124,8 +137,11 @@ export function useLiveVehicleStream(enabled = true): UseLiveVehicleStreamResult
             return
           }
           if (msg.type === 'frame' || Array.isArray(msg.vehicles)) {
+            if (!msg.statistics || !msg.simulationRunId || (activeRunRef.current && msg.simulationRunId !== activeRunRef.current)) return
+            if (frameRef.current?.simulationRunId !== msg.simulationRunId) { lastHudAt.current = 0; setFrame(null); setStats(null) }
             const next: LiveFrame = {
               type: 'frame',
+              simulationRunId: msg.simulationRunId,
               seq: Number(msg.seq ?? 0),
               simulationTime: Number(msg.simulationTime ?? 0),
               vehicles: msg.vehicles ?? [],
@@ -136,6 +152,8 @@ export function useLiveVehicleStream(enabled = true): UseLiveVehicleStreamResult
                 waitingVehicles: 0,
               },
             }
+            const previous = frameRef.current
+            if (previous && previous.simulationRunId === next.simulationRunId && next.seq <= previous.seq) return
             frameRef.current = next
             const now = performance.now()
             // HUD / React state at ~4 Hz; canvas reads frameRef every rAF
@@ -152,15 +170,14 @@ export function useLiveVehicleStream(enabled = true): UseLiveVehicleStreamResult
       }
 
       ws.onerror = () => {
+        if (disposed || wsRef.current !== ws) return
         setStatus('error')
       }
 
       ws.onclose = () => {
+        if (disposed || wsRef.current !== ws) return
+        frameRef.current = null; setFrame(null); setStats(null); setSimulationTime(null)
         wsRef.current = null
-        if (closedByUser.current) {
-          setStatus('disconnected')
-          return
-        }
         // Rotate URL candidates when proxy path fails
         urlIndexRef.current = (urlIndexRef.current + 1) % urls.length
         setStatus('disconnected')
@@ -169,24 +186,37 @@ export function useLiveVehicleStream(enabled = true): UseLiveVehicleStreamResult
     }
 
     const scheduleReconnect = () => {
-      if (closedByUser.current) return
+      if (disposed) return
       const attempt = attemptRef.current++
       const jitter = Math.random() * 300
       const delay = Math.min(MAX_BACKOFF_MS, BASE_BACKOFF_MS * 2 ** Math.min(attempt, 5) + jitter)
       reconnectTimer.current = setTimeout(connect, delay)
     }
 
-    connect()
+    // StrictMode's discarded effect is cleaned up before this timer creates a
+    // socket; it no longer closes a handshake that has only just started.
+    reconnectTimer.current = setTimeout(connect, 0)
 
     return () => {
-      closedByUser.current = true
+      disposed = true
       clearReconnect()
+      const socket = wsRef.current
+      wsRef.current = null
       try {
-        wsRef.current?.close()
+        if (socket) {
+          socket.onmessage = null
+          socket.onerror = null
+          socket.onclose = null
+          if (socket.readyState === WebSocket.CONNECTING) {
+            socket.onopen = () => { socket.onopen = null; socket.close() }
+          } else {
+            socket.onopen = null
+            socket.close()
+          }
+        }
       } catch {
         /* ignore */
       }
-      wsRef.current = null
     }
   }, [enabled])
 
@@ -194,28 +224,38 @@ export function useLiveVehicleStream(enabled = true): UseLiveVehicleStreamResult
   useEffect(() => {
     if (!enabled) return
     let cancelled = false
+    let resolved = false
+    let fetching = false
+    const controller = new AbortController()
     const paths = [
       (import.meta.env.VITE_LIVE_NETWORK_PATH as string | undefined)?.trim() || '/live/network',
-      '/live-network.json',
     ]
     if (import.meta.env.DEV) {
       paths.push('http://127.0.0.1:9090/live/network')
     }
 
     const tryFetch = async () => {
-      for (const path of paths) {
-        try {
-          const r = await fetch(path)
-          if (!r.ok) continue
-          const raw = (await r.json()) as LiveNetworkGeometry & { network?: LiveNetworkGeometry }
-          const geom = enrichNetworkGeometry(raw.network ?? raw)
-          if (!cancelled && geom?.bounds && Array.isArray(geom.edges) && geom.edges.length > 0) {
-            setNetwork(geom)
-            return
+      if (cancelled || resolved || fetching) return
+      fetching = true
+      try {
+        for (const path of paths) {
+          if (cancelled) return
+          try {
+            const r = await fetch(path, { signal: controller.signal })
+            if (!r.ok) continue
+            const raw = (await r.json()) as LiveNetworkGeometry & { network?: LiveNetworkGeometry }
+            const geom = enrichNetworkGeometry(raw.network ?? raw)
+            if (!cancelled && geom?.bounds && Array.isArray(geom.edges) && geom.edges.length > 0) {
+              setNetwork(geom)
+              resolved = true
+              return
+            }
+          } catch {
+            /* try next */
           }
-        } catch {
-          /* try next */
         }
+      } finally {
+        fetching = false
       }
     }
 
@@ -226,9 +266,12 @@ export function useLiveVehicleStream(enabled = true): UseLiveVehicleStreamResult
 
     return () => {
       cancelled = true
+      controller.abort()
       window.clearInterval(retry)
     }
   }, [enabled])
 
-  return { status, frame, frameRef, network, stats, simulationTime }
+  const sameRun = !current.data || frame?.simulationRunId === current.data.simulationRunId
+  return { status, frame: sameRun ? frame : null, frameRef, network,
+    stats: sameRun ? stats : null, simulationTime: sameRun ? simulationTime : null }
 }

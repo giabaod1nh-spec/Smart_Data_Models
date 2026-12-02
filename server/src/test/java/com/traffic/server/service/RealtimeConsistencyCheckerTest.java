@@ -43,6 +43,16 @@ class RealtimeConsistencyCheckerTest {
                 .anyMatch(s -> s.contains("simulationTime")));
     }
 
+    @Test
+    void missingOrDifferentObservationIdentityFailsClosed() {
+        var intersection = baseIntersection();
+        var light = trafficLightMatching(intersection);
+        light.setObservationId(null);
+        assertFalse(checker.buildMetadata(currentRun(), intersection, List.of(light), List.of(), List.of()).getConsistent());
+        light.setObservationId("different-cycle");
+        assertFalse(checker.buildMetadata(currentRun(), intersection, List.of(light), List.of(), List.of()).getConsistent());
+    }
+
     private static ProjectorCurrentRunResponse currentRun() {
         return new ProjectorCurrentRunResponse(
                 "run-1",
@@ -51,13 +61,18 @@ class RealtimeConsistencyCheckerTest {
                 "ACTIVE",
                 120,
                 0.5,
-                "2026-08-05T00:00:00Z"
+                "2026-08-05T00:00:00Z", 1L, "APPLIED", "RUNNING",
+                "observation-120", "2026-08-05T00:00:00Z", "2026-08-05T00:00:00Z", null, null, null
         );
     }
 
     private static IntersectionResponse baseIntersection() {
         return IntersectionResponse.builder()
                 .id("urn:ngsi-ld:Intersection:A")
+                .runGeneration(1L).cycleSequence(120L).observationId("observation-120")
+                .refTrafficLights(List.of("urn:ngsi-ld:TrafficLight:A-North"))
+                .refVehicleSensors(List.of("urn:ngsi-ld:VehicleSensor:A:NORTHBOUND"))
+                .refCameras(List.of("urn:ngsi-ld:Camera:A"))
                 .simulationRunId("run-1")
                 .simulationTime(120.5)
                 .scenarioId("normal")
@@ -67,6 +82,7 @@ class RealtimeConsistencyCheckerTest {
     private static TrafficLightResponse trafficLightMatching(IntersectionResponse intersection) {
         return TrafficLightResponse.builder()
                 .id("urn:ngsi-ld:TrafficLight:A-North")
+                .runGeneration(1L).cycleSequence(120L).observationId("observation-120")
                 .simulationRunId(intersection.getSimulationRunId())
                 .simulationTime(intersection.getSimulationTime())
                 .scenarioId(intersection.getScenarioId())

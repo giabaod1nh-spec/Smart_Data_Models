@@ -17,7 +17,7 @@ import org.springframework.stereotype.Service;
 import java.util.Optional;
 
 @Service
-@ConditionalOnProperty(name = "app.analytics.enabled", havingValue = "true")
+@ConditionalOnProperty(name = {"app.analytics.enabled", "app.analytics.legacy-enabled"}, havingValue = "true")
 public class KpiAnalyticsService extends AbstractAnalyticsService {
 
     private final GoldKpiRepository kpiRepository;

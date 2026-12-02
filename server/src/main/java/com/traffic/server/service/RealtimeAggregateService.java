@@ -39,32 +39,55 @@ public class RealtimeAggregateService {
 
     public RealtimeIntersectionResponse getIntersectionAggregate(String intersectionId,
                                                                  String requestedRunId) {
-        ProjectorClient.CurrentRunResult currentRun = projectorClient.fetchCurrentRun();
-        if (currentRun instanceof ProjectorClient.CurrentRunResult.Unavailable) {
-            throw new RealtimeUnavailableException("projector current-run unavailable");
+        return getIntersectionAggregate(intersectionId, requestedRunId, false);
+    }
+
+    /** Monitoring may inspect an older coherent observation; control reads stay strict. */
+    public RealtimeIntersectionResponse getIntersectionAggregate(String intersectionId,
+                                                                 String requestedRunId,
+                                                                 boolean allowStale) {
+        for (int attempt = 0; attempt < 3; attempt++) {
+            ProjectorClient.CurrentRunResult currentRun = projectorClient.fetchCurrentRun(intersectionId);
+            if (currentRun instanceof ProjectorClient.CurrentRunResult.Unavailable) {
+                throw new RealtimeUnavailableException("projector current-run unavailable");
+            }
+            if (currentRun instanceof ProjectorClient.CurrentRunResult.Idle) {
+                throw new RealtimeIdleException();
+            }
+            ProjectorCurrentRunResponse run = ((ProjectorClient.CurrentRunResult.Ok) currentRun).body();
+            if (requestedRunId != null && !requestedRunId.equals(run.simulationRunId())) {
+                throw new RealtimeRunConflictException(
+                        "requested run " + requestedRunId + " != active " + run.simulationRunId());
+            }
+            if (!"APPLIED".equals(run.projectionStatus())) {
+                if (attempt < 2) { sleepQuietly(retryDelayMs); continue; }
+                throw new RealtimeUnavailableException("projection " + run.projectionStatus());
+            }
+            if (!allowStale && "RUNNING".equals(run.status()) && run.freshnessSeconds() != null
+                    && run.freshnessSeconds() > freshnessThresholdSec) {
+                throw new RealtimeUnavailableException("STALE_OBSERVATION");
+            }
+            RealtimeIntersectionResponse first = loadAggregate(intersectionId, run);
+            ProjectorClient.CurrentRunResult afterResult = projectorClient.fetchCurrentRun(intersectionId);
+            if (afterResult instanceof ProjectorClient.CurrentRunResult.Ok after
+                    && "APPLIED".equals(after.body().projectionStatus())
+                    && Objects.equals(run.simulationRunId(), after.body().simulationRunId())
+                    && Objects.equals(run.runGeneration(), after.body().runGeneration())
+                    && Objects.equals(run.observationId(), after.body().observationId())
+                    && Boolean.TRUE.equals(first.getMetadata().getConsistent())) {
+                return first;
+            }
+            mismatchCounter.incrementAndGet();
+            sleepQuietly(retryDelayMs);
         }
-        if (currentRun instanceof ProjectorClient.CurrentRunResult.Idle) {
-            throw new RealtimeIdleException();
-        }
-        ProjectorCurrentRunResponse run = ((ProjectorClient.CurrentRunResult.Ok) currentRun).body();
-        if (requestedRunId != null && !requestedRunId.equals(run.simulationRunId())) {
-            throw new RealtimeRunConflictException(
-                    "requested run " + requestedRunId + " != active " + run.simulationRunId());
-        }
-        if (run.freshnessSeconds() != null && run.freshnessSeconds() > freshnessThresholdSec) {
-            throw new RealtimeUnavailableException("snapshot stale");
-        }
-        RealtimeIntersectionResponse first = loadAggregate(intersectionId, run);
-        if (Boolean.TRUE.equals(first.getMetadata().getConsistent())) {
-            return first;
-        }
-        mismatchCounter.incrementAndGet();
-        sleepQuietly(retryDelayMs);
-        RealtimeIntersectionResponse second = loadAggregate(intersectionId, run);
-        if (!Boolean.TRUE.equals(second.getMetadata().getConsistent())) {
-            throw new RealtimeUnavailableException("mixed run after retry");
-        }
-        return second;
+        throw new RealtimeUnavailableException("CONCURRENT_PROJECTION: no consistent observation after bounded retries");
+    }
+
+    public ProjectorCurrentRunResponse getCurrentRun() {
+        var result = projectorClient.fetchCurrentRun();
+        if (result instanceof ProjectorClient.CurrentRunResult.Idle) return null;
+        if (result instanceof ProjectorClient.CurrentRunResult.Ok ok) return ok.body();
+        throw new RealtimeUnavailableException("PROJECTOR_UNAVAILABLE");
     }
 
     public long getMismatchCount() {
@@ -80,7 +103,43 @@ public class RealtimeAggregateService {
             throw new RealtimeIdleException();
         }
         ProjectorCurrentRunResponse run = ((ProjectorClient.CurrentRunResult.Ok) currentRun).body();
-        return filterCurrentRun(orionService.getIntersections(), run.simulationRunId());
+        List<IntersectionResponse> entities = filterCurrentRun(orionService.getIntersections(), run.simulationRunId());
+        ProjectorCurrentRunResponse after = getCurrentRun();
+        if (after == null || !Objects.equals(run.simulationRunId(), after.simulationRunId())
+                || !Objects.equals(run.runGeneration(), after.runGeneration())) {
+            throw new RealtimeRunConflictException("active run changed during inventory read");
+        }
+        if (run.intersections() == null || run.runGeneration() == null)
+            throw new RealtimeUnavailableException("missing per-intersection progress or generation");
+        List<IntersectionResponse> result = new ArrayList<>();
+        for (var entry : run.intersections().entrySet()) {
+            String id = "urn:ngsi-ld:Intersection:" + entry.getKey();
+            var p = entry.getValue();
+            var latest = after.intersections() == null ? null : after.intersections().get(entry.getKey());
+            String state = String.valueOf(p.get("projectionStatus"));
+            IntersectionResponse entity = entities.stream().filter(e -> id.equals(e.getId()))
+                    .findFirst().orElse(null);
+            boolean valid = "APPLIED".equals(state) && latest != null
+                    && "APPLIED".equals(latest.get("projectionStatus"))
+                    && Objects.equals(p.get("observationId"), latest.get("observationId"))
+                    && entity != null && run.runGeneration().equals(entity.getRunGeneration())
+                    && Objects.equals(p.get("observationId"), entity.getObservationId());
+            if (!valid) {
+                entity = IntersectionResponse.builder().id(id).type("Intersection")
+                        .simulationRunId(run.simulationRunId()).runGeneration(run.runGeneration()).build();
+                if ("APPLIED".equals(state)) state = "CONCURRENT_PROJECTION";
+            }
+            Double age = p.get("freshnessSeconds") instanceof Number n ? n.doubleValue() : null;
+            if (valid && "RUNNING".equals(run.status()) && age != null && age > freshnessThresholdSec) {
+                entity = IntersectionResponse.builder().id(id).type("Intersection")
+                        .simulationRunId(run.simulationRunId()).runGeneration(run.runGeneration()).build();
+                state = "STALE_OBSERVATION";
+            }
+            entity.setProjectionStatus(state);
+            entity.setFreshnessSeconds(age);
+            result.add(entity);
+        }
+        return result;
     }
 
     static List<IntersectionResponse> filterCurrentRun(List<IntersectionResponse> intersections,

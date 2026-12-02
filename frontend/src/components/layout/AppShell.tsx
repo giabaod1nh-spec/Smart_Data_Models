@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { Activity, BrainCircuit, ChevronLeft, ChevronRight, FlaskConical, LogOut, Menu, Network, ServerCog, X } from 'lucide-react'
+import { Activity, BarChart3, BrainCircuit, ChevronLeft, ChevronRight, FlaskConical, LogOut, Menu, Network, ServerCog, X } from 'lucide-react'
 import { useAuth } from '@/features/auth/AuthContext'
 import { useSystemStatus } from '@/hooks/useSystemStatus'
 import { getSystemStatusInfo } from '@/utils/systemStatus'
@@ -9,6 +9,7 @@ import { UI_PREVIEW_MODE } from '@/utils/uiPreviewMode'
 const NAV_ITEMS = [
   { to: '/operations', label: 'Operations', description: 'Network performance', icon: Activity },
   { to: '/intersections', label: 'Intersections', description: 'Current-run inventory', icon: Network },
+  { to: '/analytics', label: 'Traffic Analytics', description: 'Published run evidence', icon: BarChart3 },
   { to: '/adaptive-control', label: 'Adaptive Control', description: 'DQN decisions', icon: BrainCircuit },
   { to: '/experiments', label: 'Experiments', description: 'Run comparison', icon: FlaskConical },
   { to: '/system', label: 'System', description: 'Pipeline health', icon: ServerCog },

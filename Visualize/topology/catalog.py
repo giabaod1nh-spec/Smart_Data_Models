@@ -34,7 +34,7 @@ def _sha256_text(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def parse_net(path: Path | str | None = None) -> Dict[str, Any]:
+def parse_net(path: Path | str | None = None, *, include_geometry: bool = False) -> Dict[str, Any]:
     """Parse normal (non-internal) edges and all connections from .net.xml."""
     net_path = Path(path) if path else DEFAULT_NET_PATH
     if not net_path.is_file():
@@ -116,7 +116,7 @@ def parse_net(path: Path | str | None = None) -> Dict[str, Any]:
                 for phase in logic.findall("phase")
             ],
         })
-    return {
+    result = {
         "edges": edges,
         "connections": connections,
         "junction_locations": junction_locations,
@@ -127,6 +127,18 @@ def parse_net(path: Path | str | None = None) -> Dict[str, Any]:
         "signal_programs": signal_programs,
         "source_net": str(net_path),
     }
+    if include_geometry:
+        # Opt-in inventory: excluded from the existing catalog/digest contract.
+        # Keep raw attributes so explicit/default/unavailable provenance is not lost.
+        result["geometry"] = {
+            "net_attributes": dict(root.attrib),
+            "types": {e.get("id"): dict(e.attrib) for e in root.findall("type")},
+            "edges": {e.get("id"): dict(e.attrib, params={p.get("key"): p.get("value")
+                      for p in e.findall("param")}) for e in root.findall("edge")},
+            "lanes": {lane.get("id"): dict(lane.attrib) for edge in root.findall("edge")
+                      for lane in edge.findall("lane")},
+        }
+    return result
 
 
 def _hash_payload(

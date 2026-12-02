@@ -22,7 +22,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @WebMvcTest(NetworkAnalyticsController.class)
 @ActiveProfiles("test")
 @Import(com.traffic.server.exception.GlobalExceptionHandler.class)
-@org.springframework.test.context.TestPropertySource(properties = "app.analytics.enabled=true")
+@org.springframework.test.context.TestPropertySource(properties = {"app.analytics.enabled=true", "app.analytics.legacy-enabled=true"})
 class NetworkAnalyticsControllerTest {
 
     @Autowired

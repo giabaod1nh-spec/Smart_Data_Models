@@ -151,6 +151,15 @@ class ParameterRegistry:
         self._require_ready()
         return _as_plain(self._effective.get("traffic_conditions") or {})
 
+    def tccs_engineering(self) -> Dict[str, Any]:
+        """Static analytical parameters, deliberately outside runtime PCE/hash.
+
+        Gold records the complete separate profile identity in its result. Adding
+        research metadata must not change an archived producer's runtime config.
+        """
+        self._require_ready()
+        return copy.deepcopy(self._raw.get("tccs_engineering") or {})
+
     def _validate_traffic_conditions(self) -> None:
         section = self._effective["traffic_conditions"]
         if not section:

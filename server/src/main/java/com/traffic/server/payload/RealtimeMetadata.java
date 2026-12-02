@@ -14,6 +14,13 @@ import java.util.List;
 public class RealtimeMetadata {
 
     private String simulationRunId;
+    private Long runGeneration;
+    private Long cycleSequence;
+    private String observationId;
+    private String lifecycleStatus;
+    private String projectionStatus;
+    private String capturedAt;
+    private String appliedAt;
     private Double simulationTime;
     private String scenarioId;
     private Boolean consistent;

@@ -186,9 +186,10 @@ export function getFreshnessState(
   metadata: RealtimeMetadata | null | undefined,
   isError: boolean,
 ): FreshnessState {
-  if (isError) return 'error'
+  if (isError) return metadata ? 'stale' : 'error'
   if (!metadata) return 'idle'
   if (metadata.consistent === false) return 'stale'
+  if (['COMPLETE', 'STOPPED', 'INCOMPLETE'].includes(metadata.lifecycleStatus ?? '')) return 'idle'
   if (metadata.freshnessSeconds === null || metadata.freshnessSeconds === undefined) return 'idle'
   if (metadata.freshnessSeconds > 5) return 'stale'
   return 'live'
@@ -225,19 +226,21 @@ export function deriveRealtimePageStatus(
   return 'LIVE'
 }
 
-/** Wall-clock age of the last successful realtime poll, for Summary "Last Seen". */
+/** Snapshot capture age, including time elapsed since the last successful poll. */
 export function formatLastSeen(
   dataUpdatedAtMs: number | null | undefined,
   freshnessSeconds?: number | null,
 ): string {
+  const pollAge = dataUpdatedAtMs != null && dataUpdatedAtMs > 0
+    ? Math.max(0, (Date.now() - dataUpdatedAtMs) / 1000) : 0
+  if (freshnessSeconds != null && Number.isFinite(freshnessSeconds)) {
+    return `${(Math.max(0, freshnessSeconds) + pollAge).toFixed(1)}s ago`
+  }
   if (dataUpdatedAtMs != null && dataUpdatedAtMs > 0) {
-    const ageSec = Math.max(0, (Date.now() - dataUpdatedAtMs) / 1000)
+    const ageSec = pollAge
     if (ageSec < 60) return `${ageSec.toFixed(1)}s ago`
     if (ageSec < 3600) return `${Math.floor(ageSec / 60)}m ${Math.floor(ageSec % 60)}s ago`
     return `${Math.floor(ageSec / 3600)}h ago`
-  }
-  if (freshnessSeconds != null && Number.isFinite(freshnessSeconds)) {
-    return `${freshnessSeconds.toFixed(1)}s ago`
   }
   return '—'
 }

@@ -29,6 +29,55 @@ class SourceBoundaryChangedError(SourceVerificationError):
         super().__init__('SOURCE_BOUNDARY_CHANGED', 'Bronze allocator or source binding changed')
 
 
+def _desktop_windows_mount(source: Path) -> bool:
+    """Recognize Windows host shares whose Linux device number is mount-local.
+
+    Do not relax device checks for ordinary Linux filesystems, missing mount
+    evidence, or an unrecognized sharing backend. The longest matching mount
+    is authoritative (a nested mount must not inherit its parent's exception).
+    """
+    try:
+        mountinfo = Path('/proc/self/mountinfo').read_text(encoding='utf-8')
+    except OSError:
+        return False
+    selected = None
+    for line in mountinfo.splitlines():
+        fields = line.split()
+        try:
+            separator = fields.index('-')
+            mountpoint = Path(fields[4].replace('\\040', ' ').replace('\\011', '\t')
+                              .replace('\\012', '\n').replace('\\134', '\\'))
+            if not source.is_relative_to(mountpoint):
+                continue
+            candidate = (len(mountpoint.parts), fields[separator + 1],
+                         fields[separator + 2], fields[separator + 3])
+        except (ValueError, IndexError):
+            continue
+        if selected is None or candidate[0] > selected[0]:
+            selected = candidate
+    if selected is None:
+        return False
+    _, filesystem, share, options = selected
+    return filesystem == '9p' and (share == 'drvfs' or 'aname=drvfs' in options)
+
+
+def _resume_file_identity(source: Path, actual: list[int], saved: object) -> list[int]:
+    """Keep the original binding ID across a verified Windows-share remount.
+
+    The resolved path, schema, namespace and version are checked separately.
+    A replacement inode is always rejected. Preserving the original pair also
+    preserves downstream receipt/replay hashes; no checkpoint rewrite occurs.
+    """
+    if actual == saved:
+        return actual
+    if (isinstance(saved, list) and len(saved) == 2
+            and all(type(value) is int and value >= 0 for value in saved)
+            and actual[1] > 0 and actual[1] == saved[1]
+            and _desktop_windows_mount(source)):
+        return list(saved)
+    raise SourceVerificationError('SOURCE_BINDING_CHANGED', 'file_identity changed')
+
+
 def verify_bronze_source(path: Path, namespace: str, expected_binding: dict | None = None,
                          *, full_history: bool = True) -> dict:
     """Verify retained 1..H histories in one SQLite snapshot.
@@ -136,7 +185,9 @@ def verify_bronze_source(path: Path, namespace: str, expected_binding: dict | No
                    change_high_water=boundaries['changes'],
                    invalidation_high_water=boundaries['invalidations'])
     if expected_binding:
-        for key in ('namespace', 'source_path', 'schema_fingerprint', 'bronze_version', 'file_identity'):
+        for key in ('namespace', 'source_path', 'schema_fingerprint', 'bronze_version'):
             if binding[key] != expected_binding.get(key):
                 raise SourceVerificationError('SOURCE_BINDING_CHANGED', key + ' changed')
+        binding['file_identity'] = _resume_file_identity(
+            source, binding['file_identity'], expected_binding.get('file_identity'))
     return binding

@@ -43,6 +43,9 @@ public class CameraResponse {
 
     private Double simulationTime;
     private String simulationRunId;
+    private Long runGeneration;
+    private Long cycleSequence;
+    private String observationId;
     private String scenarioId;
     private String recommendedSignalAction;
     private String incidentType;

@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/analytics/signals")
-@ConditionalOnProperty(name = "app.analytics.enabled", havingValue = "true")
+@ConditionalOnProperty(name = {"app.analytics.enabled", "app.analytics.legacy-enabled"}, havingValue = "true")
 public class SignalAnalyticsController {
 
     private final SignalAnalyticsService service;

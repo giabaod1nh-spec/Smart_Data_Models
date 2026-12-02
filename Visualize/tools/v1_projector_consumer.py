@@ -14,6 +14,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 from integration.projector.v1_orion import PermanentOrionError, RetryableOrionError, V1Orion
 from integration.projector.v1_runtime import InvalidObservation, ProjectionFault, RetryLater, V1Projector
@@ -57,12 +58,21 @@ def health_server(projector: V1Projector, port: int) -> ThreadingHTTPServer:
             pass
 
         def do_GET(self):  # noqa: N802
-            if self.path.split("?", 1)[0] not in ("/health", "/ready"):
+            url = urlsplit(self.path)
+            if url.path not in ("/health", "/ready", "/current-run"):
                 self.send_error(404)
                 return
-            health = projector.health()
-            body = json.dumps(health).encode("utf-8")
-            status = 200 if self.path.startswith("/health") or health["projectionReady"] else 503
+            try:
+                if url.path == '/current-run':
+                    health = projector.current_run(parse_qs(url.query).get('intersectionId', [None])[0])
+                    status = 204 if health is None else 200
+                else:
+                    health = projector.health()
+                    status = 200 if url.path == '/health' or not health['selectedRunId'] or health['projectionReady'] else 503
+            except Exception as exc:
+                health = {'alive': True, 'projectionReady': False, 'projectionStatus': 'UNAVAILABLE', 'reason': str(exc)}
+                status = 200 if url.path == '/health' else 503
+            body = b'' if status == 204 else json.dumps(health).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
@@ -136,6 +146,14 @@ def main() -> int:
     consumer.subscribe([args.topic], on_assign=on_assign, on_revoke=on_revoke)
     completed = 0
 
+    def record_event_fault(message, error):
+        try:
+            event_id = json.loads(message.value() or b'{}').get('eventId')
+            if event_id:
+                store.mark_error(event_id, str(error))
+        except (ValueError, TypeError):
+            pass
+
     def apply(message) -> bool:
         nonlocal completed
         topic, partition, offset = message.topic(), message.partition(), message.offset()
@@ -151,6 +169,7 @@ def main() -> int:
             except (ValueError, TypeError):
                 pass
             if partial:
+                record_event_fault(message, exc)
                 projector.fault = str(exc)
                 log.error("partial event cannot be quarantined: %s", exc)
                 return False
@@ -158,6 +177,7 @@ def main() -> int:
             outcome = "QUARANTINED"
         except (ProjectionFault, PermanentOrionError, RetryLater, RetryableOrionError) as exc:
             if isinstance(exc, (ProjectionFault, PermanentOrionError)):
+                record_event_fault(message, exc)
                 projector.fault = str(exc)
                 log.error("projection fault at %s[%s]@%s: %s", topic, partition, offset, exc)
             else:

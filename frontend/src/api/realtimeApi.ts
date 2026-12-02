@@ -22,13 +22,16 @@ export async function getSystemHealth(): Promise<SystemHealthResponse> {
 /**
  * GET /api/realtime/intersections/{intersectionId}
  * Requires ADMIN session. Returns aggregate realtime snapshot.
- * May return 503 when Projector data is stale/inconsistent.
+ * Monitoring accepts older coherent observations; projection/consistency failures may return 503.
  */
 export async function getRealtimeIntersection(
   intersectionId: string,
+  simulationRunId?: string,
+  signal?: AbortSignal,
 ): Promise<ApiResponse<RealtimeIntersectionResponse>> {
   const res = await httpClient.get<ApiResponse<RealtimeIntersectionResponse>>(
     `/api/realtime/intersections/${encodeURIComponent(intersectionId)}`,
+    { params: { simulationRunId, allowStale: true }, signal },
   )
   return res.data
 }
@@ -38,8 +41,8 @@ export async function getRealtimeIntersection(
  * Requires ADMIN session. Shadow/probe entities from older runs are excluded
  * by the Spring realtime boundary.
  */
-export async function getIntersections(): Promise<ApiResponse<IntersectionResponse[]>> {
-  const res = await httpClient.get<ApiResponse<IntersectionResponse[]>>('/api/realtime/intersections')
+export async function getIntersections(signal?: AbortSignal): Promise<ApiResponse<IntersectionResponse[]>> {
+  const res = await httpClient.get<ApiResponse<IntersectionResponse[]>>('/api/realtime/intersections', { signal })
   return res.data
 }
 

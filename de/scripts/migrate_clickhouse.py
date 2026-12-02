@@ -26,9 +26,13 @@ def select_migrations(
     v1_raw: bool = False,
     v1_bronze: bool = False,
     v1_silver: bool = False,
+    v1_gold: bool = False,
     migration: str | None = None,
 ) -> list[Path]:
     """Resolve the migration set without connecting to ClickHouse."""
+    if v1_gold:
+        return [migrations_dir / name for name in ('008_create_silver_v1.sql',
+            '009_create_silver_analytics_v1.sql', '010_create_gold_analytics_v1.sql')]
     if v1_silver:
         return [migrations_dir / "008_create_silver_v1.sql", migrations_dir / "009_create_silver_analytics_v1.sql"]
     if v1_bronze:
@@ -71,6 +75,8 @@ def main() -> int:
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--v1-bronze", action="store_true", help="Apply additive V1 Raw and Bronze migrations 006/007")
     mode.add_argument("--v1-silver", action="store_true", help="Apply additive V1 Silver migrations 008/009")
+    mode.add_argument('--v1-gold', action='store_true', help='Apply ordered V1 analytical migrations 008/009/010')
+    p.add_argument('--provision-gold-accounts', action='store_true', help='Provision scoped local Gold source/writer/serving users')
     mode.add_argument("--v1-raw", action="store_true", help="Apply additive V1 Raw migration 006 only")
     mode.add_argument(
         "--all",
@@ -101,11 +107,15 @@ def main() -> int:
         v1_raw=args.v1_raw,
         v1_bronze=args.v1_bronze,
         v1_silver=args.v1_silver,
+        v1_gold=args.v1_gold,
         migration=args.migration,
     )
     for f in files:
         log.info("applying %s", f)
         run_migration_file(settings, f)
+    if args.provision_gold_accounts:
+        from de.scripts.provision_gold_accounts import provision
+        provision(settings)
     log.info("migrate done")
     return 0
 

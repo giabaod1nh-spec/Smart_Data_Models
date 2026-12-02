@@ -55,6 +55,7 @@ class V1Store:
                 CREATE TABLE IF NOT EXISTS entity_attrs (
                     entity_id TEXT PRIMARY KEY, dynamic_attrs TEXT NOT NULL
                 );
+                CREATE INDEX IF NOT EXISTS events_progress ON events(run_id,generation,node,status,cycle);
             """)
             columns = {row[1] for row in db.execute("PRAGMA table_info(reconciliations)")}
             if "plan" not in columns:
@@ -134,13 +135,40 @@ class V1Store:
                     db.execute("INSERT INTO watermarks VALUES (?,?,?) ON CONFLICT(run_id,node) DO UPDATE SET cycle=excluded.cycle", (event["simulationRunId"], event["intersectionId"], event["cycleSequence"]))
                 for entity_id, attrs in (entity_attrs or {}).items():
                     db.execute("INSERT INTO entity_attrs VALUES (?,?) ON CONFLICT(entity_id) DO UPDATE SET dynamic_attrs=excluded.dynamic_attrs", (entity_id, json.dumps(sorted(attrs))))
-            db.execute("UPDATE events SET status=?, updated_at=? WHERE event_id=?", (status, _now(), event["eventId"]))
+            # Preserve the first successful completion time on duplicate delivery.
+            db.execute("UPDATE events SET status=?, updated_at=? WHERE event_id=? AND status != 'APPLIED'", (status, _now(), event["eventId"]))
             db.execute("INSERT OR REPLACE INTO outcomes VALUES (?,?,?,?,?,?)", (topic, partition, offset, event.get("eventId"), status, _now()))
 
     def terminal_outcome(self, topic: str, partition: int, offset: int) -> str | None:
         with self._db() as db:
             row = db.execute("SELECT status FROM outcomes WHERE topic=? AND partition=? AND offset=?", (topic, partition, offset)).fetchone()
             return row[0] if row else None
+
+    def applied_progress(self, run_id: str, generation: int) -> dict[str, dict]:
+        """Read completed observations and in-flight writes in one SQLite snapshot."""
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT e.node,e.cycle,e.status,e.frozen_event,e.updated_at,e.error FROM events e "
+                "JOIN (SELECT node,status,max(cycle) AS cycle FROM events "
+                "WHERE run_id=? AND generation=? AND status IN ('APPLIED','PROCESSING') "
+                "GROUP BY node,status) h ON e.node=h.node AND e.status=h.status AND e.cycle=h.cycle "
+                "WHERE e.run_id=? AND e.generation=? ORDER BY e.cycle DESC",
+                (run_id, generation, run_id, generation),
+            ).fetchall()
+        result: dict[str, dict] = {}
+        for row in rows:
+            item = result.setdefault(row['node'], {"pendingCycle": None, "observation": None})
+            if row['status'] == 'PROCESSING' and item['pendingCycle'] is None:
+                item['pendingCycle'] = row['cycle']
+                item['pendingError'] = row['error']
+            elif row['status'] == 'APPLIED' and item['observation'] is None:
+                item['observation'] = json.loads(row['frozen_event'])
+                item['appliedAt'] = row['updated_at']
+        return result
+
+    def mark_error(self, event_id: str, reason: str) -> None:
+        with self._db() as db:
+            db.execute("UPDATE events SET error=? WHERE event_id=? AND status='PROCESSING'", (reason, event_id))
 
     def record_outcome(self, *, topic: str, partition: int, offset: int, event_id: str | None, status: str) -> None:
         with self._db() as db:

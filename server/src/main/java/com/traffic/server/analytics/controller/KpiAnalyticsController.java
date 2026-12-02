@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/analytics")
-@ConditionalOnProperty(name = "app.analytics.enabled", havingValue = "true")
+@ConditionalOnProperty(name = {"app.analytics.enabled", "app.analytics.legacy-enabled"}, havingValue = "true")
 public class KpiAnalyticsController {
 
     private final KpiAnalyticsService service;

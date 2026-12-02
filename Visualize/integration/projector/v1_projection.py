@@ -1,6 +1,6 @@
 """Deterministic V1 observation -> Orion-LD current-state projection.
 
-Only the archived catalog and the V1 wire event influence the mapping.  The
+Only the archived catalog, verified run generation and V1 wire event influence the mapping. The
 owned-attribute sets also define the exact cleanup boundary for replay and
 run reconciliation; attributes added by another Orion writer are untouched.
 """
@@ -30,6 +30,8 @@ DYNAMIC = {
     "TrafficLight": frozenset({"simulationRunId", "simulationTime", "scenarioId", "currentStatus", "currentPhase", "timingMode", "greenDurationCurrent", "redDurationCurrent", "yellowDuration", "metricAvailability"}),
     "VehicleSensor": frozenset({"simulationRunId", "simulationTime", "scenarioId", "dateObserved", "vehicleCount", "pcuEquivalent", "leftTurnCount", "straightCount", "rightTurnCount", "averageSpeed", "waitingVehicleCount", "queueLength", "occupancyRate", "queueStraight", "queueLeft", "queueRight", "trafficStatus", "arrivalRatePcuPerSec", "waitingReasonCounts", "dominantWaitingReason", "theoreticalSpeed", "vehicleClassComposition", "derivedTrafficState", "spillbackRisk", "operationalState", "metricAvailability"}),
 }
+DYNAMIC = {kind: attrs | frozenset({'observationId', 'cycleSequence', 'runGeneration'})
+           for kind, attrs in DYNAMIC.items()}
 
 
 def prop(value: Any) -> dict:
@@ -108,7 +110,7 @@ def _aggregate(values: list[Any]) -> Any:
     return sum(values) if all(v is not None for v in values) else None
 
 
-def project(event: Mapping[str, Any], catalog: Mapping[str, Any]) -> Projection:
+def project(event: Mapping[str, Any], catalog: Mapping[str, Any], *, generation: int | None = None) -> Projection:
     validate_observation(event)
     if topology_digest(catalog) != event["topologyDigest"]:
         raise ValueError("observation topology digest differs from archive")
@@ -123,6 +125,10 @@ def project(event: Mapping[str, Any], catalog: Mapping[str, Any]) -> Projection:
     intersection, camera = by_id[iid], by_id[cid]
     availability: dict[str, dict] = {eid: {} for eid in by_id}
     for entity in entities:
+        if generation is not None:
+            entity['runGeneration'] = prop(generation)
+        entity['observationId'] = prop(event['eventId'])
+        entity['cycleSequence'] = prop(event['cycleSequence'])
         entity.update({"simulationRunId": prop(event["simulationRunId"]), "simulationTime": prop(event["simulationTimeSeconds"]), "scenarioId": prop(event["scenarioId"]), "@context": CONTEXT})
         if entity["type"] in ("Intersection", "Camera", "VehicleSensor"):
             entity["dateObserved"] = prop({"@type": "DateTime", "@value": event["capturedAt"]})

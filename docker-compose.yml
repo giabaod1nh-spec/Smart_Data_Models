@@ -39,6 +39,22 @@ services:
     command: ["python", "-m", "de.scripts.migrate_clickhouse", "--v1-silver"]
     restart: "no"
 
+  de-migrate-v1-gold:
+    profiles: ["v1-gold"]
+    build: {context: ., dockerfile: de/Dockerfile}
+    environment:
+      K4_CLICKHOUSE_HOST: clickhouse
+      GOLD_SOURCE_CLICKHOUSE_USER: ${GOLD_SOURCE_CLICKHOUSE_USER:-gold_core_reader}
+      GOLD_SOURCE_CLICKHOUSE_PASSWORD: ${GOLD_SOURCE_CLICKHOUSE_PASSWORD:-}
+      GOLD_ANALYTICS_WRITER_USER: ${GOLD_ANALYTICS_WRITER_USER:-gold_analytics_writer}
+      GOLD_ANALYTICS_WRITER_PASSWORD: ${GOLD_ANALYTICS_WRITER_PASSWORD:-}
+      GOLD_SERVING_CLICKHOUSE_USER: ${GOLD_SERVING_CLICKHOUSE_USER:-gold_dashboard_reader}
+      GOLD_SERVING_CLICKHOUSE_PASSWORD: ${GOLD_SERVING_CLICKHOUSE_PASSWORD:-}
+    depends_on:
+      de-migrate-v1-silver: {condition: service_completed_successfully}
+    command: ["python", "-m", "de.scripts.migrate_clickhouse", "--v1-gold", "--provision-gold-accounts"]
+    restart: "no"
+
   de-migrate-v1:
     profiles: ["v1-raw"]
     build:
@@ -180,6 +196,7 @@ services:
     command: ["uvicorn", "de.webhook.main:app", "--host", "0.0.0.0", "--port", "8080"]
 
   de-migrate:
+    profiles: ['v2-legacy']
     build:
       context: .
       dockerfile: de/Dockerfile
@@ -324,8 +341,10 @@ services:
       context: .
       dockerfile: de/Dockerfile
     container_name: de-gold-runtime
-    restart: "no"
+    restart: unless-stopped
     depends_on:
+      de-migrate-v1-gold:
+        condition: service_completed_successfully
       de-silver-processor:
         condition: service_healthy
       clickhouse:
@@ -345,6 +364,8 @@ services:
       GOLD_INSTANCE_LOCK_PATH: /app/de/artifacts/gold_v1/instance.lock
       GOLD_HEALTH_HOST: 0.0.0.0
       GOLD_HEALTH_PORT: "8096"
+      GOLD_ANALYTICS_WRITER_USER: ${GOLD_ANALYTICS_WRITER_USER:-gold_analytics_writer}
+      GOLD_ANALYTICS_WRITER_PASSWORD: ${GOLD_ANALYTICS_WRITER_PASSWORD:-}
     stop_grace_period: 90s
     command: ["python", "-m", "de.gold_runtime.main"]
     volumes:

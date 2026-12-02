@@ -13,7 +13,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /** Per-mart schema/live-row and terminal-ledger probes (BS-0-T3 / G3-P0-011). */
 @Service
-@ConditionalOnProperty(name = "app.analytics.enabled", havingValue = "true")
+@ConditionalOnProperty(name = {"app.analytics.enabled", "app.analytics.legacy-enabled"}, havingValue = "true")
 public class AnalyticsReadinessService {
 
     public enum ReadinessState {

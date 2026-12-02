@@ -1367,6 +1367,10 @@ class GoldCoreProcessor:
             return False
         if not self.lock.verify():
             raise CoreStateFault("Gold runtime lease lost")
+        if (callable(getattr(self.lock, 'renew', None)) and
+                time.monotonic() - getattr(self, '_lease_renewed_at', 0) >= self.lock.lease_ttl_sec / 3):
+            self.lock.renew()
+            self._lease_renewed_at = time.monotonic()
         if shutil.disk_usage(self.store.db_path.parent).free < self.settings.min_free_bytes:
             raise CoreStateFault("Gold SQLite free disk budget exhausted")
         if not self._initialized:
@@ -1419,7 +1423,9 @@ class GoldCoreProcessor:
         cursors = self.store.cursors() if self._initialized else {}
         snapshot = dict(state=self.state, status=self.state, snapshot_at=datetime.now(timezone.utc).isoformat(),
             ready=self.state == "READY", foundation_ready=self.state == "READY",
-            analytics_ready=False, namespace=self.namespace, source_namespace="live",
+            analytics_ready=bool(getattr(getattr(self, 'analytics_scheduler', None), 'ready', False)),
+            analytics_job=getattr(getattr(self, 'analytics_scheduler', None), 'snapshot', None),
+            namespace=self.namespace, source_namespace="live",
             source_binding_id=self.binding_id, cursors=cursors, fault_status=self._faults.copy(),
             metrics=dict(self._resource_metrics, **self._counts))
         if self.latest and cursors:

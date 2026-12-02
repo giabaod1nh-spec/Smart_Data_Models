@@ -1,6 +1,9 @@
+from pathlib import Path
+
 import pytest
 
 from de.bronze.checkpoint_store import V1SemanticStore, V1SemanticReader
+from de.silver import source_binding as binding_module
 from de.silver.source_binding import SourceVerificationError, verify_bronze_source
 
 
@@ -102,6 +105,105 @@ def test_replacement_and_schema_change_fail_closed(tmp_path):
     assert schema.value.code == 'SOURCE_SCHEMA_UNSUPPORTED'
     a.close()
     b.close()
+
+
+@pytest.mark.parametrize('windows_share', [True, False])
+def test_device_change_only_resumes_on_verified_windows_share(tmp_path, monkeypatch, windows_share):
+    path = tmp_path / 'bronze.sqlite3'
+    store = V1SemanticStore(path)
+    try:
+        current = verify_bronze_source(path, 'live')
+        saved = dict(current, file_identity=[current['file_identity'][0] + 1,
+                                             current['file_identity'][1]])
+        monkeypatch.setattr(binding_module, '_desktop_windows_mount', lambda _: windows_share)
+        if windows_share:
+            resumed = verify_bronze_source(path, 'live', saved)
+            assert resumed == saved
+        else:
+            with pytest.raises(SourceVerificationError) as result:
+                verify_bronze_source(path, 'live', saved)
+            assert result.value.code == 'SOURCE_BINDING_CHANGED'
+    finally:
+        store.close()
+
+
+def test_windows_share_still_rejects_replacement_inode(tmp_path, monkeypatch):
+    path = tmp_path / 'bronze.sqlite3'
+    store = V1SemanticStore(path)
+    try:
+        current = verify_bronze_source(path, 'live')
+        saved = dict(current, file_identity=[current['file_identity'][0] + 1,
+                                             current['file_identity'][1] + 1])
+        monkeypatch.setattr(binding_module, '_desktop_windows_mount', lambda _: True)
+        with pytest.raises(SourceVerificationError) as result:
+            verify_bronze_source(path, 'live', saved)
+        assert result.value.code == 'SOURCE_BINDING_CHANGED'
+    finally:
+        store.close()
+
+
+@pytest.mark.parametrize('key,value', [('source_path', 'another-path'),
+                                     ('namespace', 'another-namespace'),
+                                     ('schema_fingerprint', 'another-schema'),
+                                     ('bronze_version', 'another-version')])
+def test_windows_remount_exception_does_not_mask_other_changes(tmp_path, monkeypatch, key, value):
+    path = tmp_path / 'bronze.sqlite3'
+    store = V1SemanticStore(path)
+    try:
+        current = verify_bronze_source(path, 'live')
+        saved = dict(current, file_identity=[current['file_identity'][0] + 1,
+                                             current['file_identity'][1]])
+        saved[key] = value
+        monkeypatch.setattr(binding_module, '_desktop_windows_mount', lambda _: True)
+        with pytest.raises(SourceVerificationError) as result:
+            verify_bronze_source(path, 'live', saved)
+        assert result.value.code == 'SOURCE_BINDING_CHANGED'
+    finally:
+        store.close()
+
+
+@pytest.mark.parametrize('mounts,expected', [
+    ('69 1 0:69 /project /app rw - 9p drvfs rw,aname=drvfs;path=D:\\134\n', True),
+    ('69 1 0:69 /project /app rw - 9p share rw,aname=drvfs\n', True),
+    ('69 1 8:1 / /app rw - ext4 /dev/sda rw\n', False),
+    ('69 1 0:69 /project /app rw - 9p unknown rw\n', False),
+    ('69 1 0:69 /project /app rw - 9p drvfs rw\n'
+     '70 69 8:1 / /app/nested rw - ext4 /dev/sda rw\n', False),
+    ('invalid mountinfo\n', False),
+])
+def test_windows_mount_detection_uses_innermost_verified_mount(monkeypatch, mounts, expected):
+    monkeypatch.setattr(Path, 'read_text', lambda *args, **kwargs: mounts)
+    assert binding_module._desktop_windows_mount(Path('/app/nested/bronze.sqlite3')) is expected
+
+
+def test_windows_mount_detection_fails_closed_without_mountinfo(monkeypatch):
+    def unavailable(*args, **kwargs):
+        raise FileNotFoundError('/proc/self/mountinfo')
+    monkeypatch.setattr(Path, 'read_text', unavailable)
+    assert not binding_module._desktop_windows_mount(Path('/app/bronze.sqlite3'))
+
+
+def test_remount_resume_keeps_checkpoint_binding_and_cursors(tmp_path, monkeypatch):
+    from de.silver.checkpoint_store import SilverCheckpointStore
+
+    path = tmp_path / 'bronze.sqlite3'
+    store = V1SemanticStore(path)
+    checkpoint = SilverCheckpointStore(tmp_path / 'silver.sqlite3')
+    checkpoint.open()
+    try:
+        current = verify_bronze_source(path, 'live')
+        saved = dict(current, file_identity=[current['file_identity'][0] + 1,
+                                             current['file_identity'][1]])
+        assert checkpoint.saved_v1_source('live') is None
+        checkpoint.bind_v1_source('live', saved)
+        before = checkpoint.v1_cursors('live')
+        monkeypatch.setattr(binding_module, '_desktop_windows_mount', lambda _: True)
+        resumed = verify_bronze_source(path, 'live', checkpoint.saved_v1_source('live'))
+        checkpoint.bind_v1_source('live', resumed)
+        assert checkpoint.v1_cursors('live') == before
+    finally:
+        checkpoint.close()
+        store.close()
 
 
 @pytest.mark.parametrize('damage', ['identity-sequence', 'invalidation-event', 'conflict-invalidation'])

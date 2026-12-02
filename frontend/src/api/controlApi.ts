@@ -7,7 +7,6 @@ import type { ApiResponse } from '@/types/common'
 import type {
   ControlCommandStatusResponse,
   ControlProxyQueuedResponse,
-  ScenarioId,
   PhaseId,
   ControlMode,
 } from '@/types/control'
@@ -76,10 +75,10 @@ export async function getSnapshot(intersectionId: string): Promise<unknown> {
  * Other control endpoints may still return queued-only acceptance.
  */
 export async function setScenario(
-  scenario: ScenarioId,
+  scenario: string,
   target_intersection?: string,
 ): Promise<ControlProxyQueuedResponse> {
-  const body: { scenario: ScenarioId; target_intersection?: string } = { scenario }
+  const body: { scenario: string; target_intersection?: string } = { scenario }
   if (target_intersection) {
     body.target_intersection = toControlIntersectionId(target_intersection)
   }

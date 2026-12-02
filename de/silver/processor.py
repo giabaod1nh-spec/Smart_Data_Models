@@ -106,7 +106,9 @@ class SilverProcessor:
         self.repo.connect()
         try:
             self.repo.verify_v1_schema(replay=self.settings.destination_mode == DestinationMode.REPLAY.value)
-            binding = verify_bronze_source(Path(self.settings.v1_bronze_path), self.settings.v1_source_namespace)
+            binding = verify_bronze_source(
+                Path(self.settings.v1_bronze_path), self.settings.v1_source_namespace,
+                expected_binding=self.checkpoint.saved_v1_source(self.settings.namespace))
             self.checkpoint.bind_v1_source(self.settings.namespace, binding)
             self._v1_reader_initialized = True
             bronze_settings = ObservationSettings(
@@ -678,11 +680,14 @@ class SilverProcessor:
         source_namespace = self.settings.v1_source_namespace
         timed = self.metrics.timed
         binding = timed("source_binding", verify_bronze_source,
-                        Path(self.settings.v1_bronze_path), source_namespace, full_history=False)
+                        Path(self.settings.v1_bronze_path), source_namespace,
+                        expected_binding=self.checkpoint.saved_v1_source(namespace), full_history=False)
         def check_frozen() -> None:
             if frozen_boundary is None:
                 return
-            current = verify_bronze_source(Path(self.settings.v1_bronze_path), source_namespace)
+            current = verify_bronze_source(
+                Path(self.settings.v1_bronze_path), source_namespace,
+                expected_binding=frozen_boundary["source_binding"])
             keys = ("namespace", "source_path", "schema_fingerprint", "bronze_version", "file_identity")
             if (any(current.get(key) != frozen_boundary["source_binding"].get(key) for key in keys)
                     or current["change_high_water"] != frozen_boundary["change_high_water"]

@@ -293,3 +293,85 @@ def test_historical_replay_does_not_change_live_selection(tmp_path):
     assert apply(replay, event_for(CATALOG, run="run-two"), 1) == "FENCED"
     assert registry.selected()["run_id"] == "run-two"
     assert entity_id("Intersection", "A") not in live.orion.entities
+
+
+# V1 integration regressions: definitions only; not executed by this change.
+def test_current_run_progress_is_independent_and_survives_restart(tmp_path):
+    projector, orion, _, runs = setup_projector(tmp_path)
+    apply(projector, event_for(CATALOG, node="A", cycle=1), 0)
+    apply(projector, event_for(CATALOG, node="B", cycle=2), 1)
+    context = projector.current_run()
+    assert context["projectionStatus"] == "PARTIAL"
+    assert context["intersections"]["A"]["lastAppliedCycle"] == 1
+    assert context["intersections"]["B"]["lastAppliedCycle"] == 2
+    assert context["intersections"]["C"]["projectionStatus"] == "WAITING_FOR_OBSERVATION"
+    restarted = V1Projector(store=V1Store(projector.store.path), orion=orion, runs_dir=runs)
+    assert restarted.current_run("A")["observationId"] == projector.current_run("A")["observationId"]
+
+
+def test_duplicate_delivery_preserves_capture_and_first_apply_time(tmp_path):
+    projector, _, _, _ = setup_projector(tmp_path)
+    event = event_for(CATALOG)
+    apply(projector, event, 0)
+    before = projector.current_run("A")
+    apply(projector, event, 1)
+    after = projector.current_run("A")
+    assert after["capturedAt"] == before["capturedAt"] == event["capturedAt"]
+    assert after["appliedAt"] == before["appliedAt"]
+
+
+def test_partial_write_never_exposes_next_observation_as_applied(tmp_path):
+    projector, orion, _, _ = setup_projector(tmp_path)
+    apply(projector, event_for(CATALOG, cycle=1), 0)
+    orion.fail_once = True
+    with pytest.raises(RetryLater):
+        apply(projector, event_for(CATALOG, cycle=2), 1)
+    context = projector.current_run("A")
+    assert context["projectionStatus"] == "APPLYING"
+    assert context["lastAppliedCycle"] == 1
+    apply(projector, event_for(CATALOG, cycle=2), 1)
+    assert projector.current_run("A")["lastAppliedCycle"] == 2
+
+
+def test_current_run_replacement_has_no_inherited_progress(tmp_path):
+    projector, _, registry, runs = setup_projector(tmp_path)
+    apply(projector, event_for(CATALOG), 0)
+    add_run(runs, CATALOG, "run-two", 2, ["A", "B"], registry)
+    context = projector.current_run("A")
+    assert context["simulationRunId"] == "run-two"
+    assert context["projectionStatus"] != "APPLIED"
+    assert "observationId" not in context
+
+
+def test_fresh_install_is_idle(tmp_path):
+    runs = tmp_path / "runs"
+    runs.mkdir()
+    projector = V1Projector(store=V1Store(tmp_path / "ledger.sqlite3"), orion=FakeOrion(), runs_dir=runs)
+    assert projector.current_run() is None
+
+
+def test_node_fault_does_not_require_other_intersections_to_stop(tmp_path):
+    projector, orion, _, runs = setup_projector(tmp_path)
+    apply(projector, event_for(CATALOG, node="A"), 0)
+    event = event_for(CATALOG, node="B")
+    orion.permanent_once = True
+    with pytest.raises(ProjectionFault):
+        apply(projector, event, 1)
+    projector.store.mark_error(event["eventId"], "controlled partial failure")
+    projector.fault = "controlled partial failure"
+    assert projector.current_run("A")["projectionStatus"] == "APPLIED"
+    assert projector.current_run("B")["projectionStatus"] == "FAULTED"
+    restarted = V1Projector(store=V1Store(projector.store.path), orion=orion, runs_dir=runs)
+    assert restarted.current_run("B")["projectionStatus"] == "FAULTED"
+
+
+def test_required_generation_is_never_scheduled_for_attribute_removal(tmp_path):
+    projector, orion, _, _ = setup_projector(tmp_path)
+    apply(projector, event_for(CATALOG, cycle=1), 0)
+    apply(projector, event_for(CATALOG, cycle=2), 1)
+    for entity in orion.entities.values():
+        if "simulationRunId" in entity:
+            assert entity["runGeneration"]["value"] == 1
+            assert entity["cycleSequence"]["value"] == 2
+    projected = project(event_for(CATALOG, cycle=3), CATALOG, generation=1)
+    assert all(attribute != "runGeneration" for _, attribute in projected.removals)

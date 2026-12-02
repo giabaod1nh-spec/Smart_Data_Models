@@ -14,6 +14,23 @@ curl -sS http://localhost:8095/ready
 
 Dependencies: healthy ClickHouse and `de-bronze-v1`, completed `de-migrate-v1-silver` applying008 after Bronze006/007. Silver opens Bronze/archive read-only and owns `de/artifacts/silver_v1/checkpoint.sqlite3`. Preserve that checkpoint, its WAL companions and lock path. Retain the bound Bronze authority and complete journals from1; never prune, replace or rewind beneath bound Silver/replay state.
 
+### Windows Docker Desktop remounts
+
+Linux device numbers for Windows `9p`/`DrvFS` host shares may change after Docker
+Desktop restarts. The source verifier recognizes the innermost mount through
+`/proc/self/mountinfo`. Only on that sharing backend, a device-number-only change
+may reuse the saved source binding when the resolved path, nonzero inode,
+namespace, schema fingerprint and Bronze version still match. The original
+`file_identity` pair stays unchanged in receipts and checkpoints. Native Linux
+filesystems, unknown mount backends, changed inodes and other binding changes
+still fail closed. Journal continuity and cursor-regression checks remain active.
+This exception does not prove the absence of in-place, out-of-band database
+rewrites; the existing retained-authority/no-prune requirement still applies.
+
+Rebuild the Silver and Gold images to load verifier changes; do not delete or
+edit their SQLite bindings or reset Kafka progress. Fatal Silver startup errors
+now include their code and message in container logs.
+
 ## Dependency failure and recovery
 
 ClickHouse/source/archive outages keep readiness false or degraded and retry with bounded backoff. Inspect `/health`, persisted obligations and lifecycle poll state; restore the same authority, then confirm cursor progress and `/ready`. Missing archive is retryable; malformed archive/schema/source-binding or same-key content conflict becomes FAULTED. Preserve evidence and resolve the mismatch before restart. Never clear frozen state to make readiness green. Canonical readers return typed AUTHORITY_UNAVAILABLE/SOURCE_LAG/INVALIDATION_LAG and no partial page.

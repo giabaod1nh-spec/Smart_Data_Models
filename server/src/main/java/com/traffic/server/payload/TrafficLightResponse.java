@@ -33,6 +33,9 @@ public class TrafficLightResponse {
 
     private Double simulationTime;
     private String simulationRunId;
+    private Long runGeneration;
+    private Long cycleSequence;
+    private String observationId;
     private String scenarioId;
     private String currentPhase;
 }

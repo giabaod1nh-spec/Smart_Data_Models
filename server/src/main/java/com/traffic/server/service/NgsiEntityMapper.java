@@ -39,6 +39,9 @@ public class NgsiEntityMapper {
                 .hasActiveIncident(boolOrNull(propertyValue(entity, "hasActiveIncident")))
                 .simulationTime(doubleOrNull(propertyValue(entity, "simulationTime")))
                 .simulationRunId(textOrNull(propertyValue(entity, "simulationRunId")))
+                .runGeneration(longOrNull(propertyValue(entity, "runGeneration")))
+                .cycleSequence(longOrNull(propertyValue(entity, "cycleSequence")))
+                .observationId(textOrNull(propertyValue(entity, "observationId")))
                 .scenarioId(textOrNull(propertyValue(entity, "scenarioId")))
                 .currentPhase(textOrNull(propertyValue(entity, "currentPhase")))
                 .derivedTrafficState(textOrNull(propertyValue(entity, "derivedTrafficState")))
@@ -79,6 +82,9 @@ public class NgsiEntityMapper {
                 .incidentDetected(boolOrNull(propertyValue(entity, "incidentDetected")))
                 .simulationTime(doubleOrNull(propertyValue(entity, "simulationTime")))
                 .simulationRunId(textOrNull(propertyValue(entity, "simulationRunId")))
+                .runGeneration(longOrNull(propertyValue(entity, "runGeneration")))
+                .cycleSequence(longOrNull(propertyValue(entity, "cycleSequence")))
+                .observationId(textOrNull(propertyValue(entity, "observationId")))
                 .scenarioId(textOrNull(propertyValue(entity, "scenarioId")))
                 .recommendedSignalAction(textOrNull(propertyValue(entity, "recommendedSignalAction")))
                 .incidentType(textOrNull(propertyValue(entity, "incidentType")))
@@ -105,6 +111,9 @@ public class NgsiEntityMapper {
                 .refCamera(relationshipObject(entity, "refCamera"))
                 .simulationTime(doubleOrNull(propertyValue(entity, "simulationTime")))
                 .simulationRunId(textOrNull(propertyValue(entity, "simulationRunId")))
+                .runGeneration(longOrNull(propertyValue(entity, "runGeneration")))
+                .cycleSequence(longOrNull(propertyValue(entity, "cycleSequence")))
+                .observationId(textOrNull(propertyValue(entity, "observationId")))
                 .scenarioId(textOrNull(propertyValue(entity, "scenarioId")))
                 .currentPhase(textOrNull(propertyValue(entity, "currentPhase")))
                 .build();
@@ -144,6 +153,9 @@ public class NgsiEntityMapper {
                 .theoreticalSpeed(doubleOrNull(propertyValue(entity, "theoreticalSpeed")))
                 .simulationTime(doubleOrNull(propertyValue(entity, "simulationTime")))
                 .simulationRunId(textOrNull(propertyValue(entity, "simulationRunId")))
+                .runGeneration(longOrNull(propertyValue(entity, "runGeneration")))
+                .cycleSequence(longOrNull(propertyValue(entity, "cycleSequence")))
+                .observationId(textOrNull(propertyValue(entity, "observationId")))
                 .scenarioId(textOrNull(propertyValue(entity, "scenarioId")))
                 .derivedTrafficState(textOrNull(propertyValue(entity, "derivedTrafficState")))
                 .spillbackRisk(boolOrNull(propertyValue(entity, "spillbackRisk")))
@@ -229,6 +241,10 @@ public class NgsiEntityMapper {
 
     private String textOrNull(JsonNode node) {
         return node.isValueNode() ? node.asText() : null;
+    }
+
+    private Long longOrNull(JsonNode node) {
+        return node.isIntegralNumber() ? node.asLong() : null;
     }
 
     private Integer intOrNull(JsonNode node) {

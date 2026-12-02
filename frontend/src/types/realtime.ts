@@ -29,6 +29,10 @@ export interface IntersectionResponse {
   totalVehicleCount: number | null
   hasActiveIncident: boolean | null
   simulationTime: number | null
+  runGeneration?: number | null
+  cycleSequence?: number | null
+  observationId?: string | null
+  projectionStatus?: string | null
   simulationRunId: string | null
   scenarioId: string | null
   currentPhase: string | null
@@ -77,6 +81,10 @@ export interface VehicleSensorResponse {
   dominantWaitingReason: string | null
   theoreticalSpeed: number | null
   simulationTime: number | null
+  runGeneration?: number | null
+  cycleSequence?: number | null
+  observationId?: string | null
+  projectionStatus?: string | null
   simulationRunId: string | null
   scenarioId: string | null
   derivedTrafficState: string | null
@@ -102,6 +110,10 @@ export interface TrafficLightResponse {
   refIntersection: string | null
   refCamera: string | null
   simulationTime: number | null
+  runGeneration?: number | null
+  cycleSequence?: number | null
+  observationId?: string | null
+  projectionStatus?: string | null
   simulationRunId: string | null
   scenarioId: string | null
   currentPhase: string | null
@@ -127,6 +139,10 @@ export interface CameraResponse {
   trafficStatus: string | null
   confidence: number | null
   simulationTime: number | null
+  runGeneration?: number | null
+  cycleSequence?: number | null
+  observationId?: string | null
+  projectionStatus?: string | null
   simulationRunId: string | null
   scenarioId: string | null
   dateObserved: string | null
@@ -134,12 +150,19 @@ export interface CameraResponse {
 
 /** RealtimeMetadata — matches RealtimeMetadata.java */
 export interface RealtimeMetadata {
+  runGeneration?: number | null
+  cycleSequence?: number | null
+  observationId?: string | null
+  projectionStatus?: string | null
   simulationRunId: string | null
   simulationTime: number | null
   scenarioId: string | null
   consistent: boolean | null
   consistencyIssues: string[] | null
   projectorStatus: string | null
+  lifecycleStatus?: string | null
+  capturedAt?: string | null
+  appliedAt?: string | null
   freshnessSeconds: number | null
 }
 

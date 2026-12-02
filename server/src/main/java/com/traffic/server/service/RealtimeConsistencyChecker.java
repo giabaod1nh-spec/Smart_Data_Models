@@ -22,35 +22,47 @@ public class RealtimeConsistencyChecker {
                                           List<VehicleSensorResponse> vehicleSensors,
                                           List<CameraResponse> cameras) {
         List<String> issues = new ArrayList<>();
+        if (intersection.getRefTrafficLights() == null || intersection.getRefTrafficLights().isEmpty()
+                || intersection.getRefVehicleSensors() == null || intersection.getRefVehicleSensors().isEmpty()
+                || intersection.getRefCameras() == null || intersection.getRefCameras().isEmpty()) {
+            issues.add("Intersection missing required entity references");
+        }
         String runId = currentRun.simulationRunId();
         Double simTime = currentRun.simulationTime();
         String scenarioId = currentRun.scenarioId();
 
         checkEntity("Intersection", intersection.getId(), runId, simTime, scenarioId,
-                intersection.getSimulationRunId(), intersection.getSimulationTime(), intersection.getScenarioId(),
+                intersection.getSimulationRunId(), intersection.getSimulationTime(), intersection.getScenarioId(), currentRun, intersection.getRunGeneration(), intersection.getCycleSequence(), intersection.getObservationId(),
                 issues);
 
         for (TrafficLightResponse tl : trafficLights) {
             checkEntity("TrafficLight", tl.getId(), runId, simTime, scenarioId,
-                    tl.getSimulationRunId(), tl.getSimulationTime(), tl.getScenarioId(), issues);
+                    tl.getSimulationRunId(), tl.getSimulationTime(), tl.getScenarioId(), currentRun, tl.getRunGeneration(), tl.getCycleSequence(), tl.getObservationId(), issues);
         }
         for (VehicleSensorResponse vs : vehicleSensors) {
             checkEntity("VehicleSensor", vs.getId(), runId, simTime, scenarioId,
-                    vs.getSimulationRunId(), vs.getSimulationTime(), vs.getScenarioId(), issues);
+                    vs.getSimulationRunId(), vs.getSimulationTime(), vs.getScenarioId(), currentRun, vs.getRunGeneration(), vs.getCycleSequence(), vs.getObservationId(), issues);
         }
         for (CameraResponse cam : cameras) {
             checkEntity("Camera", cam.getId(), runId, simTime, scenarioId,
-                    cam.getSimulationRunId(), cam.getSimulationTime(), cam.getScenarioId(), issues);
+                    cam.getSimulationRunId(), cam.getSimulationTime(), cam.getScenarioId(), currentRun, cam.getRunGeneration(), cam.getCycleSequence(), cam.getObservationId(), issues);
         }
 
         boolean consistent = issues.isEmpty();
         return RealtimeMetadata.builder()
                 .simulationRunId(runId)
+                .runGeneration(currentRun.runGeneration())
+                .observationId(currentRun.observationId())
+                .cycleSequence(currentRun.lastAppliedCycle() == null ? null : currentRun.lastAppliedCycle().longValue())
                 .simulationTime(simTime)
                 .scenarioId(scenarioId)
                 .consistent(consistent)
                 .consistencyIssues(consistent ? null : issues)
-                .projectorStatus(currentRun.status())
+                .projectorStatus(currentRun.projectionStatus())
+                .projectionStatus(currentRun.projectionStatus())
+                .lifecycleStatus(currentRun.status())
+                .capturedAt(currentRun.capturedAt())
+                .appliedAt(currentRun.appliedAt())
                 .freshnessSeconds(currentRun.freshnessSeconds())
                 .build();
     }
@@ -63,8 +75,17 @@ public class RealtimeConsistencyChecker {
                              String actualRunId,
                              Double actualSimTime,
                              String actualScenario,
-                             List<String> issues) {
+                             ProjectorCurrentRunResponse expected, Long generation, Long cycle,
+                             String observation, List<String> issues) {
         String label = type + " " + (id != null ? id : "?");
+        if (expected.runGeneration() == null || expected.observationId() == null
+                || expected.lastAppliedCycle() == null || cycle == null
+                || expectedRunId == null || expectedSimTime == null || expectedScenario == null
+                || !java.util.Objects.equals(expected.runGeneration(), generation)
+                || !java.util.Objects.equals(expected.observationId(), observation)
+                || !java.util.Objects.equals(expected.lastAppliedCycle() == null ? null : expected.lastAppliedCycle().longValue(), cycle)) {
+            issues.add(label + " missing or mismatched applied observation identity");
+        }
         if (actualRunId == null || actualSimTime == null || actualScenario == null) {
             issues.add(label + " missing simulation metadata");
             return;

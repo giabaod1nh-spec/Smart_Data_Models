@@ -24,18 +24,21 @@ public class ClickHouseClientConfig {
 
     @Bean
     @Lazy
+    @ConditionalOnProperty(name = "app.analytics.legacy-enabled", havingValue = "true")
     public GoldWindowRepository goldWindowRepository(ClickHouseQueryExecutor executor) {
         return new ClickHouseGoldWindowRepository(executor);
     }
 
     @Bean
     @Lazy
+    @ConditionalOnProperty(name = "app.analytics.legacy-enabled", havingValue = "true")
     public GoldKpiRepository goldKpiRepository(ClickHouseQueryExecutor executor) {
         return new ClickHouseGoldKpiRepository(executor);
     }
 
     @Bean
     @Lazy
+    @ConditionalOnProperty(name = "app.analytics.legacy-enabled", havingValue = "true")
     public GoldSignalRepository goldSignalRepository(ClickHouseQueryExecutor executor) {
         return new ClickHouseGoldSignalRepository(executor);
     }

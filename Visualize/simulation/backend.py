@@ -506,6 +506,7 @@ class SumoBackend:
                 )
                 frame = collector.maybe_collect(traci, self.simulation_time_sec)
                 if frame is not None:
+                    frame['simulationRunId'] = self.simulation_run_id
                     get_live_stream_hub().publish(frame)
             except Exception as e:
                 log.debug("live stream tick: %s", e)

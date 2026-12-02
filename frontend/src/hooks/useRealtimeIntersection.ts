@@ -25,6 +25,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getRealtimeIntersection } from '@/api/realtimeApi'
 import type { RealtimeIntersectionResponse } from '@/types/realtime'
+import { useCurrentRun } from './useCurrentRun'
 import { useDebouncedValue } from './useDebouncedValue'
 import {
   REALTIME_BOOST_WINDOW_MS,
@@ -44,6 +45,9 @@ export function useRealtimeIntersection(
   intersectionId: string | undefined,
   options?: { preferFastPoll?: boolean },
 ) {
+  const current = useCurrentRun()
+  const runId = current.data?.simulationRunId
+  const generation = current.data?.runGeneration
   const queryClient = useQueryClient()
   const debouncedId = useDebouncedValue(intersectionId, ID_DEBOUNCE_MS)
   const lastSimTimeRef = useRef<number | null>(null)
@@ -54,13 +58,13 @@ export function useRealtimeIntersection(
   const preferFastPoll = Boolean(options?.preferFastPoll)
 
   const query = useQuery({
-    queryKey: realtimeIntersectionKey(debouncedId ?? ''),
-    queryFn: async (): Promise<RealtimeIntersectionResponse> => {
+    queryKey: [...realtimeIntersectionKey(debouncedId ?? ''), runId, generation],
+    queryFn: async ({ signal }): Promise<RealtimeIntersectionResponse> => {
       if (!debouncedId) throw new Error('No intersectionId')
-      const res = await getRealtimeIntersection(debouncedId)
+      const res = await getRealtimeIntersection(debouncedId, runId, signal)
       return res.data
     },
-    enabled: Boolean(debouncedId),
+    enabled: Boolean(debouncedId && runId) && !current.isError,
     staleTime: REALTIME_REFETCH_MS,
     refetchInterval: (q) => {
       const nowMs = Date.now()
@@ -106,7 +110,7 @@ export function useRealtimeIntersection(
     setBoostUntilMs(0)
     burstTimersRef.current.forEach(clearTimeout)
     burstTimersRef.current = []
-  }, [debouncedId])
+  }, [debouncedId, runId, generation])
 
   useEffect(() => {
     return () => {
@@ -135,5 +139,24 @@ export function useRealtimeIntersection(
     }
   }, [debouncedId, intersectionId, queryClient])
 
-  return { ...query, requestMetricsRefresh }
+  const httpStatus = (query.error as { response?: { status?: number } } | null)?.response?.status
+  const transientRefreshError = query.isError
+    && (httpStatus === undefined || [502, 503, 504].includes(httpStatus))
+  const contextStatus = (current.error as { response?: { status?: number } } | null)?.response?.status
+  const retainedContext = current.data && (!current.isError
+    || contextStatus === undefined || [502, 503, 504].includes(contextStatus))
+  // React Query retains the last successful value during a failed refresh.
+  // Keep that snapshot visible only within its original run and selection.
+  const canShowSnapshot = retainedContext
+    && debouncedId === intersectionId
+    && (!query.isError || transientRefreshError)
+    && query.data?.metadata?.simulationRunId === runId
+    && query.data?.metadata?.runGeneration === generation
+
+  return { ...query,
+    isLoading: current.isLoading || query.isLoading,
+    isError: current.isError || query.isError || (!current.isLoading && !current.data),
+    error: current.error ?? (!current.isLoading && !current.data ? new Error('No active simulation registered') : query.error),
+    data: canShowSnapshot ? query.data : undefined,
+    currentRun: current, requestMetricsRefresh }
 }

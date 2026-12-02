@@ -21,7 +21,7 @@ export default defineConfig({
       // Same-origin development proxy keeps the Spring HttpSession cookie
       // valid for both localhost and 127.0.0.1 browser URLs.
       '/api': {
-        target: 'http://localhost:8081',
+        target: 'http://127.0.0.1:8081',
         changeOrigin: true,
       },
       // Live TraCI vehicle stream (Control API on :9090) — HTTP + WebSocket.

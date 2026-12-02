@@ -1,5 +1,6 @@
 // useIntersectionList.ts — fetch list of intersections from Orion via Spring
 
+import { useCurrentRun } from './useCurrentRun'
 import { useQuery } from '@tanstack/react-query'
 import { getIntersections } from '@/api/realtimeApi'
 import type { IntersectionResponse } from '@/types/realtime'
@@ -13,13 +14,16 @@ import { apiErrorMessage } from '@/utils/apiErrors'
 export const INTERSECTION_LIST_KEY = ['intersections'] as const
 
 export function useIntersectionList() {
+  const current = useCurrentRun()
   const query = useQuery({
-    queryKey: INTERSECTION_LIST_KEY,
-    queryFn: async (): Promise<IntersectionResponse[]> => {
-      const res = await getIntersections()
+    queryKey: [...INTERSECTION_LIST_KEY, current.data?.simulationRunId, current.data?.runGeneration],
+    queryFn: async ({ signal }): Promise<IntersectionResponse[]> => {
+      const res = await getIntersections(signal)
       return res.data ?? []
     },
-    staleTime: 60_000,
+    staleTime: 2_000,
+    refetchInterval: 2_000,
+    enabled: Boolean(current.data) && !current.isError,
     refetchOnWindowFocus: false,
     retry: (failureCount, error) => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -36,13 +40,17 @@ export function useIntersectionList() {
     query.data,
   )
 
-  const statusMessage = query.isError
+  const statusMessage = current.isError ? apiErrorMessage(current.error, 'Current-run context unavailable') : !current.data ? 'No active simulation registered' : query.isError
     ? apiErrorMessage(query.error, intersectionListStatusMessage(status))
     : intersectionListStatusMessage(status)
 
   return {
     ...query,
-    intersections: query.data,
+    isError: current.isError || query.isError,
+    isLoading: current.isLoading || query.isLoading,
+    intersections: current.data && !current.isError ? query.data : undefined,
+    currentRun: current.data,
+    currentRunError: current.error,
     status,
     statusMessage,
     isEmpty: status === 'empty',

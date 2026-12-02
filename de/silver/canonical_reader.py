@@ -157,17 +157,19 @@ class CanonicalSilverReader(IncrementalSilverSource):
 
     def _bound_source(self, namespace: str) -> tuple[dict, dict]:
         try:
-            source = verify_bronze_source(self.bronze_path, namespace, full_history=False)
             row = self.silver.execute("SELECT * FROM silver_v1_source_binding WHERE namespace=?",
                                       (namespace,)).fetchone()
+            if row is None:
+                raise ValidityUnknownError("Silver source binding absent")
+            source = verify_bronze_source(
+                self.bronze_path, namespace, expected_binding=json.loads(row['binding_json']),
+                full_history=False)
         except SourceVerificationError as exc:
             if exc.code in {"SOURCE_BINDING_CHANGED", "SOURCE_SCHEMA_UNSUPPORTED", "SOURCE_BOUNDARY_CHANGED"}:
                 raise SourceBindingChangedError(str(exc)) from exc
             raise AuthorityUnavailableError(str(exc)) from exc
         except (OSError, sqlite3.Error) as exc:
             raise AuthorityUnavailableError(str(exc)) from exc
-        if row is None:
-            raise ValidityUnknownError("Silver source binding absent")
         applied = dict(row)
         expected = json.loads(applied["binding_json"])
         if any(source.get(key) != expected.get(key) for key in expected):

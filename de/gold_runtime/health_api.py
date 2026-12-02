@@ -77,7 +77,9 @@ def ready(response: Response) -> dict[str, Any]:
         fresh = taken_at is not None and (datetime.now(timezone.utc) - taken_at).total_seconds() <= _max_age_sec
         available = bool(fresh and snapshot.get("foundation_ready"))
         response.status_code = 200 if available else 503
-        return {"ready": available, "state": snapshot["state"], "analytics_ready": False}
+        return {"ready": available, "state": snapshot["state"],
+                "analytics_ready": snapshot.get('analytics_ready', False),
+                "analytics_job": snapshot.get('analytics_job')}
     taken_at = _parse(snapshot.snapshot_at)
     if taken_at is None:
         response.status_code = 503

@@ -2,6 +2,8 @@
 <clickhouse>
     <users>
         <default>
+            <!-- Local migration owner provisions scoped runtime accounts. -->
+            <access_management>1</access_management>
             <networks replace="replace">
                 <ip>::/0</ip>
             </networks>

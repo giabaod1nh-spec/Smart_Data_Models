@@ -892,3 +892,65 @@ network:
   net_file: Visualize/intersection.net.xml
   rou_file: Visualize/intersection.rou.xml
   sumocfg_file: Visualize/intersection.sumocfg
+
+# Static engineering research only; excluded from runtime PCE/effective config.
+# Pending assumptions are not usable in official project calculations.
+tccs_engineering:
+  profile_id: tccs24-network-2715f694-phase41-v1
+  method: TCCS24_2018_F2_ANALYTICAL_V1
+  standard_reference: TCCS 24:2018/TCDBVN F.1 Table 6; F.2.1 F-1/F-2; F.2.2(a) F-3
+  network_sha256: 2715f6948e32cf79f0224203cbb54d975b1c59a1aee70a299155612e27b41324
+  topology_digest: v1:sha256:988d81ddc2adc70ccc6750db784d82d2b10e2f51b5e28732af1b89f1468528fc
+  monitored_intersections: [A, B, C, D, M]
+  classification_provenance: USER_APPROVED_RESEARCH_MODEL_NOT_FIELD_SURVEY
+  vehicle_category:
+    motorcycle: motorcycle
+    car: passenger
+    passenger: passenger
+    truck: light_truck
+    bus: small_bus
+  equivalence_factors:
+    GE60: {motorcycle: 0.5, passenger: 1.0, light_truck: 2.0, small_bus: 2.0}
+    V30_40_50: {motorcycle: 0.25, passenger: 1.0, light_truck: 2.5, small_bus: 2.5}
+    LE20: {motorcycle: 0.15, passenger: 1.0, light_truck: 2.5, small_bus: 2.5}
+  design_speed:
+    approval: APPROVED
+    approved_on: "2026-11-30"
+    approval_source: EXPLICIT_USER_REPLY_IN_PHASE_4_1
+    provenance: MODEL_ASSUMPTION
+    scope: MONITORED_STOP_LINE_APPROACHES_ONLY
+    basis: Proposed functional mapping; TCVN 13592:2022 Table 6; not inferred from lane/vType/observed speeds
+    by_road_type:
+      highway.primary: {speed_kmh: 60, category: GE60, assumed_function: secondary_urban_arterial}
+      highway.secondary: {speed_kmh: 60, category: GE60, assumed_function: secondary_urban_arterial}
+      highway.tertiary: {speed_kmh: 50, category: V30_40_50, assumed_function: secondary_urban_collector}
+  flat_gradient:
+    approval: APPROVED
+    approved_on: "2026-11-30"
+    approval_source: EXPLICIT_USER_REPLY_IN_PHASE_4_1
+    provenance: MODEL_ASSUMPTION
+    value_pct: 0
+    scope: MONITORED_STOP_LINE_LANES_IN_2D_SIMULATION
+    limitation: No surveyed elevation or real-world grade has been verified
+  figures:
+    lane_width:
+      reference: TCCS Figure 37 p80
+      input_unit: m
+      qualified_domain: [3.0, 3.5]
+      points: [[3.0, 1.0], [3.5, 1.0]]
+      method: VERIFIED_HORIZONTAL_PLATEAU_LINEAR_INTERPOLATION
+      limitation: Sloping branch below 3m is not digitized; no extrapolation
+    turning_radius:
+      reference: TCCS Figure 38 p80
+      input_unit: m
+      qualified_domain: [20.0, 34.0]
+      points: [[20.0, 1.0], [34.0, 1.0]]
+      method: VERIFIED_HORIZONTAL_PLATEAU_LINEAR_INTERPOLATION
+      limitation: Sloping branch 8-20m and interpretation of derived path radius remain unqualified
+    gradient:
+      reference: TCCS Figure 39 p81
+      input_unit: percent
+      qualified_domain: [0.0, 0.0]
+      points: [[0.0, 1.0]]
+      method: VERIFIED_ORIGIN_POINT
+      limitation: Only i=0 is qualified; sloped branches require further precise digitization

@@ -170,6 +170,7 @@ describe('realtimeTransforms', () => {
     expect(getFreshnessState({ ...freshMeta, freshnessSeconds: null }, false)).toBe('idle')
 
     expect(getFreshnessState(null, true)).toBe('error')
+    expect(getFreshnessState(freshMeta, true)).toBe('stale')
   })
 
   it('formats simulation seconds correctly', () => {
@@ -184,6 +185,11 @@ describe('realtimeTransforms', () => {
     expect(formatLastSeen(Date.now() - 1500)).toMatch(/1\.\ds ago/)
     expect(formatLastSeen(0, 3.2)).toBe('3.2s ago')
     expect(formatLastSeen(null, null)).toBe('—')
+  })
+
+  it('does not label a delayed snapshot as newly captured after a successful poll', () => {
+    expect(formatLastSeen(Date.now(), 27)).toMatch(/^27\.\ds ago$/)
+    expect(formatLastSeen(Date.now() - 2000, 27)).toMatch(/^29\.\ds ago$/)
   })
 
   it('maps traffic status string to correct color bucket', () => {

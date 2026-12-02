@@ -491,8 +491,17 @@ class GoldCoreSettings(BaseSettings):
     max_entry_processing_ms: int = 10_000
     promotion_limit: int = 50
     min_free_bytes: int = 128 * 1024 * 1024
+    analytics_enabled: bool = True
+    analytics_poll_sec: float = 10
+    analytics_max_attempts: int = 5
+    analytics_discovery_limit: int = 25
+    analytics_writer_user: str = 'gold_analytics_writer'
+    analytics_writer_password: str = ''
 
     def validate_core(self):
+        if (not 0 < self.analytics_poll_sec <= 300 or not 1 <= self.analytics_max_attempts <= 20
+                or not 1 <= self.analytics_discovery_limit <= 100):
+            raise GoldConfigError('Invalid analytical scheduler budget')
         maxima = {"max_entries": 100, "max_encoded_bytes": 8 * 1024 * 1024,
                   "max_processing_ms": 60_000, "max_entry_processing_ms": 15_000,
                   "promotion_limit": 500, "health_port": 65535}

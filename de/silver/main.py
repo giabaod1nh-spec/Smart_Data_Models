@@ -1,6 +1,7 @@
 """Silver Plan 3 — process entrypoint."""
 from __future__ import annotations
 
+import logging
 import signal
 import threading
 import time
@@ -42,6 +43,9 @@ def main() -> int:
     try:
         while not processor._stop.is_set():  # noqa: SLF001
             if processor.state == ProcessorState.FAULTED:
+                logging.getLogger(__name__).error(
+                    "Silver faulted: %s: %s", processor.metrics.fault_code,
+                    processor.metrics.fault_message)
                 exit_code = 2
                 break
             if processor.state == ProcessorState.STOPPED:

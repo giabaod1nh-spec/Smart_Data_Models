@@ -1,6 +1,9 @@
 package com.traffic.server.service;
 
 import com.traffic.server.payload.ProjectorCurrentRunResponse;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -15,9 +18,12 @@ public class ProjectorClient {
 
     public ProjectorClient(
             RestClient.Builder builder,
-            @Value("${projector.base-url:http://localhost:8093}") String baseUrl) {
+            @Value("${projector.base-url:http://localhost:8094}") String baseUrl) {
         this.baseUrl = baseUrl.replaceAll("/+$", "");
-        this.restClient = builder.build();
+        var transport = new org.springframework.http.client.SimpleClientHttpRequestFactory();
+        transport.setConnectTimeout(2000);
+        transport.setReadTimeout(3000);
+        this.restClient = builder.requestFactory(transport).build();
     }
 
     public sealed interface CurrentRunResult {
@@ -27,9 +33,17 @@ public class ProjectorClient {
     }
 
     public CurrentRunResult fetchCurrentRun() {
+        return fetchCurrentRun(null);
+    }
+
+    public CurrentRunResult fetchCurrentRun(String intersectionId) {
         try {
+            // The query is already encoded. Use the URI overload so RestClient
+            // does not escape '%' again and send the wrong intersection ID.
+            URI uri = URI.create(baseUrl + "/current-run" + (intersectionId == null ? "" :
+                    "?intersectionId=" + URLEncoder.encode(intersectionId, StandardCharsets.UTF_8)));
             return restClient.get()
-                    .uri(baseUrl + "/current-run")
+                    .uri(uri)
                     .exchange((request, response) -> {
                         if (response.getStatusCode() == HttpStatus.NO_CONTENT) {
                             return new CurrentRunResult.Idle();

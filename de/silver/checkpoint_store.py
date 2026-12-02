@@ -358,6 +358,14 @@ class SilverCheckpointStore:
             updated_at=row["updated_at"],
         )
 
+    def saved_v1_source(self, namespace: str) -> Optional[dict]:
+        """Return the original source binding without changing its cursors."""
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT binding_json FROM silver_v1_source_binding WHERE namespace=?",
+                (namespace,)).fetchone()
+            return json.loads(row[0]) if row else None
+
     def bind_v1_source(self, namespace: str, binding: dict) -> None:
         """Persist source identity once; high-waters are deliberately excluded."""
         stable = {key: binding[key] for key in (

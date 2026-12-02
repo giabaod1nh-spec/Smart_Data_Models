@@ -99,7 +99,8 @@ def validate_manifest(doc: dict, run_id: str) -> str:
 
 def verify_v1_replay_boundary(doc: dict, source_path: Path) -> dict:
     try:
-        current = verify_bronze_source(source_path, doc["source_namespace"])
+        current = verify_bronze_source(source_path, doc["source_namespace"],
+                                       expected_binding=doc["source_binding"])
     except SourceVerificationError as exc:
         if exc.code == 'AUTHORITY_UNAVAILABLE':
             raise

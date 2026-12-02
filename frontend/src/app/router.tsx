@@ -3,14 +3,14 @@
 import { createBrowserRouter } from 'react-router-dom'
 import { ProtectedRoute } from '@/features/auth/ProtectedRoute'
 import { LoginPage } from '@/pages/LoginPage'
-import { AnalyticsOverviewPage } from '@/pages/AnalyticsOverviewPage'
+import { ResearchAnalyticsPage } from '@/pages/ResearchAnalyticsPage'
 import { IntersectionDetailPage } from '@/pages/IntersectionDetailPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { AppShell } from '@/components/layout/AppShell'
 import { OperationsPage } from '@/pages/OperationsPage'
 import { IntersectionsPage } from '@/pages/IntersectionsPage'
 import { AdaptiveControlPage } from '@/pages/AdaptiveControlPage'
-import { ExperimentsPage } from '@/pages/ExperimentsPage'
+import { ResearchExperimentsPage } from '@/pages/ResearchExperimentsPage'
 import { SystemMonitoringPage } from '@/pages/SystemMonitoringPage'
 
 export const router = createBrowserRouter([
@@ -36,7 +36,7 @@ export const router = createBrowserRouter([
       },
       {
         path: '/analytics',
-        element: <AnalyticsOverviewPage />,
+        element: <ResearchAnalyticsPage />,
       },
       {
         path: '/intersections/:intersectionId',
@@ -48,7 +48,7 @@ export const router = createBrowserRouter([
       },
       {
         path: '/experiments',
-        element: <ExperimentsPage />,
+        element: <ResearchExperimentsPage />,
       },
       {
         path: '/system',

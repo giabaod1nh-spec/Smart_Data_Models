@@ -29,6 +29,7 @@ export interface LiveStatistics {
 }
 
 export interface LiveFrame {
+  simulationRunId?: string
   type?: 'frame'
   seq: number
   simulationTime: number

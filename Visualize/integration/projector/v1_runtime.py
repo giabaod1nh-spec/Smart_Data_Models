@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from datetime import datetime, timezone
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -82,7 +84,7 @@ class ReadOnlyRunSelector:
         if not self.path.is_file():
             raise RetryLater(f"active-run registry unavailable: {self.path}")
         try:
-            with sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True, timeout=5) as db:
+            with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True, timeout=5)) as db:
                 db.row_factory = sqlite3.Row
                 row = db.execute(sql, args).fetchone()
                 return dict(row) if row else None
@@ -105,6 +107,8 @@ class V1Projector:
         self.fault: str | None = None
 
     def selected(self) -> dict | None:
+        if not self.registry.path.exists() and self.registry.path.parent.is_dir() and not self.replay_run:
+            return None  # Fresh install, before the launcher has registered its first run.
         return self.registry.select_replay(self.replay_run) if self.replay_run else self.registry.selected()
 
     def health(self) -> dict:
@@ -120,6 +124,54 @@ class V1Projector:
             "projectionReady": bool(selected and current and current["status"] == "READY" and not self.fault),
             "fault": self.fault,
         }
+
+    def current_run(self, intersection_id: str | None = None) -> dict | None:
+        selected = self.selected()
+        if selected is None:
+            return None
+        manifest = self.archives.manifest(selected['run_id'])
+        if (manifest['runGeneration'] != selected['generation']
+                or manifest_identity(manifest) != selected['manifest_identity']):
+            raise RetryLater('selected manifest identity changed')
+        progress = self.store.applied_progress(selected['run_id'], selected['generation'])
+        reconciliation = self.store.reconciliation(selected['generation'])
+        reconciled = bool(reconciliation and reconciliation['status'] == 'READY')
+        nodes = {}
+        for node in manifest['participatingIntersectionIds']:
+            saved = progress.get(node, {})
+            event = saved.get('observation')
+            pending = saved.get('pendingCycle')
+            state = 'WAITING_FOR_OBSERVATION'
+            item = {}
+            if event:
+                captured = datetime.fromisoformat(event['capturedAt'].replace('Z', '+00:00'))
+                item = dict(scenarioId=event['scenarioId'], simulationTime=event['simulationTimeSeconds'],
+                            lastAppliedCycle=event['cycleSequence'], observationId=event['eventId'],
+                            capturedAt=event['capturedAt'], appliedAt=saved['appliedAt'],
+                            updatedAt=saved['appliedAt'],
+                            freshnessSeconds=max(0.0, (datetime.now(timezone.utc) - captured).total_seconds()))
+                state = 'APPLIED'
+            if not reconciled:
+                state = 'RECONCILING'
+            elif pending is not None and (not event or pending > event['cycleSequence']):
+                state = 'FAULTED' if saved.get('pendingError') else 'APPLYING'
+                item['fault'] = saved.get('pendingError')
+            if self.fault and not reconciled:
+                state = 'FAULTED'
+            nodes[node] = dict(item, projectionStatus=state)
+        applied = sum(p['projectionStatus'] == 'APPLIED' for p in nodes.values())
+        state = 'READY' if applied == len(nodes) else 'PARTIAL' if applied else 'WAITING_FOR_OBSERVATION'
+        context = dict(simulationRunId=selected['run_id'], runGeneration=selected['generation'],
+                       status=selected['status'], lifecycleStatus=selected['status'],
+                       projectionStatus='FAULTED' if self.fault else state,
+                       topologyDigest=manifest['topologyDigest'], intersections=nodes, fault=self.fault)
+        if intersection_id is not None:
+            node = intersection_id.removeprefix('urn:ngsi-ld:Intersection:')
+            context.update(nodes.get(node, {'projectionStatus': 'NOT_PARTICIPATING'}))
+        # A concurrent selection change must not expose the previous generation.
+        if self.selected() != selected:
+            raise RetryLater('run selection changed during current-run read')
+        return context
 
     def _verified_package(self, run_id: str, selected: dict) -> tuple[dict, dict]:
         try:
@@ -312,7 +364,7 @@ class V1Projector:
             self.store.finish(event, "STALE", topic=topic, partition=partition, offset=offset)
             return "STALE"
         try:
-            projection = project(event, catalog)
+            projection = project(event, catalog, generation=manifest['runGeneration'])
         except (ValueError, KeyError, TypeError) as exc:
             raise InvalidObservation(f"V1 projection invalid: {exc}") from exc
         removals = [(eid, attr) for eid, attr in projection.removals if attr in self.store.entity_attributes(eid)]

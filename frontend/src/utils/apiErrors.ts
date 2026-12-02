@@ -23,5 +23,10 @@ export function classifyApiError(error: unknown): ApiErrorKind {
 export function apiErrorMessage(error: unknown, fallback = 'Request failed'): string {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const msg = (error as any)?.response?.data?.message as string | undefined
-  return msg ?? fallback
+  if (msg) return msg
+  const kind = classifyApiError(error)
+  if (kind === 'unauthorized') return 'Session is not authenticated. Sign in again.'
+  if (kind === 'forbidden') return 'Your account is not authorized for this data.'
+  if (kind === 'network') return 'Backend connection failed.'
+  return error instanceof Error ? error.message : fallback
 }

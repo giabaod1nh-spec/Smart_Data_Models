@@ -9,4 +9,5 @@ requests>=2.32.0
 jsonschema>=4.18.0
 rfc3339-validator>=0.1.4
 rfc8785==0.1.4
+PyYAML>=6.0
 confluent-kafka>=2.15.0

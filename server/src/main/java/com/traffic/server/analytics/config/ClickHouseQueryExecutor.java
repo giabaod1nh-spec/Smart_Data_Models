@@ -1,6 +1,8 @@
 package com.traffic.server.analytics.config;
 
 import com.clickhouse.jdbc.ClickHouseDataSource;
+import com.clickhouse.client.http.config.ClickHouseHttpOption;
+import com.clickhouse.client.http.config.HttpConnectionProvider;
 import com.traffic.server.analytics.exception.AnalyticsQueryTimeoutException;
 import com.traffic.server.analytics.exception.AnalyticsUnavailableException;
 
@@ -93,6 +95,10 @@ public class ClickHouseQueryExecutor {
         props.setProperty("password", ch.password());
         props.setProperty("socket_timeout", String.valueOf(ch.queryTimeoutMs()));
         props.setProperty("connection_timeout", String.valueOf(ch.connectTimeoutMs()));
+        // Use the driver's supported JDK transport. Apache HttpClient is optional
+        // and is absent from this application's unshaded runtime classpath.
+        props.setProperty(ClickHouseHttpOption.CONNECTION_PROVIDER.getKey(),
+                HttpConnectionProvider.HTTP_URL_CONNECTION.name());
         try {
             return new ClickHouseDataSource(url, props);
         } catch (SQLException e) {

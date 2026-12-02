@@ -63,9 +63,18 @@ def main() -> int:
         app, host=settings.health_host, port=settings.health_port, log_level="warning"))
     server_thread = threading.Thread(target=server.run, name="gold-core-health", daemon=True)
     server_thread.start()
+    scheduler = None
+    if settings.analytics_enabled and processor.namespace == 'live':
+        from de.gold_runtime.analytics_scheduler import AnalyticsScheduler
+        scheduler = AnalyticsScheduler(processor)
+        processor.analytics_scheduler = scheduler
+        scheduler.start()
     try:
         return processor.run()
     finally:
+        processor.request_shutdown()
+        if scheduler is not None:
+            scheduler.join()
         lock.release()
         processor.store.close()
         server.should_exit = True

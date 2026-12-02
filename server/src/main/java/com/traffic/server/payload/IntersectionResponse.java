@@ -34,6 +34,11 @@ public class IntersectionResponse {
 
     private Double simulationTime;
     private String simulationRunId;
+    private Long runGeneration;
+    private Long cycleSequence;
+    private String observationId;
+    private String projectionStatus;
+    private Double freshnessSeconds;
     private String scenarioId;
     private String currentPhase;
     private String derivedTrafficState;

@@ -31,9 +31,10 @@ public class RealtimeController {
     @GetMapping("/realtime/intersections/{intersectionId}")
     public ApiResponse<RealtimeIntersectionResponse> getIntersectionAggregate(
             @PathVariable String intersectionId,
-            @RequestParam(name = "simulationRunId", required = false) String simulationRunId) {
+            @RequestParam(name = "simulationRunId", required = false) String simulationRunId,
+            @RequestParam(name = "allowStale", defaultValue = "false") boolean allowStale) {
         return ApiResponse.success(
-                aggregateService.getIntersectionAggregate(intersectionId, simulationRunId));
+                aggregateService.getIntersectionAggregate(intersectionId, simulationRunId, allowStale));
     }
 
     /**
@@ -51,6 +52,12 @@ public class RealtimeController {
         return systemHealthService.publicHealth();
     }
 
+    @GetMapping("/realtime/current-run")
+    public ApiResponse<com.traffic.server.payload.ProjectorCurrentRunResponse> currentRun() {
+        return ApiResponse.success(aggregateService.getCurrentRun());
+    }
+
+    /* System monitoring remains independent of traffic availability. */
     @GetMapping("/system/health/details")
     public ApiResponse<SystemHealthDetailsResponse> systemHealthDetails() {
         return ApiResponse.success(systemHealthService.adminDetails());
