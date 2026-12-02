@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, asdict
 from pathlib import Path
 from typing import Dict, List
 
@@ -17,18 +17,18 @@ class EpisodeMetrics:
     throughput: float = 0.0
     spillback_events: int = 0
     steps: int = 0
+    total_waiting_vehicle_seconds: float = 0.0
+    avg_completed_travel_time_sec: float = 0.0
+    completed_trips_measured: int = 0
+    demand_pending: int = 0
+    sumo_pending: int = 0
+    overdue_demand_seconds: float = 0.0
+    agent_diagnostics: dict = field(default_factory=dict)
+    queue_distribution_pcu: dict = field(default_factory=dict)
+    backlog_samples: list = field(default_factory=list)
 
     def to_dict(self) -> dict:
-        return {
-            "episode": self.episode,
-            "global_reward": self.global_reward,
-            "local_rewards": dict(self.local_rewards),
-            "avg_waiting": self.avg_waiting,
-            "avg_queue": self.avg_queue,
-            "throughput": self.throughput,
-            "spillback_events": self.spillback_events,
-            "steps": self.steps,
-        }
+        return asdict(self)
 
 
 class MetricsCollector:
@@ -40,6 +40,37 @@ class MetricsCollector:
         self.global_reward = 0.0
         self.local_rewards: Dict[str, float] = {}
         self.steps = 0
+        self.backend_metrics = {}
+        self.pcu_samples = []
+        self.backlog_samples = []
+        self.diagnostic_samples = {}
+
+    def begin_backend(self, backend):
+        self._waiting_base = backend.trips.total_waiting_seconds
+        self._travel_base = backend.trips.completed_travel_seconds
+        self._trips_base = backend.trips.completed_trips_with_time
+
+    def record_backend(self, backend, manager, interval):
+        import numpy as np
+        trips = backend.trips.completed_trips_with_time - self._trips_base
+        pending = int(backend.runtime.demand.stats["pending_total"])
+        overdue = sum(s["overdue_seconds"] for s in backend.runtime.demand.source_stats().values())
+        sumo_pending = len(backend._traci.simulation.getPendingVehicles())
+        self.backlog_samples.append({"time": backend.simulation_time_sec, "python_pending": pending,
+                                     "sumo_pending": sumo_pending, "overdue_seconds": overdue})
+        diagnostics = {}
+        for node, agent in manager.agents.items():
+            values = {"loss": agent.last_loss, "q_mean": agent.last_q_mean, "q_max": agent.last_q_max}
+            samples = self.diagnostic_samples.setdefault(node, {k: [] for k in values})
+            for key, value in values.items():
+                if value is not None:
+                    samples[key].append(value)
+            diagnostics[node] = {k: float(np.mean(v)) if v else None for k, v in samples.items()}
+            diagnostics[node].update(epsilon=agent.epsilon, updates=agent.update_count, decisions=agent.decision_steps)
+        self.backend_metrics = dict(total_waiting_vehicle_seconds=backend.trips.total_waiting_seconds-self._waiting_base,
+            avg_completed_travel_time_sec=(backend.trips.completed_travel_seconds-self._travel_base)/max(1,trips),
+            completed_trips_measured=trips, demand_pending=pending, sumo_pending=sumo_pending,
+            overdue_demand_seconds=overdue, agent_diagnostics=diagnostics)
 
     def reset(self) -> None:
         self.waiting_samples.clear()
@@ -67,10 +98,12 @@ class MetricsCollector:
             for d in dirs.values():
                 self.waiting_samples.append(float(d.get("waiting_vehicle_count") or 0))
                 self.queue_samples.append(float(d.get("queue_length_vehicles") or 0))
+                self.pcu_samples.append(float(d.get("stopped_pcu") or 0))
             if snap.get("spillback_detected"):
                 self.spillback_events += 1
 
     def finalize(self, episode: int) -> EpisodeMetrics:
+        import numpy as np
         n_w = len(self.waiting_samples) or 1
         n_q = len(self.queue_samples) or 1
         return EpisodeMetrics(
@@ -82,6 +115,9 @@ class MetricsCollector:
             throughput=self.throughput,
             spillback_events=self.spillback_events,
             steps=self.steps,
+            queue_distribution_pcu={str(p): float(np.percentile(self.pcu_samples, p)) for p in (50, 90, 99, 100)} if self.pcu_samples else {},
+            backlog_samples=self.backlog_samples,
+            **self.backend_metrics,
         )
 
 

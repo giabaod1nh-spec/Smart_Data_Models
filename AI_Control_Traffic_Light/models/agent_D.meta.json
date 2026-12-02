@@ -1,0 +1,12 @@
+{
+  "agent_id": "D",
+  "epsilon": 1.0,
+  "state_dim": 41,
+  "action_size": 4,
+  "gamma": 0.95,
+  "hidden_layers": [
+    128,
+    64,
+    32
+  ]
+}

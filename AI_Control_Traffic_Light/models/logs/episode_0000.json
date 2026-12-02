@@ -1,0 +1,16 @@
+{
+  "episode": 0,
+  "global_reward": 0.0,
+  "local_rewards": {
+    "A": 0.0,
+    "B": 0.0,
+    "C": 0.0,
+    "D": 0.0,
+    "M": 0.0
+  },
+  "avg_waiting": 0.0,
+  "avg_queue": 0.0,
+  "throughput": 0.0,
+  "spillback_events": 0,
+  "steps": 4
+}

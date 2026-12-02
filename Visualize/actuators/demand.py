@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import random
 from dataclasses import dataclass
 from typing import Any, Dict, Optional, Tuple
 
@@ -40,6 +41,7 @@ class SourceBucket:
     inserted: int = 0
     failed: int = 0
     pending: int = 0
+    next_interval_s: float = 0.0
 
 
 class ScenarioDemandActuator:
@@ -51,8 +53,11 @@ class ScenarioDemandActuator:
     A source keeps its existing route even if it travels through other nodes.
     """
 
-    def __init__(self, seed: int = 42):
+    def __init__(self, seed: int = 42, *, stochastic: bool = False):
         self.seed = int(seed)
+        self.stochastic = stochastic
+        self._rng = random.Random(self.seed)
+        self.intensity = 1.0
         self.profile_id: str = "normal"
         self.default_profile_id: str = "normal"
         self.node_profiles: Dict[str, str] = {}
@@ -146,7 +151,7 @@ class ScenarioDemandActuator:
                 raise ValueError(
                     f"Reject profile mix: {sid} target {tgt_f} < baseline {base}"
                 )
-            delta = tgt_f - base
+            delta = (tgt_f - base) * self.intensity
             interval = 3600.0 / delta if delta > 0 else 1e9
             bucket = SourceBucket(
                 source_id=sid,
@@ -166,6 +171,9 @@ class ScenarioDemandActuator:
                 phase_fraction = (source_count - source_index) / source_count
                 bucket.accumulator_s = interval * phase_fraction
             self._buckets[sid] = bucket
+            bucket.next_interval_s = self._rng.expovariate(1.0 / interval) if self.stochastic and delta > 0 else interval
+            if self.stochastic and sid not in prev_acc:
+                bucket.accumulator_s = 0.0
             winning[sid] = win_pid
 
         log.info(
@@ -229,13 +237,14 @@ class ScenarioDemandActuator:
             if bucket.target_delta_vph <= 0:
                 continue
             bucket.accumulator_s += dt
-            if bucket.pending >= max_pending:
+            if bucket.pending >= max_pending and not self.stochastic:
                 bucket.accumulator_s = min(bucket.accumulator_s, bucket.interval_s)
-            while bucket.accumulator_s >= bucket.interval_s and bucket.pending < max_pending:
-                bucket.accumulator_s -= bucket.interval_s
+            while bucket.accumulator_s >= bucket.next_interval_s and bucket.pending < max_pending:
+                bucket.accumulator_s -= bucket.next_interval_s
                 bucket.scheduled += 1
                 self.stats["scheduled_total"] += 1
                 bucket.pending += 1
+                bucket.next_interval_s = max(1e-9, self._rng.expovariate(1.0 / bucket.interval_s)) if self.stochastic else bucket.interval_s
             attempts = 0
             max_attempts = max(1, max_retries * 2)
             while bucket.pending > 0 and attempts < max_attempts:
@@ -320,6 +329,7 @@ class ScenarioDemandActuator:
                 "inserted": b.inserted,
                 "failed": b.failed,
                 "pending": b.pending,
+                "overdue_seconds": round(max(0.0, b.accumulator_s - b.next_interval_s), 3),
             }
             for sid, b in self._buckets.items()
         }

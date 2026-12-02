@@ -1,68 +1,71 @@
-"""CLI: train cooperative / independent multi-agent DQN."""
-from __future__ import annotations
-
+"""Train RL v2 with seeded episodes, warm-up and an optional demand curriculum."""
 import argparse
+import json
 import logging
-import sys
-
+from datetime import datetime, timezone
+from pathlib import Path
+from dataclasses import asdict
 from AI_Control_Traffic_Light.config.settings import load_rl_config
 from AI_Control_Traffic_Light.environment.traffic_environment import TrafficEnvironment
-from AI_Control_Traffic_Light.utils.path_setup import ensure_paths
 from AI_Control_Traffic_Light.utils.seed import set_global_seed
 
-log = logging.getLogger(__name__)
+def curriculum_stage(episode, episodes):
+    fraction = (episode - 1) / max(1, episodes)
+    if fraction < 0.25:
+        return "normal", 1.0
+    if fraction < 0.5:
+        return "peak", 0.35
+    if fraction < 0.75:
+        return "peak", 1.0
+    return ("rain" if episode % 2 else "incident"), 1.0
 
-
-def main(argv: list | None = None) -> int:
-    ensure_paths()
-    parser = argparse.ArgumentParser(description="Train multi-agent DQN traffic control")
-    parser.add_argument("--mode", choices=["fixed", "independent", "cooperative"], default="cooperative")
-    parser.add_argument("--episodes", type=int, default=None)
-    parser.add_argument("--scenario", default="heavy_traffic")
-    parser.add_argument("--seed", type=int, default=None)
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--mode", choices=["independent", "cooperative"], default="independent")
+    parser.add_argument("--episodes", type=int)
+    parser.add_argument("--scenario", default="normal")
+    parser.add_argument("--curriculum", action="store_true")
+    parser.add_argument("--episode-seconds", type=float)
+    parser.add_argument("--warmup-seconds", type=float)
+    parser.add_argument("--seed", type=int)
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--warm-start", type=Path)
     parser.add_argument("--gui", action="store_true")
     parser.add_argument("--log-level", default="INFO")
     args = parser.parse_args(argv)
-
-    logging.basicConfig(
-        level=getattr(logging, args.log_level.upper(), logging.INFO),
-        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-    )
-
-    config = load_rl_config()
-    if args.episodes is not None:
-        config.num_episodes = args.episodes
-    if args.seed is not None:
-        config.seed = args.seed
-
-    set_global_seed(config.seed)
-    env = TrafficEnvironment(config, mode=args.mode, use_gui=args.gui)
-
+    logging.basicConfig(level=args.log_level.upper())
+    cfg = load_rl_config()
+    for argument, field in (("episodes","num_episodes"), ("seed","seed"),
+                            ("episode_seconds","episode_seconds"), ("warmup_seconds","warmup_seconds")):
+        value = getattr(args, argument)
+        if value is not None:
+            setattr(cfg, field, value)
+    if cfg.num_episodes <= 0:
+        raise ValueError("episodes must be positive")
+    set_global_seed(cfg.seed)
+    env = TrafficEnvironment(cfg, mode=args.mode, use_gui=args.gui)
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    output = args.output or cfg.models_dir / "experiments" / (timestamp + "-" + args.mode)
+    output.mkdir(parents=True, exist_ok=True)
+    (output / "experiment.json").write_text(json.dumps(dict(config=asdict(cfg), arguments=vars(args)), default=str, indent=2))
     try:
-        for ep in range(1, config.num_episodes + 1):
-            train = args.mode != "fixed"
-            metrics = env.run_episode(ep, args.scenario, train=train)
-            if train:
-                if ep % config.target_update_frequency == 0:
-                    env.manager.update_targets()
-                env.manager.decay_epsilon_all()
-                if ep % 10 == 0 or ep == 1:
-                    env.manager.save_models()
-            log.info(
-                "Episode %s | mode=%s | global_reward=%.1f | avg_queue=%.1f | spillback=%s",
-                ep,
-                args.mode,
-                metrics.global_reward,
-                metrics.avg_queue,
-                metrics.spillback_events,
-            )
-        if args.mode != "fixed":
-            env.manager.save_models()
+        if args.warm_start:
+            env.manager.load_models(args.warm_start, strict=True)
+        for ep in range(1, cfg.num_episodes + 1):
+            seed = cfg.seed + ep
+            set_global_seed(seed)
+            scenario, scale = curriculum_stage(ep,cfg.num_episodes) if args.curriculum else (args.scenario,1.0)
+            # Disturbance stage retains peak demand; rain itself does not change it.
+            metrics = env.run_episode(ep, scenario, train=True, seed=seed, demand_scale=scale)
+            env.manager.save_models(output / "models")
+            payload = dict(seed=seed, scenario=scenario, demand_scale=scale, **metrics.to_dict())
+            (output / f"episode_{ep:04d}.json").write_text(json.dumps(payload,indent=2))
+            logging.info("ep=%s scenario=%s seed=%s reward=%.3f queue=%.2f loss=%s",
+                         ep,scenario,seed,metrics.global_reward,metrics.avg_queue,metrics.agent_diagnostics)
     finally:
         env.close()
-
+    print(f"Checkpoint directory: {output / 'models'}")
     return 0
 
-
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())

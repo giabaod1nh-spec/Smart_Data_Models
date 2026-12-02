@@ -1,67 +1,67 @@
-"""Compare fixed vs independent vs cooperative DQN on same scenarios."""
-from __future__ import annotations
-
+"""Evaluate trained policies and baselines on paired scenario/seed combinations."""
 import argparse
 import csv
-import logging
-import sys
+import json
+import statistics
 from pathlib import Path
-
 from AI_Control_Traffic_Light.config.settings import load_rl_config
-from AI_Control_Traffic_Light.environment.traffic_environment import TrafficEnvironment
-from AI_Control_Traffic_Light.utils.path_setup import ensure_paths
+from AI_Control_Traffic_Light.environment.traffic_environment import TrafficEnvironment, MODES
 from AI_Control_Traffic_Light.utils.seed import set_global_seed
 
-log = logging.getLogger(__name__)
-
-
-def main(argv: list | None = None) -> int:
-    ensure_paths()
-    parser = argparse.ArgumentParser(description="Evaluate traffic control modes")
-    parser.add_argument("--scenario", default="spillback")
-    parser.add_argument("--episodes", type=int, default=5)
-    parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--modes", nargs="+", default=["fixed", "independent", "cooperative"])
-    parser.add_argument("--output", type=Path, default=None)
-    args = parser.parse_args(argv)
-
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
-    config = load_rl_config()
-    set_global_seed(args.seed)
-
-    rows = []
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--scenarios", nargs="+", default=["normal","peak","rain"])
+    p.add_argument("--seeds", nargs="+", type=int, default=[101,202,303])
+    p.add_argument("--modes", nargs="+", choices=MODES, default=list(MODES))
+    p.add_argument("--independent-models", type=Path)
+    p.add_argument("--cooperative-models", type=Path)
+    p.add_argument("--episode-seconds", type=float, default=1800)
+    p.add_argument("--warmup-seconds", type=float, default=300)
+    p.add_argument("--output", type=Path, default=Path("rl-evaluation"))
+    args = p.parse_args(argv)
+    model_dirs = dict(independent=args.independent_models, cooperative=args.cooperative_models)
+    cfg = load_rl_config()
+    # Preflight all requested policies before starting expensive SUMO runs.
+    from AI_Control_Traffic_Light.agents.agent_manager import AgentManager
     for mode in args.modes:
-        env = TrafficEnvironment(config, mode=mode, use_gui=False)
-        try:
-            for ep in range(1, args.episodes + 1):
-                m = env.run_episode(ep, args.scenario, train=False)
-                rows.append(
-                    {
-                        "mode": mode,
-                        "episode": ep,
-                        "global_reward": m.global_reward,
-                        "avg_waiting": m.avg_waiting,
-                        "avg_queue": m.avg_queue,
-                        "throughput": m.throughput,
-                        "spillback_events": m.spillback_events,
-                    }
-                )
-                log.info(
-                    "%s ep=%s reward=%.1f queue=%.1f spillback=%s",
-                    mode, ep, m.global_reward, m.avg_queue, m.spillback_events,
-                )
-        finally:
-            env.close()
-
-    out = args.output or config.models_dir / "evaluation_results.csv"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    with out.open("w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=list(rows[0].keys()) if rows else [])
-        writer.writeheader()
-        writer.writerows(rows)
-    log.info("Results written to %s", out)
+        if mode in model_dirs:
+            if model_dirs[mode] is None:
+                p.error(f"--{mode}-models is required to evaluate a trained policy")
+            AgentManager(cfg, trainable=False).load_models(model_dirs[mode], strict=True)
+    args.output.mkdir(parents=True, exist_ok=True)
+    rows = []
+    for scenario in args.scenarios:
+        for seed in args.seeds:
+            for mode in args.modes:
+                set_global_seed(seed)
+                env = TrafficEnvironment(cfg, mode=mode, max_sim_time_sec=args.episode_seconds,
+                                         warmup_seconds=args.warmup_seconds)
+                try:
+                    if mode in model_dirs:
+                        env.manager.load_models(model_dirs[mode], strict=True)
+                    metrics = env.run_episode(0, scenario, train=False, seed=seed)
+                    full = dict(mode=mode,scenario=scenario,seed=seed,**metrics.to_dict())
+                    (args.output / f"{mode}-{scenario}-{seed}.json").write_text(json.dumps(full,indent=2))
+                    rows.append({k:v for k,v in full.items() if isinstance(v,(str,int,float))})
+                finally:
+                    env.close()
+    with (args.output / "episodes.csv").open("w",newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+        writer.writeheader(); writer.writerows(rows)
+    summary = []
+    for scenario in args.scenarios:
+        for mode in args.modes:
+            group = [r for r in rows if r["scenario"] == scenario and r["mode"] == mode]
+            entry = dict(mode=mode,scenario=scenario,seeds=len(group))
+            for metric in ("global_reward","avg_queue","avg_waiting","throughput",
+                           "total_waiting_vehicle_seconds","avg_completed_travel_time_sec",
+                           "demand_pending","sumo_pending"):
+                values = [r[metric] for r in group]
+                entry[metric] = dict(mean=statistics.mean(values),
+                    std=statistics.stdev(values) if len(values)>1 else 0.0)
+            summary.append(entry)
+    (args.output / "summary.json").write_text(json.dumps(summary,indent=2))
     return 0
 
-
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())

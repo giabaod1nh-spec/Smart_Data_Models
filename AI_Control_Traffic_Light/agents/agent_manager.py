@@ -12,7 +12,13 @@ from AI_Control_Traffic_Light.config.settings import RLConfig
 from AI_Control_Traffic_Light.environment.action_executor import ActionExecutor
 from AI_Control_Traffic_Light.environment.reward_calculator import RewardCalculator
 from AI_Control_Traffic_Light.environment.state_builder import StateBuilder
-from AI_Control_Traffic_Light.environment.topology import ACTION_NAMES, neighbors_of
+from AI_Control_Traffic_Light.environment.topology import (
+    ACTION_NAMES,
+    display_node_id,
+    neighbors_of,
+    resolve_node_id,
+)
+from AI_Control_Traffic_Light.utils.path_setup import validate_sumo_controlled_nodes
 
 log = logging.getLogger(__name__)
 
@@ -29,12 +35,15 @@ class AgentManager:
         trainable: bool = True,
     ) -> None:
         self.config = config
-        self.node_ids = list(node_ids or config.agent_nodes)
+        raw_nodes = list(node_ids or config.agent_nodes)
+        self.node_ids = list(
+            validate_sumo_controlled_nodes(resolve_node_id(node_id) for node_id in raw_nodes)
+        )
         self.cooperative = cooperative
         self.bus = CommunicationBus()
         self.state_builder = StateBuilder(config)
         self.reward_calc = RewardCalculator(config)
-        self.action_exec = ActionExecutor()
+        self.action_exec = ActionExecutor(config)
         self.agents: Dict[str, DQNAgent] = {
             nid: DQNAgent(nid, config, trainable=trainable) for nid in self.node_ids
         }
@@ -48,20 +57,28 @@ class AgentManager:
     def reset_episode(self) -> None:
         self.bus.clear_messages()
         self.reward_calc.reset()
+        self.action_exec._last_actions.clear()
         self._prev_obs.clear()
         self._prev_actions = {nid: 0 for nid in self.node_ids}
         self._last_status.clear()
         self._global_metrics = {}
+        self._last_global_reward = 0.0
+        self._last_local_rewards.clear()
 
-    def load_models(self, models_dir: Optional[Any] = None) -> None:
+    def load_models(self, models_dir: Optional[Any] = None, *, strict: bool = True) -> None:
         from pathlib import Path
 
         base = Path(models_dir) if models_dir else self.config.models_dir
+        missing = []
         for nid, agent in self.agents.items():
             path = base / f"agent_{nid}.keras"
-            if path.is_file():
+            if path.with_suffix(".npz").is_file() and path.with_suffix(".meta.json").is_file():
                 agent.load(path)
                 log.info("Loaded model for agent %s from %s", nid, path)
+            else:
+                missing.append(nid)
+        if strict and missing:
+            raise FileNotFoundError(f"Missing checkpoints for agents {missing} in {base}")
 
     def save_models(self, models_dir: Optional[Any] = None) -> None:
         from pathlib import Path
@@ -83,8 +100,11 @@ class AgentManager:
         for nid in self.node_ids:
             try:
                 snaps[nid] = backend.get_snapshot_fresh(nid)
+                snaps[nid]["phase_elapsed"] = backend.signals[nid].phase_elapsed_seconds(backend._traci)
             except Exception as e:
-                log.debug("snapshot %s: %s", nid, e)
+                # A missing snapshot must not silently become an all-zero agent
+                # observation; that hides a SUMO topology/configuration mismatch.
+                raise RuntimeError(f"Could not read SUMO snapshot for agent {nid}") from e
         return snaps
 
     def _build_observations(
@@ -104,10 +124,10 @@ class AgentManager:
             snap = snapshots.get(nid)
             if not snap:
                 continue
-            msg = self.state_builder.message_from_snapshot(
-                nid, snap, snapshots, self._prev_actions.get(nid, 0)
-            )
             for nb in neighbors_of(nid):
+                msg = self.state_builder.message_from_snapshot(
+                    nid, snap, snapshots, self._prev_actions.get(nid, 0), receiver_id=nb
+                )
                 self.bus.send(nid, nb, msg)
 
     def decision_step(
@@ -116,6 +136,8 @@ class AgentManager:
         *,
         train: bool = False,
         greedy: bool = False,
+        done: bool = False,
+        truncated: bool = False,
     ) -> Tuple[Dict[str, dict], float, Dict[str, float], float]:
         """
         observe → (learn from prev transition) → communicate → decide → act
@@ -123,13 +145,14 @@ class AgentManager:
         """
         traci = backend._traci
         snapshots = self._collect_snapshots(backend)
-        throughput_delta = self.reward_calc.network_throughput_delta(backend, self.node_ids)
+        throughput_delta = self.reward_calc.network_throughput_delta(backend)
+        masks = {nid: self.action_exec.action_mask(backend.signals[nid], traci) for nid in self.node_ids}
 
         local_rs: Dict[str, float] = {}
         for nid in self.node_ids:
             snap = snapshots.get(nid) or {}
             local_rs[nid] = self.reward_calc.local_reward(
-                nid, snap, throughput_delta / max(len(self.node_ids), 1)
+                nid, snap, switched=self._prev_actions.get(nid) == 1
             )
 
         global_r, spill_pen = self.reward_calc.global_reward(snapshots, throughput_delta)
@@ -143,9 +166,6 @@ class AgentManager:
 
         # Learn from transition (s_{t-1}, a_{t-1}) -> s_t
         if train:
-            import configuration.config as cfg
-
-            done = backend.simulation_time_sec >= float(cfg.SIM_END_SEC)
             for nid in self.node_ids:
                 prev = self._prev_obs.get(nid)
                 if prev is not None:
@@ -157,13 +177,20 @@ class AgentManager:
                         self._prev_actions[nid],
                         combined,
                         observations[nid],
-                        done,
+                        done and not truncated,
+                        next_mask=masks[nid],
                     )
                     self.agents[nid].replay()
 
+        if done or truncated:
+            self._update_status(snapshots, self._prev_actions, local_rs, global_r, spill_pen)
+            self.bus.clear_messages()
+            self._prev_obs.clear()
+            return snapshots, global_r, local_rs, throughput_delta
+
         actions: Dict[str, int] = {}
         for nid in self.node_ids:
-            actions[nid] = self.agents[nid].act(observations[nid], greedy=greedy or not train)
+            actions[nid] = self.agents[nid].act(observations[nid], greedy=greedy or not train, mask=masks[nid])
 
         for nid in self.node_ids:
             applied = self.action_exec.apply(
@@ -198,6 +225,8 @@ class AgentManager:
             act = actions.get(nid, 0)
             self._last_status[nid] = {
                 "id": nid,
+                "display_id": display_node_id(nid),
+                "node_label": f"{display_node_id(nid)} ({nid})",
                 "phase": snap.get("phase"),
                 "action": ACTION_NAMES[act] if 0 <= act < len(ACTION_NAMES) else "UNKNOWN",
                 "action_id": act,
@@ -206,6 +235,10 @@ class AgentManager:
                 "reward": round(local_rs.get(nid, 0.0), 3),
                 "neighbors": neighbors_of(nid),
                 "spillback_detected": bool(snap.get("spillback_detected")),
+                "loss": self.agents[nid].last_loss,
+                "q_mean": self.agents[nid].last_q_mean,
+                "q_max": self.agents[nid].last_q_max,
+                "epsilon": self.agents[nid].epsilon,
             }
         self._global_metrics = {
             "globalReward": round(global_r, 3),
@@ -214,7 +247,7 @@ class AgentManager:
                 sum(s.get("queue", 0) for s in self._last_status.values()) / max(len(self._last_status), 1),
                 2,
             ),
-            "averageWaitingTime": round(
+            "averageWaitingVehicles": round(
                 sum(s.get("waiting", 0) for s in self._last_status.values()) / max(len(self._last_status), 1),
                 2,
             ),
