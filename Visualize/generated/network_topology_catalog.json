@@ -1,7 +1,7 @@
 {
   "schema_version": "1.1.0",
   "source_net": "Visualize/intersection.net.xml",
-  "topology_hash": "60413af0786d82c9ebe372fd2fb598085c09accb810d98a3f9338991465c837e",
+  "topology_hash": "f109404e9cc19a6db209531da32a2407993b20d299d0184cd1bc8e08ffa054ec",
   "signal_program_hash": "00f613be9cddd78b79fc0e93aca593aaa851de93f5d57969163f4e46c524ef0a",
   "signal_programs": {
     "411926415": [
@@ -216,7 +216,7 @@
     "14247137054": "traffic_light",
     "14247137077": "dead_end",
     "1998235250": "priority",
-    "2233091066": "traffic_light",
+    "2233091066": "priority",
     "2233091068": "priority",
     "411917834": "dead_end",
     "411918209": "priority",
@@ -233,7 +233,7 @@
     "411925338": "priority",
     "411925926": "traffic_light",
     "411925999": "priority",
-    "411926003": "traffic_light",
+    "411926003": "priority",
     "411926143": "priority",
     "411926164": "dead_end",
     "411926403": "traffic_light",
@@ -255,12 +255,12 @@
     "5778300416": "traffic_light",
     "5778300421": "traffic_light",
     "5778300422": "traffic_light",
-    "5778300423": "traffic_light",
+    "5778300423": "priority",
     "5778360114": "priority",
     "5778360115": "priority",
     "5778872977": "priority",
     "714567011": "priority",
-    "714567086": "traffic_light"
+    "714567086": "priority"
   },
   "node_to_tls": {
     "A": "411926415",
@@ -2855,8 +2855,8 @@
       "fromLane": 0,
       "toLane": 0,
       "via": ":2233091066_5_0",
-      "tl": "2233091066",
-      "linkIndex": 5,
+      "tl": null,
+      "linkIndex": null,
       "dir": "l"
     },
     {
@@ -2865,8 +2865,8 @@
       "fromLane": 0,
       "toLane": 0,
       "via": ":2233091066_6_0",
-      "tl": "2233091066",
-      "linkIndex": 6,
+      "tl": null,
+      "linkIndex": null,
       "dir": "t"
     },
     {
@@ -2875,8 +2875,8 @@
       "fromLane": 0,
       "toLane": 0,
       "via": ":2233091066_4_0",
-      "tl": "2233091066",
-      "linkIndex": 4,
+      "tl": null,
+      "linkIndex": null,
       "dir": "r"
     },
     {
@@ -3225,8 +3225,8 @@
       "fromLane": 0,
       "toLane": 0,
       "via": ":2233091066_2_0",
-      "tl": "2233091066",
-      "linkIndex": 2,
+      "tl": null,
+      "linkIndex": null,
       "dir": "s"
     },
     {
@@ -3235,8 +3235,8 @@
       "fromLane": 0,
       "toLane": 0,
       "via": ":2233091066_3_0",
-      "tl": "2233091066",
-      "linkIndex": 3,
+      "tl": null,
+      "linkIndex": null,
       "dir": "l"
     },
     {
@@ -3245,8 +3245,8 @@
       "fromLane": 0,
       "toLane": 0,
       "via": ":411926003_6_0",
-      "tl": "411926003",
-      "linkIndex": 6,
+      "tl": null,
+      "linkIndex": null,
       "dir": "r"
     },
     {
@@ -3255,8 +3255,8 @@
       "fromLane": 0,
       "toLane": 0,
       "via": ":411926003_7_0",
-      "tl": "411926003",
-      "linkIndex": 7,
+      "tl": null,
+      "linkIndex": null,
       "dir": "s"
     },
     {
@@ -3265,8 +3265,8 @@
       "fromLane": 0,
       "toLane": 0,
       "via": ":411926003_8_0",
-      "tl": "411926003",
-      "linkIndex": 8,
+      "tl": null,
+      "linkIndex": null,
       "dir": "t"
     },
     {
@@ -3425,8 +3425,8 @@
       "fromLane": 0,
       "toLane": 0,
       "via": ":714567086_2_0",
-      "tl": "714567086",
-      "linkIndex": 2,
+      "tl": null,
+      "linkIndex": null,
       "dir": "s"
     },
     {
@@ -3435,8 +3435,8 @@
       "fromLane": 0,
       "toLane": 0,
       "via": ":714567086_3_0",
-      "tl": "714567086",
-      "linkIndex": 3,
+      "tl": null,
+      "linkIndex": null,
       "dir": "l"
     },
     {
@@ -3545,8 +3545,8 @@
       "fromLane": 0,
       "toLane": 0,
       "via": ":714567086_5_0",
-      "tl": "714567086",
-      "linkIndex": 5,
+      "tl": null,
+      "linkIndex": null,
       "dir": "l"
     },
     {
@@ -3555,8 +3555,8 @@
       "fromLane": 0,
       "toLane": 0,
       "via": ":714567086_4_0",
-      "tl": "714567086",
-      "linkIndex": 4,
+      "tl": null,
+      "linkIndex": null,
       "dir": "r"
     },
     {
@@ -3565,8 +3565,8 @@
       "fromLane": 0,
       "toLane": 0,
       "via": ":714567086_6_0",
-      "tl": "714567086",
-      "linkIndex": 6,
+      "tl": null,
+      "linkIndex": null,
       "dir": "t"
     },
     {
@@ -4905,8 +4905,8 @@
       "fromLane": 0,
       "toLane": 0,
       "via": ":5778300423_1_0",
-      "tl": "5778300423",
-      "linkIndex": 1,
+      "tl": null,
+      "linkIndex": null,
       "dir": "t"
     },
     {
@@ -4915,8 +4915,8 @@
       "fromLane": 0,
       "toLane": 0,
       "via": ":5778300423_0_0",
-      "tl": "5778300423",
-      "linkIndex": 0,
+      "tl": null,
+      "linkIndex": null,
       "dir": "r"
     },
     {
@@ -5155,8 +5155,8 @@
       "fromLane": 0,
       "toLane": 0,
       "via": ":411926003_5_0",
-      "tl": "411926003",
-      "linkIndex": 5,
+      "tl": null,
+      "linkIndex": null,
       "dir": "t"
     },
     {
@@ -5165,8 +5165,8 @@
       "fromLane": 0,
       "toLane": 0,
       "via": ":411926003_3_0",
-      "tl": "411926003",
-      "linkIndex": 3,
+      "tl": null,
+      "linkIndex": null,
       "dir": "r"
     },
     {
@@ -5175,8 +5175,8 @@
       "fromLane": 0,
       "toLane": 0,
       "via": ":411926003_4_0",
-      "tl": "411926003",
-      "linkIndex": 4,
+      "tl": null,
+      "linkIndex": null,
       "dir": "l"
     },
     {
@@ -5265,8 +5265,8 @@
       "fromLane": 0,
       "toLane": 0,
       "via": ":2233091066_0_0",
-      "tl": "2233091066",
-      "linkIndex": 0,
+      "tl": null,
+      "linkIndex": null,
       "dir": "r"
     },
     {
@@ -5275,8 +5275,8 @@
       "fromLane": 0,
       "toLane": 0,
       "via": ":2233091066_1_0",
-      "tl": "2233091066",
-      "linkIndex": 1,
+      "tl": null,
+      "linkIndex": null,
       "dir": "s"
     },
     {
@@ -5285,8 +5285,8 @@
       "fromLane": 0,
       "toLane": 0,
       "via": ":411926003_1_0",
-      "tl": "411926003",
-      "linkIndex": 1,
+      "tl": null,
+      "linkIndex": null,
       "dir": "l"
     },
     {
@@ -5295,8 +5295,8 @@
       "fromLane": 0,
       "toLane": 0,
       "via": ":411926003_2_0",
-      "tl": "411926003",
-      "linkIndex": 2,
+      "tl": null,
+      "linkIndex": null,
       "dir": "t"
     },
     {
@@ -5305,8 +5305,8 @@
       "fromLane": 0,
       "toLane": 0,
       "via": ":411926003_0_0",
-      "tl": "411926003",
-      "linkIndex": 0,
+      "tl": null,
+      "linkIndex": null,
       "dir": "s"
     },
     {
@@ -5475,8 +5475,8 @@
       "fromLane": 0,
       "toLane": 0,
       "via": ":714567086_1_0",
-      "tl": "714567086",
-      "linkIndex": 1,
+      "tl": null,
+      "linkIndex": null,
       "dir": "s"
     },
     {
@@ -5485,8 +5485,8 @@
       "fromLane": 0,
       "toLane": 0,
       "via": ":714567086_0_0",
-      "tl": "714567086",
-      "linkIndex": 0,
+      "tl": null,
+      "linkIndex": null,
       "dir": "r"
     },
     {
@@ -5825,8 +5825,8 @@
       "fromLane": 0,
       "toLane": 0,
       "via": ":5778300423_2_0",
-      "tl": "5778300423",
-      "linkIndex": 2,
+      "tl": null,
+      "linkIndex": null,
       "dir": "r"
     },
     {
@@ -5835,8 +5835,8 @@
       "fromLane": 0,
       "toLane": 0,
       "via": ":5778300423_3_0",
-      "tl": "5778300423",
-      "linkIndex": 3,
+      "tl": null,
+      "linkIndex": null,
       "dir": "s"
     },
     {
@@ -5845,8 +5845,8 @@
       "fromLane": 1,
       "toLane": 1,
       "via": ":5778300423_3_1",
-      "tl": "5778300423",
-      "linkIndex": 4,
+      "tl": null,
+      "linkIndex": null,
       "dir": "s"
     },
     {
@@ -5855,8 +5855,8 @@
       "fromLane": 2,
       "toLane": 2,
       "via": ":5778300423_3_2",
-      "tl": "5778300423",
-      "linkIndex": 5,
+      "tl": null,
+      "linkIndex": null,
       "dir": "s"
     },
     {
@@ -8624,7 +8624,7 @@
       "to": "1182195862",
       "fromLane": 0,
       "toLane": 0,
-      "via": ":2233091066_8_0",
+      "via": null,
       "tl": null,
       "linkIndex": null,
       "dir": "t"
@@ -8638,16 +8638,6 @@
       "tl": null,
       "linkIndex": null,
       "dir": "l"
-    },
-    {
-      "from": ":2233091066_8",
-      "to": "1182195862",
-      "fromLane": 0,
-      "toLane": 0,
-      "via": null,
-      "tl": null,
-      "linkIndex": null,
-      "dir": "t"
     },
     {
       "from": ":2233091068_0",
@@ -9681,16 +9671,6 @@
     },
     {
       "from": ":411926003_11",
-      "to": "-35113688",
-      "fromLane": 0,
-      "toLane": 0,
-      "via": null,
-      "tl": null,
-      "linkIndex": null,
-      "dir": "t"
-    },
-    {
-      "from": ":411926003_12",
       "to": "35113721#14",
       "fromLane": 0,
       "toLane": 0,
@@ -9734,7 +9714,7 @@
       "to": "-35113688",
       "fromLane": 0,
       "toLane": 0,
-      "via": ":411926003_11_0",
+      "via": null,
       "tl": null,
       "linkIndex": null,
       "dir": "t"
@@ -9764,7 +9744,7 @@
       "to": "35113721#14",
       "fromLane": 0,
       "toLane": 0,
-      "via": ":411926003_12_0",
+      "via": ":411926003_11_0",
       "tl": null,
       "linkIndex": null,
       "dir": "t"
@@ -11574,7 +11554,7 @@
       "to": "-213644665",
       "fromLane": 0,
       "toLane": 0,
-      "via": ":5778300423_6_0",
+      "via": null,
       "tl": null,
       "linkIndex": null,
       "dir": "t"
@@ -11618,16 +11598,6 @@
       "tl": null,
       "linkIndex": null,
       "dir": "s"
-    },
-    {
-      "from": ":5778300423_6",
-      "to": "-213644665",
-      "fromLane": 0,
-      "toLane": 0,
-      "via": null,
-      "tl": null,
-      "linkIndex": null,
-      "dir": "t"
     },
     {
       "from": ":5778360114_0",
@@ -11764,7 +11734,7 @@
       "to": "57559394",
       "fromLane": 0,
       "toLane": 0,
-      "via": ":714567086_8_0",
+      "via": null,
       "tl": null,
       "linkIndex": null,
       "dir": "t"
@@ -11778,16 +11748,6 @@
       "tl": null,
       "linkIndex": null,
       "dir": "l"
-    },
-    {
-      "from": ":714567086_8",
-      "to": "57559394",
-      "fromLane": 0,
-      "toLane": 0,
-      "via": null,
-      "tl": null,
-      "linkIndex": null,
-      "dir": "t"
     }
   ],
   "movements_by_approach": {

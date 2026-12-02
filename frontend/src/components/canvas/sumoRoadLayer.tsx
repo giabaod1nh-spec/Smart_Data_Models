@@ -116,8 +116,6 @@ function clipPointToBoxEdge(far: [number, number], near: [number, number], box: 
   const eps = 1e-9
   if (Math.abs(dx) < eps && Math.abs(dy) < eps) return near
 
-  let tMin = 0
-  let tMax = 1
   const ts: number[] = []
 
   if (Math.abs(dx) > eps) {

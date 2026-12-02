@@ -19,7 +19,7 @@ tasks:
     interactive: true
     platforms: [ windows ]
     cmds:
-      - .\.venv\Scripts\python.exe -m app.traci_runner --gui --no-orion --nodes A,B,C,D,M --realtime --log-level INFO
+      - ./.venv/Scripts/python.exe -m app.traci_runner --gui --no-orion --nodes A,B,C,D,M --realtime --log-level INFO
 
   sumo-linux:
     desc: SUMO TraCI runner — Linux/WSL

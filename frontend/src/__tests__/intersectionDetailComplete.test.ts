@@ -226,8 +226,7 @@ describe('Intersection Detail — Acceptance Test Suite (Section XLV)', () => {
   it('27-30. Control tabs and schemas exist and are distinct', () => {
     expect(PHASE_IDS).toHaveLength(4)
     expect(SCENARIO_IDS).toHaveLength(5)
-    expect(CONTROL_MODES).toHaveLength(3)
-    expect(CONTROL_MODES).toContain('MANUAL')
+    expect(CONTROL_MODES).toEqual(['FIXED', 'PREEMPTION_ENABLED', 'MANUAL', 'ADAPTIVE'])
     expect(GREEN_DURATION_MIN).toBe(10)
     expect(GREEN_DURATION_MAX).toBe(120)
   })

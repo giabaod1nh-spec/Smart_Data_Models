@@ -1,7 +1,7 @@
 /**
  * SUMO vehicle sprites — PNG textures matching SUMO GUI (intersection.rou.xml imgFile).
  */
-import React, { useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Group, Image, Rect } from 'react-konva'
 import type { LiveNetworkGeometry } from '@/types/liveTraffic'
 import { mpx } from '@/utils/canvasWorldScale'

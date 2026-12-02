@@ -265,7 +265,7 @@ export function TrafficLightPanel({
     ...ORDERED_DIRS.filter((dir) => lights.some((light) => light.direction === dir)),
     ...lights
       .map((light) => light.direction)
-      .filter((dir) => !ORDERED_DIRS.includes(dir)),
+      .filter((dir): dir is string => dir !== null && dir.trim() !== '' && !ORDERED_DIRS.includes(dir)),
   ]
   // Determine fallback status per direction from currentPhase
   const phaseUpper = (currentPhase ?? '').toUpperCase()

@@ -41,12 +41,34 @@ CREATE TABLE IF NOT EXISTS partition_progress(
  topic TEXT NOT NULL, partition_id INTEGER NOT NULL, topic_identity TEXT NOT NULL,
  committed_next_offset INTEGER, safe_next_offset INTEGER,
  PRIMARY KEY(topic,partition_id));
+CREATE TABLE IF NOT EXISTS initial_source_boundaries(
+ topic TEXT NOT NULL, partition_id INTEGER NOT NULL, topic_identity TEXT NOT NULL,
+ initial_offset INTEGER NOT NULL CHECK(initial_offset>=0), initialized_at TEXT NOT NULL,
+ PRIMARY KEY(topic,partition_id));
 CREATE TABLE IF NOT EXISTS batches(
  batch_id TEXT PRIMARY KEY,state TEXT NOT NULL,attempt_count INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS integrity_faults(
  raw_ingestion_id TEXT NOT NULL, detail TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS delivery_state ON deliveries(topic,partition_id,state,offset_value);
 """)
+
+    def initialize_partitions(self, identity, boundaries):
+        """Atomically record the first accepted range; no broker commit is implied."""
+        self.db.execute("BEGIN IMMEDIATE")
+        try:
+            for table in ('deliveries', 'partition_progress', 'batches',
+                          'initial_source_boundaries', 'integrity_faults'):
+                if self.db.execute('SELECT 1 FROM '+table+' LIMIT 1').fetchone():
+                    raise IntegrityFault('first initialization requires an unused ledger')
+            for topic, partition, offset in boundaries:
+                self.db.execute('INSERT INTO initial_source_boundaries VALUES(?,?,?,?,?)',
+                                (topic, partition, identity, offset, self.now()))
+                self.db.execute('INSERT INTO partition_progress VALUES(?,?,?,?,?)',
+                                (topic, partition, identity, None, offset))
+            self.db.execute("COMMIT")
+        except BaseException:
+            self.db.execute("ROLLBACK")
+            raise
 
     def get(self, topic, partition, offset):
         r = self.db.execute("SELECT * FROM deliveries WHERE topic=? AND partition_id=? AND offset_value=?",

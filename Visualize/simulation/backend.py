@@ -39,6 +39,7 @@ class SumoBackend:
         simulation_run_id: Optional[str] = None,
         v1_observations: bool = False,
         v1_publishing: bool = False,
+        behavior_experiment: Optional[dict] = None,
     ):
         if v1_publishing and not v1_observations:
             raise ValueError("V1 publishing requires V1 observation generation")
@@ -52,6 +53,7 @@ class SumoBackend:
         self.publish_node = publish_node or self.publish_nodes[0]
 
         self._traci = None
+        self.behavior_experiment = dict(behavior_experiment or {})
         self._started = False
         self._runtime_state = SimulationRuntimeState.STOPPED
         self.command_registry = None
@@ -282,11 +284,29 @@ class SumoBackend:
         )
 
         sumo_cmd = [binary, "-c", config_path, "--start", "--seed", str(cfg.SIM_SEED)]
+        from actuators.demand_inputs import runtime_route_files
+        from configuration.vehicle_behavior import behavior_config
+        experiment = self.behavior_experiment
+        behavior_profile = experiment.get("profile", behavior_config()["active_profile"])
+        resolution = experiment.get("lateral_resolution", .4 if behavior_profile in ("lateral", "integrated") else None)
+        routes = runtime_route_files(config_path, run_dir, reg.boundary_sources(),
+                                     behavior_profile=behavior_profile,
+                                     behavior_overrides=experiment.get("overrides"),
+                                     sublane=resolution != -1)
+        sumo_cmd.extend(["--route-files", routes])
+        if behavior_profile != "legacy":
+            sumo_cmd.extend(["--collision.check-junctions", "true"])
+        if resolution is not None:
+            sumo_cmd.extend(["--lateral-resolution", str(resolution)])
+        if "step_length" in experiment:
+            sumo_cmd.extend(["--step-length", str(experiment["step_length"])])
+        self.runtime.demand._baseline_owned = True
         if not self.use_gui:
             sumo_cmd.append("--quit-on-end")
         if os.getenv("SUMO_STEP_LENGTH"):
             sumo_cmd.extend(["--step-length", str(cfg.SUMO_STEP_LENGTH)])
 
+        self.research_sumo_command = list(sumo_cmd)
         log.info("Starting SUMO: %s", " ".join(sumo_cmd))
         try:
             traci.connect(sumo_cmd)
@@ -415,6 +435,12 @@ class SumoBackend:
         if tracker is not None:
             tracker.tick(self)
         self.simulation_time_sec = float(traci.simulation.getTime())
+
+        try:
+            self.runtime.demand.research_on_step(traci)
+            self.runtime.post_step_conditions(traci,self.simulation_time_sec)
+        except Exception as e:
+            log.warning("Demand research lifecycle collection failed: %s", e)
 
         # --- ADAPTIVE mode: DQN agents decide every decision_interval_sec ---
         if self.control_mode == "ADAPTIVE" and self._rl_controller is not None:
@@ -549,6 +575,15 @@ class SumoBackend:
     def stop(self) -> None:
         if self._traci is not None:
             self._runtime_state = SimulationRuntimeState.STOPPING
+            try:
+                self.runtime.clear_conditions(self._traci)
+            except Exception as e:
+                log.warning("Condition cleanup on stop failed: %s",e)
+            try:
+                run_dir = cfg.ARTIFACTS_DIR / "runs" / self.simulation_run_id
+                atomic_write_json(run_dir / "demand_research_final.json", self.runtime.demand.research_snapshot())
+            except Exception as e:
+                log.warning("Cannot write final demand research snapshot: %s", e)
             try:
                 self._traci.close()
                 log.info("TraCI closed.")
@@ -761,12 +796,13 @@ class SumoBackend:
             raise ValueError("target_intersection is required")
         node = target_intersection
         self._assert_node(node)
+        condition = scenario.strip().upper()
         scenario = cfg.normalize_scenario_id(scenario)
         if scenario not in cfg.CANONICAL_SCENARIO_IDS:
             raise ValueError(f"Unknown scenario '{scenario}'")
 
         result = self.runtime.apply_node_scenario(
-            self._traci, node, scenario, self.simulation_time_sec
+            self._traci, node, condition, self.simulation_time_sec
         )
         direction = cfg.incident_approach_direction(node) if scenario == "incident" else target_direction
         self.scenarios[node].set_scenario(self._traci, scenario, direction)
@@ -788,6 +824,7 @@ class SumoBackend:
         target_intersection: Optional[str] = None,
     ) -> dict:
         self._require_started()
+        research_condition = profile.strip().upper()
         profile = cfg.normalize_demand_profile_id(profile)
         if profile not in cfg.DEMAND_PROFILE_IDS:
             raise ValueError(f"Unknown demand profile '{profile}'")
@@ -795,7 +832,20 @@ class SumoBackend:
         if target_intersection:
             node = target_intersection
             self._assert_node(node)
+        # The legacy demand selector also changes public scenario metadata.
+        # Clear its old physical condition first rather than retaining rain or
+        # work-zone effects behind a new demand-only scenario label.
+        targets=[node] if node else self.publish_nodes
+        if profile=="peak" and any(n not in targets and s["disturbance"]!="NONE" and s["phase"]!="RECOVERY"
+                for n,s in self.runtime._condition_states.items()):
+            raise ValueError("combined peak+disturbance across target nodes is unsupported")
+        from runtime.scenario_runtime import clear_node_scenario_effects
+        for n in targets:clear_node_scenario_effects(self.runtime,self._traci,n)
         info = self.runtime.set_demand_profile(profile, target_intersection=node)
+        # Public profile aliases/response metadata stay compatible. A network-wide
+        # condition changes the internal traffic model, not the wire contract.
+        if research_condition in ("NORMAL", "MORNING_PEAK", "EVENING_PEAK"):
+            self.runtime.demand.set_traffic_condition(research_condition, target_node=node)
         self.current_scenario = profile
         if node:
             self.per_node_scenario[node] = profile

@@ -32,6 +32,8 @@ function makeRealtime(overrides: Partial<RealtimeIntersectionResponse> = {}): Re
       probableCauseType: null,
       affectedBy: null,
       causeDetectedAt: null,
+      anomalyScore: null,
+      anomalyLabel: null,
     },
     trafficLights: [
       {
@@ -142,21 +144,21 @@ describe('useRealtimeEventFeed', () => {
     expect(phaseEvent?.severity).toBe('blue')
   })
 
-  it('detects scenario changes across snapshots', () => {
+  it.each(['peak', 'heavy_traffic'])('detects a change to the Peak scenario (%s)', (scenarioId) => {
     let currentData = makeRealtime()
     const { result, rerender } = renderHook(() => useRealtimeEventFeed(currentData))
 
-    // Change scenario to heavy_traffic
+    // The legacy heavy_traffic ID resolves to the canonical peak scenario.
     currentData = makeRealtime({
       intersection: {
         ...currentData.intersection!,
-        scenarioId: 'heavy_traffic',
+        scenarioId,
       },
     })
     rerender()
 
     const scenarioEvent = result.current.events.find((e) =>
-      e.title.includes('Scenario changed') && e.title.includes('Heavy Traffic'),
+      e.title === 'Scenario changed: Normal → Peak',
     )
     expect(scenarioEvent).toBeDefined()
     expect(scenarioEvent?.severity).toBe('blue')

@@ -16,7 +16,23 @@ Transport hash: SHA-256 of canonical JSON over topic, partition, offset, topic_i
 
 Live SQLite: de/artifacts/kafka_raw_v1/ledger.sqlite3, WAL and FULL synchronous. Objects: deliveries, partition_progress, batches, integrity_faults. Canonical persistence state PERSISTENCE_CONFIRMED is separate from logical result CONFIRMED_RAW/CONFIRMED_QUARANTINE. COMMIT_ELIGIBLE is broker-retryable; COMMITTED follows acknowledgement or verified startup recovery.
 
-Consumer commits a prefix of actual delivered records, so valid skipped Kafka integer offsets do not stall progression. An unresolved delivered record blocks all later commits for its partition. Retention gaps and missing broker history are faults, never successful ingestion.
+Consumer commits a prefix of actual delivered records, so valid skipped Kafka integer offsets do not stall progression. An unresolved delivered record blocks all later commits for its partition. Retention gaps after initialization and missing existing-consumer broker history are faults, never successful ingestion.
+
+### First initialization and restart
+
+A verified first initialization requires no ledger deliveries, batches, partition progress or prior initial boundaries, no committed broker offsets, no durable Raw/quarantine evidence for the topic, and no unresolved integrity faults. The consumer reads actual Kafka watermarks and atomically stores each partition's topic UUID and initial offset in `initial_source_boundaries`, together with `partition_progress`. A nonzero earliest offset is accepted only in this first-initialization case. Offsets before this boundary are outside accepted coverage; they are not reported as ingested. The source boundary is also exposed in Raw health.
+
+Initial `committed_next_offset` is NULL: recording a boundary does not commit Kafka or pretend that data was persisted. Restart before the first broker commit reuses the durable initial boundary, including an empty topic. If retention passes that boundary, startup fails instead of moving it. Existing consumers still reconcile broker commits with their ledger and ClickHouse evidence, reject changed topic UUIDs, missing or regressed commits, out-of-range offsets and inconsistent safe progress. Persist-before-commit behavior is unchanged.
+
+Bronze initializes its source cursor at the recorded Raw boundary and rejects reads before that boundary. Older ledgers without this table retain their existing zero-based source interpretation.
+
+An existing durable fault is never cleared automatically by the new policy. For the local pre-ingestion startup fault, first stop Raw/Bronze, make a consistent SQLite backup, recheck broker/group and both durable Raw destinations, and verify that deliveries, batches and partition progress are empty. Obtain owner approval before removing only the identified startup fault rows. Do not delete the ledger, reset broker offsets or recreate the topic.
+
+### Simulation lifecycle and persistence
+
+Independent SUMO runs use distinct `simulationRunId` values (`Visualize/simulation/backend.py`), publish observations to the same `traffic.observations.v1` topic, and do not recreate Kafka topics or Raw/Bronze state. Raw physical identity and checkpointing use topic UUID, partition and offset, not simulation run selection. Bronze keeps `simulationRunId` in the observation envelope; Silver facts and Gold window/run identities retain that run ID. A run switch is not permission to reset ingestion progress or combine analytics across runs.
+
+Main Compose persists Kafka data through `./data/kafka`, ClickHouse through `clickhouse-data`, Raw SQLite through `./de/artifacts`, and Bronze SQLite through `./de/artifacts/bronze_v1`. Ordinary container restart preserves these mounts. Never remove volumes or these directories as a simulation start/stop action. Topic retention remains seven days / 1 GiB per partition under `docker/kafka-init.sh`; this initialization policy does not change it.
 
 Use V1ClickHouseRepository.logical_read(ledger, topic, partition, start_offset, end_offset). The interval is [start,end); omitted end is unbounded. Rows include physical identity, resolved status, physical_rows, complete persisted record and safe_next_offset. Matching retry rows collapse. Dual destinations or differing transport hashes produce CONFLICT. Unconfirmed ledger rows produce UNRESOLVED and no record body.
 

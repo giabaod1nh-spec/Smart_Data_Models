@@ -277,24 +277,6 @@ export function viewBoundsForIntersection(
   }
 }
 
-function edgeTouchesBounds(
-  edge: LiveNetworkGeometry['edges'][number],
-  bounds: ViewBounds,
-  focusTls: string | null,
-): boolean {
-  if (focusTls && (edge.from === focusTls || edge.to === focusTls)) return true
-  const laneShapes = edge.lanes?.length
-    ? edge.lanes.map((l) => l.shape)
-    : [edge.shape]
-  for (const shape of laneShapes) {
-    for (const [x, y] of shape) {
-      if (pointInBounds(x, y, bounds, 1)) return true
-    }
-  }
-  return false
-}
-
-
 function localStatsFromVehicles(vehicles: InterpVehicle[]): LiveStatistics {
   const n = vehicles.length
   if (n === 0) {

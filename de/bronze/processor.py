@@ -651,6 +651,13 @@ class ObservationWorker:
         source = V1LedgerReader(self.settings.raw_ledger_path)
         try:
             partitions = source.db.execute('SELECT * FROM partition_progress WHERE topic=? ORDER BY partition_id',(self.settings.raw_topic,)).fetchall()
+            # Older Raw ledgers have an implicit zero start. New ledgers expose
+            # their actual accepted boundary so Bronze never claims the absent prefix.
+            starts={}
+            if source.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='initial_source_boundaries'").fetchone():
+                starts={row['partition_id']:row['initial_offset'] for row in source.db.execute(
+                    'SELECT partition_id,initial_offset FROM initial_source_boundaries WHERE topic=?',
+                    (self.settings.raw_topic,))}
         finally:
             source.close()
         if not partitions:
@@ -661,7 +668,7 @@ class ObservationWorker:
             if safe is None:
                 raise IntegrityFault('Raw safe boundary unavailable')
             self.store.db.execute('INSERT OR IGNORE INTO v1_checkpoint VALUES (?,?,?,?,?,?,?,0)',
-                ('live',self.settings.raw_topic,part,identity,binding,0,safe))
+                ('live',self.settings.raw_topic,part,identity,binding,starts.get(part,0),safe))
             cp = self.store.db.execute('SELECT * FROM v1_checkpoint WHERE namespace=? AND topic=? AND partition_id=?',('live',self.settings.raw_topic,part)).fetchone()
             if cp['topic_identity'] != identity or cp['source_binding'] != binding or safe < cp['safe_next_offset']:
                 raise IntegrityFault('source binding changed or boundary regressed')

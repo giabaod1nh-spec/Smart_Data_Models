@@ -315,6 +315,28 @@ sumo_config:
     description: "Python fallback yellow duration."
 
 driver_behavior:
+  mixed_traffic_v1:
+    name: "Vietnamese Mixed Traffic Baseline V1 — Literature-informed, Uncalibrated"
+    active_profile: legacy
+    evidence_type: EXPERIMENTAL_CANDIDATE
+    validation_status: UNCALIBRATED
+    composition_candidate: {motorcycle: 0.80, car: 0.15, bus: 0.02, truck: 0.03}
+    safety:
+      all: {jmIgnoreFoeProb: 0, jmIgnoreJunctionFoeProb: 0, jmDriveAfterRedTime: -1, lcPushy: 0, impatience: 0}
+    dimensions:
+      motorcycle: {length: 1.9, width: 0.7, height: 1.1}
+      car: {length: 5.0, width: 1.8, height: 1.5}
+      bus: {length: 12.0, width: 2.5, height: 3.4}
+      truck: {length: 7.1, width: 2.4, height: 2.4}
+    lateral:
+      all: {laneChangeModel: SL2015, minGapLat: 0.6, maxSpeedLat: 1.0, lcPushy: 0, lcAssertive: 1.0, lcSublane: 1.0, latAlignment: center, impatience: 0}
+      motorcycle: {minGapLat: 0.3, latAlignment: compact}
+    longitudinal:
+      all: {carFollowModel: Krauss, sigma: 0.5, speedFactor: 1.0, actionStepLength: 0.1}
+      motorcycle: {accel: 2.5, decel: 4.0, emergencyDecel: 8.0, tau: 0.8, minGap: 1.0}
+      car: {accel: 2.6, decel: 4.5, emergencyDecel: 9.0, tau: 1.0, minGap: 2.5}
+      bus: {accel: 1.2, decel: 4.0, emergencyDecel: 7.0, tau: 1.2, minGap: 2.5}
+      truck: {accel: 1.3, decel: 4.0, emergencyDecel: 7.0, tau: 1.2, minGap: 2.5}
   vn_urban_chaos:
     enabled: true
     source_type: EXPERIMENTAL
@@ -678,6 +700,20 @@ causal_inference:
   propagation_min_delay_s: 5.0
   propagation_max_delay_s: 120.0
   default_cause_confidence: 1.0
+
+traffic_conditions:
+  source_type: EXPERIMENTAL_CANDIDATE
+  calibrated: false
+  rain:
+    # Only speedFactor is informed by FHWA's international wet-arterial range.
+    modifiers: {SpeedFactor: 0.85, Accel: 0.85, Decel: 0.85, Tau: 1.20, MinGap: 1.15, MaxSpeedLat: 0.80}
+  accident: {start_s: 120, duration_s: 300, lane_id: null, position_ratio: 0.70}
+  construction:
+    start_s: 120
+    duration_s: 900
+    lane_id: null
+    work_speed_factor: 0.70
+    upstream_speed_factor: 0.85
 
 incident_staging:
   source_type: DESIGN_DECISION

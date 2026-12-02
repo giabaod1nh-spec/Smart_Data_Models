@@ -12,6 +12,19 @@ class V1ClickHouseRepository:
     def table(self, destination):
         return "smart_traffic.v1_"+destination.lower()+"_events"+("_replay" if self.replay_id else "")
 
+    def has_ingestion_evidence(self, topic):
+        """A missing ledger must not turn existing physical history into a fresh start."""
+        params = {'topic': topic}
+        clause = 'topic={topic:String}'
+        if self.replay_id:
+            params['replay'] = self.replay_id
+            clause += ' AND replay_run_id={replay:String}'
+        for destination in ('RAW', 'QUARANTINE'):
+            if self.client.query('SELECT 1 FROM '+self.table(destination)+' WHERE '+clause+' LIMIT 1',
+                                 parameters=params).result_rows:
+                return True
+        return False
+
     def verify_tables(self):
         from de.kafka_raw.v1_models import V1Record
         from de.kafka_raw.v1_validator import V1RawValidator

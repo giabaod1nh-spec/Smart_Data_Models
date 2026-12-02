@@ -112,13 +112,13 @@ def _legacy_enqueue_name(env: ControlCommandEnvelope) -> Tuple[str, dict]:
         if not cfg.is_known_scenario_id(scenario):
             raise CommandIntakeError(http_status=400, code="INVALID_SCENARIO", message="invalid scenario")
         return "set_scenario", {
-            "scenario": cfg.normalize_scenario_id(scenario),
+            "scenario": scenario,
             "target_intersection": target.intersectionId,
             "target_direction": target.direction,
         }
     if t == CommandType.SET_DEMAND_PROFILE:
         profile = cfg.normalize_demand_profile_id(payload.get("profile") or "")
-        return "set_demand_profile", {"profile": profile}
+        return "set_demand_profile", {"profile": payload.get("profile") or ""}
     if t == CommandType.ADD_OVERLAY:
         return "add_overlay", {
             "overlay_type": payload.get("overlayType"),

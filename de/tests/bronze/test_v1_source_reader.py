@@ -27,6 +27,38 @@ class Client:
         raise AssertionError(sql)
 
 
+def test_new_raw_source_cannot_claim_offsets_before_initial_boundary(tmp_path):
+    path=tmp_path/'raw.sqlite'
+    ledger=V1LedgerStore(str(path))
+    ledger.initialize_partitions('uuid',[('traffic.observations.v1',0,240)])
+    repo=V1ClickHouseRepository(Client([]))
+    with pytest.raises(IntegrityFault,match='precedes initial source boundary'):
+        LineageResolver.read_v1_batch(repo,str(path),'traffic.observations.v1',0,0,500)
+    assert LineageResolver.read_v1_batch(repo,str(path),'traffic.observations.v1',0,240,500)==([],240,'uuid',240)
+    ledger.close()
+
+
+def test_bronze_worker_initial_cursor_uses_raw_accepted_boundary(tmp_path):
+    from de.bronze.checkpoint_store import V1SemanticStore
+    from de.bronze.processor import ObservationWorker
+    path=tmp_path/'raw.sqlite'
+    ledger=V1LedgerStore(str(path))
+    ledger.initialize_partitions('uuid',[('traffic.observations.v1',0,240)])
+    worker=object.__new__(ObservationWorker)
+    worker.settings=SimpleNamespace(raw_ledger_path=str(path),raw_topic='traffic.observations.v1',batch_size=500)
+    worker.repo=SimpleNamespace(client=Client([]))
+    worker.store=V1SemanticStore(tmp_path/'bronze.sqlite')
+    worker.recover=lambda:None
+    worker.processed=worker.cas_failures=worker.recovery_attempts=0
+    worker.progress={}
+    worker.step()
+    assert worker.state=='READY'
+    assert worker.progress['0']['next_source_offset']==240
+    assert worker.store.db.execute('SELECT next_source_offset FROM v1_checkpoint').fetchone()[0]==240
+    worker.store.close()
+    ledger.close()
+
+
 def test_sparse_and_empty_verified_ranges(tmp_path):
     topic = "traffic.observations.v1"
     path = tmp_path / "ledger.sqlite3"

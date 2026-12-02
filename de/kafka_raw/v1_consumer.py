@@ -68,24 +68,67 @@ class V1RawKafkaConsumer:
 
     def _assign_verified(self, consumer, partitions):
         self.state="ASSIGNING"
+        if self.ledger.db.execute('SELECT 1 FROM integrity_faults LIMIT 1').fetchone():
+            raise IntegrityFault('unresolved durable integrity fault requires operator reconciliation')
+        positions=[]
         for tp in partitions:
             low,high=consumer.get_watermark_offsets(tp,timeout=10,cached=False)
             committed=consumer.committed([tp],timeout=10)[0].offset
             old=self.ledger.db.execute("SELECT * FROM partition_progress WHERE topic=? AND partition_id=?",
                                       (tp.topic,tp.partition)).fetchone()
+            if low<0 or high<low:
+                raise IntegrityFault('invalid Kafka watermarks')
+            positions.append((tp,low,high,committed,old))
+
+        unused = not any(self.ledger.db.execute('SELECT 1 FROM '+table+' LIMIT 1').fetchone()
+                         for table in ('deliveries','partition_progress','batches','initial_source_boundaries'))
+        if positions and unused:
+            if any(committed>=0 for _,_,_,committed,_ in positions):
+                raise IntegrityFault('broker committed history has no local confirmation')
+            for topic in {tp.topic for tp,_,_,_,_ in positions}:
+                if self.repo.has_ingestion_evidence(topic):
+                    raise IntegrityFault('durable Raw storage has history without a ledger')
+            self.ledger.initialize_partitions(self.identity,
+                [(tp.topic,tp.partition,low) for tp,low,_,_,_ in positions])
+            for tp,low,_,_,_ in positions:
+                tp.offset=low
+            consumer.assign(partitions)
+            self.assigned.update((tp.topic,tp.partition) for tp in partitions)
+            self.state='READY'
+            return
+
+        verified=[]
+        for tp,low,high,committed,old in positions:
+            broker_commit=committed if committed>=0 else None
+            if old is None:
+                raise IntegrityFault('partition history has no local confirmation')
             if old and old["topic_identity"]!=self.identity:
                 raise IntegrityFault("topic UUID changed")
+            initial=self.ledger.db.execute(
+                'SELECT * FROM initial_source_boundaries WHERE topic=? AND partition_id=?',
+                (tp.topic,tp.partition)).fetchone()
+            if initial and initial['topic_identity']!=self.identity:
+                raise IntegrityFault('initial source topic UUID changed')
             if committed<0:
-                if low>0 or (old and old["committed_next_offset"] not in (None, 0)):
+                # Only a never-committed initialized partition may replay its fixed
+                # initial range. Losing a real broker commit remains an integrity fault.
+                if initial and old['committed_next_offset'] is None:
+                    committed=initial['initial_offset']
+                elif not initial and old['committed_next_offset'] in (None,0) and low==0:
+                    committed=0  # Compatibility with pre-boundary ledgers.
+                else:
                     raise IntegrityFault("missing broker commit or expired history")
-                committed=low
             if committed<low or committed>high:
                 raise IntegrityFault("RETENTION_GAP or out-of-range committed offset")
-            if not old and committed>low:
-                raise IntegrityFault("broker committed history has no local confirmation")
+            if initial and committed<initial['initial_offset']:
+                raise IntegrityFault('broker commit precedes initial source boundary')
+            if old['committed_next_offset'] is not None and committed<old['committed_next_offset']:
+                raise IntegrityFault('broker commit regressed behind durable committed progress')
             if old:
                 rows=self.ledger.db.execute("""SELECT * FROM deliveries
 WHERE topic=? AND partition_id=? AND offset_value<?""",(tp.topic,tp.partition,committed)).fetchall()
+                if committed>(initial['initial_offset'] if initial else 0) and not rows:
+                    raise IntegrityFault('broker committed history has no local delivery evidence')
                 # Reconciliation compares transport evidence, independent of consumed_at representation.
                 found=self.repo.evidence([r["raw_ingestion_id"] for r in rows])
                 for r in rows:
@@ -96,13 +139,16 @@ WHERE topic=? AND partition_id=? AND offset_value<?""",(tp.topic,tp.partition,co
                 safe=old["safe_next_offset"]
                 if safe is None or committed>safe:
                     raise IntegrityFault("broker commit ahead of persisted safe boundary")
-                self.ledger.transition([r["raw_ingestion_id"] for r in rows],"COMMITTED")
-            self.ledger.db.execute("""INSERT INTO partition_progress VALUES(?,?,?,?,?)
-ON CONFLICT(topic,partition_id) DO UPDATE SET committed_next_offset=excluded.committed_next_offset""",
-                                  (tp.topic,tp.partition,self.identity,committed,committed))
+                verified.append((tp,committed,rows,broker_commit))
+        for tp,committed,rows,broker_commit in verified:
+            self.ledger.transition([r['raw_ingestion_id'] for r in rows],'COMMITTED')
+            # Keep NULL until an actual broker commit has been observed. In
+            # particular, an empty initialized topic can restart without a commit.
+            self.ledger.db.execute('UPDATE partition_progress SET committed_next_offset=? WHERE topic=? AND partition_id=?',
+                                  (broker_commit,tp.topic,tp.partition))
             tp.offset=committed
-            self.assigned.add((tp.topic,tp.partition))
         consumer.assign(partitions)
+        self.assigned.update((tp.topic,tp.partition) for tp in partitions)
         self.state="READY"
 
     def on_revoke(self,consumer,partitions):
@@ -242,15 +288,20 @@ ON CONFLICT(topic,partition_id) DO UPDATE SET committed_next_offset=excluded.com
             self.repo.client.command("SELECT 1")
             self.ledger.db.execute("SELECT 1")
             dispositions=dict(self.ledger.db.execute("SELECT destination,count(*) FROM deliveries WHERE confirmed_hash IS NOT NULL GROUP BY destination").fetchall())
+            boundaries=[dict(row) for row in self.ledger.db.execute(
+                'SELECT topic,partition_id,topic_identity,initial_offset FROM initial_source_boundaries ORDER BY topic,partition_id')]
             dependencies=True
         except Exception:
             dependencies=False
             dispositions={}
+            boundaries=[]
         ready=bool(self.assigned) and dependencies and self.broker_ok and self.state in ("READY","PROCESSING")
         return dict(state=self.state,ready=ready,assigned=sorted(self.assigned),
                     raw_deliveries=dispositions.get("RAW",0),quarantine_deliveries=dispositions.get("QUARANTINE",0),
                     buffered_records=len(self.pending),topic_identity=self.identity,
                     last_successful_persistence_time=self.last_persistence,
                     last_successful_commit_time=self.last_commit,
-                    failure_reason=self.failure_reason,partition_offsets=self.offset_snapshot,**self.counts)
+                    failure_reason=self.failure_reason,partition_offsets=self.offset_snapshot,
+                    initial_source_boundaries=boundaries,
+                    **self.counts)
 

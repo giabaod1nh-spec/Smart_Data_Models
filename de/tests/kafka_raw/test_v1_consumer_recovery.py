@@ -1,5 +1,7 @@
 """Worker safety tests using explicit Kafka and persistence failures."""
 from types import SimpleNamespace
+import subprocess
+import sys
 import pytest
 from de.kafka_raw.v1_consumer import V1RawKafkaConsumer
 from de.kafka_raw.v1_ledger_store import V1LedgerStore, IntegrityFault
@@ -17,6 +19,11 @@ class Repo:
         for r in (records[:1] if self.partial else records):
             self.rows[r.row["raw_ingestion_id"]]=r
         if self.lose_response: raise OSError("lost response")
+    def has_ingestion_evidence(self,topic):
+        return bool(self.rows)
+    def evidence(self,ids):
+        return {rid:[dict(physical_record_hash=self.rows[rid].row['physical_record_hash'],
+                         destination=self.rows[rid].destination)] if rid in self.rows else [] for rid in ids}
 
 class Broker:
     def __init__(self):
@@ -120,4 +127,169 @@ def test_revoke_and_lost_clear_ownership(tmp_path):
     w.assigned.add(("test",0))
     w.on_lost(w.consumer,[SimpleNamespace(topic="test",partition=0)])
     assert not w.assigned
+
+
+@pytest.mark.parametrize('low,high',[(0,20),(3,20),(0,0),(17,17)])
+def test_first_initialization_records_actual_boundary_without_commit(tmp_path,low,high):
+    w=worker(tmp_path,[])
+    w.identity='uuid'
+    broker=assignment_broker(-1001,low,high)
+    assigned=[]
+    broker.assign=lambda rows: assigned.extend(rows)
+    w.on_assign(broker,[SimpleNamespace(topic='test',partition=0)])
+    assert assigned[0].offset==low
+    assert not w.consumer.commits
+    assert tuple(w.ledger.db.execute('SELECT committed_next_offset,safe_next_offset FROM partition_progress').fetchone())==(None,low)
+    assert w.ledger.db.execute('SELECT initial_offset FROM initial_source_boundaries').fetchone()[0]==low
+    # A restart before any event/commit uses the fixed boundary, including an empty topic.
+    w.ledger.close()
+    w.ledger=V1LedgerStore(str(tmp_path/'ledger.sqlite'))
+    w.on_assign(broker,[SimpleNamespace(topic='test',partition=0)])
+    assert assigned[-1].offset==low
+    assert w.ledger.db.execute('SELECT committed_next_offset FROM partition_progress').fetchone()[0] is None
+    w.ledger.close()
+
+
+def test_multiple_partitions_initialize_atomically_and_keep_distinct_offsets(tmp_path):
+    w=worker(tmp_path,[])
+    w.identity='uuid'
+    broker=SimpleNamespace(get_watermark_offsets=lambda tp,**k:([(3,10),(240,250),(374,400)][tp.partition]),
+                           committed=lambda *a,**k:[SimpleNamespace(offset=-1001)],assign=lambda rows:None)
+    w.on_assign(broker,[SimpleNamespace(topic='test',partition=p) for p in range(3)])
+    assert [tuple(r) for r in w.ledger.db.execute('SELECT partition_id,initial_offset FROM initial_source_boundaries ORDER BY partition_id')]==[(0,3),(1,240),(2,374)]
+    assert len(w.assigned)==3
+    w.ledger.close()
+
+
+def test_initialization_failure_rolls_back_every_partition(tmp_path):
+    w=worker(tmp_path,[])
+    w.identity='uuid'
+    w.ledger.db.execute("CREATE TRIGGER fail_second BEFORE INSERT ON partition_progress WHEN NEW.partition_id=1 BEGIN SELECT RAISE(ABORT,'controlled crash'); END")
+    parts=[SimpleNamespace(topic='test',partition=p) for p in range(2)]
+    with pytest.raises(IntegrityFault,match='controlled crash'):
+        w.on_assign(assignment_broker(-1001,3),parts)
+    assert w.ledger.db.execute('SELECT count(*) FROM partition_progress').fetchone()[0]==0
+    assert w.ledger.db.execute('SELECT count(*) FROM initial_source_boundaries').fetchone()[0]==0
+    w.ledger.db.execute('DROP TRIGGER fail_second')
+    w.on_assign(assignment_broker(-1001,3),parts)
+    assert len(w.assigned)==2
+    w.ledger.close()
+
+
+def test_crash_after_initialization_before_broker_assign_reuses_boundary(tmp_path):
+    w=worker(tmp_path,[])
+    w.identity='uuid'
+    broker=assignment_broker(-1001,3)
+    broker.assign=lambda parts: (_ for _ in ()).throw(OSError('crash before assignment'))
+    with pytest.raises(IntegrityFault,match='crash before assignment'):
+        w.on_assign(broker,[SimpleNamespace(topic='test',partition=0)])
+    assert not w.assigned
+    w.on_assign(assignment_broker(-1001,3),[SimpleNamespace(topic='test',partition=0)])
+    assert w.assigned=={('test',0)}
+    w.ledger.close()
+
+
+@pytest.mark.parametrize('committed',[0,3,8])
+def test_fresh_ledger_refuses_any_existing_broker_commit(tmp_path,committed):
+    w=worker(tmp_path,[])
+    w.identity='uuid'
+    with pytest.raises(IntegrityFault,match='no local confirmation'):
+        w.on_assign(assignment_broker(committed),[SimpleNamespace(topic='test',partition=0)])
+    assert not w.assigned
+    w.ledger.close()
+
+
+def test_fresh_ledger_refuses_existing_durable_storage(tmp_path):
+    w=worker(tmp_path,[])
+    w.identity='uuid'
+    w.repo.has_ingestion_evidence=lambda topic: True
+    with pytest.raises(IntegrityFault,match='storage has history'):
+        w.on_assign(assignment_broker(-1001,3),[SimpleNamespace(topic='test',partition=0)])
+    assert w.ledger.db.execute('SELECT count(*) FROM partition_progress').fetchone()[0]==0
+    w.ledger.close()
+
+
+def test_initialization_never_clears_durable_fault(tmp_path):
+    w=worker(tmp_path,[])
+    w.identity='uuid'
+    w.ledger.db.execute("INSERT INTO integrity_faults VALUES('partition-fault','existing','now')")
+    with pytest.raises(IntegrityFault,match='unresolved durable integrity fault'):
+        w.on_assign(assignment_broker(-1001,3),[SimpleNamespace(topic='test',partition=0)])
+    assert w.ledger.db.execute('SELECT count(*) FROM integrity_faults').fetchone()[0]==1
+    w.ledger.close()
+
+
+def test_retention_cannot_move_an_initialized_unprocessed_boundary(tmp_path):
+    w=worker(tmp_path,[])
+    w.identity='uuid'
+    w.on_assign(assignment_broker(-1001,3),[SimpleNamespace(topic='test',partition=0)])
+    with pytest.raises(IntegrityFault,match='RETENTION_GAP'):
+        w.on_assign(assignment_broker(-1001,4),[SimpleNamespace(topic='test',partition=0)])
+    assert w.ledger.db.execute('SELECT initial_offset FROM initial_source_boundaries').fetchone()[0]==3
+    w.ledger.close()
+
+
+def test_nonzero_initialization_persist_before_commit_and_restart(tmp_path):
+    w=worker(tmp_path,[3,6])
+    w.identity='uuid'
+    w.on_assign(assignment_broker(-1001,3),[SimpleNamespace(topic='test',partition=0)])
+    w.consumer.fail=True
+    with pytest.raises(OSError):
+        w.flush()
+    w.repo.evidence=lambda ids:{rid:[dict(physical_record_hash=w.repo.rows[rid].row['physical_record_hash'],destination=w.repo.rows[rid].destination)] for rid in ids}
+    w.on_assign(assignment_broker(-1001,3),[SimpleNamespace(topic='test',partition=0)])
+    assert w.ledger.db.execute('SELECT safe_next_offset FROM partition_progress').fetchone()[0]==7
+    assert w.ledger.db.execute('SELECT committed_next_offset FROM partition_progress').fetchone()[0] is None
+    w.consumer.fail=False
+    w.flush()
+    w.on_assign(assignment_broker(7,3),[SimpleNamespace(topic='test',partition=0)])
+    assert w.ledger.db.execute('SELECT initial_offset FROM initial_source_boundaries').fetchone()[0]==3
+    assert all(r[0]=='COMMITTED' for r in w.ledger.db.execute('SELECT state FROM deliveries'))
+    with pytest.raises(IntegrityFault,match='missing broker commit'):
+        w.on_assign(assignment_broker(-1001,3),[SimpleNamespace(topic='test',partition=0)])
+    w.ledger.close()
+
+
+def test_initialized_topic_identity_and_missing_partition_progress_are_rejected(tmp_path):
+    w=worker(tmp_path,[])
+    w.identity='uuid'
+    w.on_assign(assignment_broker(-1001,3),[SimpleNamespace(topic='test',partition=0)])
+    w.identity='replacement-topic'
+    with pytest.raises(IntegrityFault,match='topic UUID changed'):
+        w.on_assign(assignment_broker(-1001,3),[SimpleNamespace(topic='test',partition=0)])
+    w.identity='uuid'
+    w.ledger.db.execute('DELETE FROM partition_progress')
+    with pytest.raises(IntegrityFault,match='no local confirmation'):
+        w.on_assign(assignment_broker(-1001,3),[SimpleNamespace(topic='test',partition=0)])
+    w.ledger.close()
+
+
+def test_process_crash_during_initialization_leaves_no_partial_boundary(tmp_path):
+    path=tmp_path/'ledger.sqlite'
+    script="""
+import os,sys
+from de.kafka_raw.v1_ledger_store import V1LedgerStore
+ledger=V1LedgerStore(sys.argv[1])
+def boundaries():
+    yield ('test',0,3)
+    os._exit(17)
+ledger.initialize_partitions('uuid',boundaries())
+"""
+    assert subprocess.run([sys.executable,'-c',script,str(path)],timeout=10).returncode==17
+    ledger=V1LedgerStore(str(path))
+    assert ledger.db.execute('SELECT count(*) FROM initial_source_boundaries').fetchone()[0]==0
+    assert ledger.db.execute('SELECT count(*) FROM partition_progress').fetchone()[0]==0
+    ledger.initialize_partitions('uuid',[('test',0,3),('test',1,240)])
+    assert ledger.db.execute('SELECT count(*) FROM initial_source_boundaries').fetchone()[0]==2
+    ledger.close()
+
+
+def test_recovery_rejects_broker_commit_regression(tmp_path):
+    w=worker(tmp_path,[0,3])
+    w.identity='uuid'
+    w.ledger.initialize_partitions('uuid',[('test',0,0)])
+    w.flush()
+    with pytest.raises(IntegrityFault,match='regressed'):
+        w.on_assign(assignment_broker(1),[SimpleNamespace(topic='test',partition=0)])
+    w.ledger.close()
 
