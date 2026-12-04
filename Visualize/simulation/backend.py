@@ -18,7 +18,9 @@ from control.runtime_state import SimulationRuntimeState
 from control.command_executor import drain_with_tracking
 from configuration.model_params import get_registry
 from runtime.run_manifest import atomic_write_json, build_and_write_manifest, read_verified_v1_manifest
-from runtime.active_run_registry import ActiveRunRegistry
+from runtime.active_run_registry import ActiveRunRegistry, current_runtime_owner
+from runtime.run_heartbeat import RunHeartbeatWorker
+from runtime.run_lifecycle_reconciler import ensure_reconciler_started, reconcile_before_activation
 from simulation.scenario_manager import SumoScenarioManager
 from simulation.signal_controller import SumoSignalController
 from observation.snapshot_provider import SumoSnapshotProvider
@@ -105,6 +107,9 @@ class SumoBackend:
         self.v1_publishing = v1_publishing
         self.v1_run_registry = None
         self.v1_run_generation = None
+        self.runtime_owner = None
+        self.runtime_owner_id: Optional[str] = None
+        self.heartbeat_worker: Optional[RunHeartbeatWorker] = None
         self.v1_failed_cycle_count = 0
         self.v1_successful_cycle_count = 0
         self.v1_topology_context = None
@@ -250,7 +255,16 @@ class SumoBackend:
             reason = self.v1_topology_context.error if self.v1_topology_context else self._v1_catalog_freeze_error
             raise RuntimeError(f"V1 catalog archive is not ready: {reason}")
         if self.v1_publishing:
-            self.v1_run_registry = ActiveRunRegistry(cfg.ARTIFACTS_DIR / "runs" / "active_run.sqlite3")
+            runs_dir = cfg.ARTIFACTS_DIR / "runs"
+            self.v1_run_registry = ActiveRunRegistry(runs_dir / "active_run.sqlite3")
+            reconcile_before_activation(
+                self.v1_run_registry,
+                runs_dir,
+                new_run_id=self.simulation_run_id,
+                heartbeat_timeout_sec=cfg.RUN_HEARTBEAT_TIMEOUT_SEC,
+            )
+            self.runtime_owner = current_runtime_owner()
+            self.runtime_owner_id = self.runtime_owner.owner_id
             self.v1_run_generation = self.v1_run_registry.next_generation()
         self.run_manifest = build_and_write_manifest(
             registry=reg,
@@ -285,6 +299,8 @@ class SumoBackend:
                 "simulation_step_length": self.behavior_experiment.get("step_length", cfg.SUMO_STEP_LENGTH),
                 "observation_interval_sec": self._cache_interval_sec,
                 "warmup_duration": cfg.WARMUP_SEC,
+                "operational_window_origin": cfg.WARMUP_SEC,
+                "analysis_profile": "short-progressive-v1",
                 "evaluation_start": cfg.WARMUP_SEC, "evaluation_end": cfg.SIM_END_SEC,
                 "planned_cutoff": cfg.SIM_END_SEC, "actual_cutoff_source": "analytics scenario_events.CUTOFF",
                 "status": "MEASUREMENT_ONLY_NOT_EXPERIMENT_ACCEPTANCE",
@@ -375,7 +391,15 @@ class SumoBackend:
                     sumo_command=list(sumo_cmd),
                     runtime_route_files=[dict(path=p, sha256=_sha256_file(Path(p))) for p in routes.split(",")]))
             if self.v1_publishing:
-                self.v1_run_registry.activate(self.run_manifest)
+                self.v1_run_registry.activate(self.run_manifest, owner=self.runtime_owner)
+                log.info(
+                    "Runtime ownership established run=%s generation=%s owner=%s pid=%s started_at=%s",
+                    self.simulation_run_id,
+                    self.v1_run_generation,
+                    self.runtime_owner.owner_id if self.runtime_owner else None,
+                    self.runtime_owner.pid if self.runtime_owner else None,
+                    self.runtime_owner.started_at if self.runtime_owner else None,
+                )
                 self.run_manifest["runStatus"] = "RUNNING"
                 atomic_write_json(run_dir / "run_manifest.json", self.run_manifest)
                 read_verified_v1_manifest(
@@ -384,7 +408,25 @@ class SumoBackend:
                     participants=self._v1_participating_nodes,
                     generation=self.v1_run_generation,
                 )
+                self.heartbeat_worker = RunHeartbeatWorker(
+                    self.v1_run_registry,
+                    self.simulation_run_id,
+                    runtime_owner_id=self.runtime_owner_id,
+                    generation=self.v1_run_generation,
+                    interval_sec=cfg.RUN_HEARTBEAT_INTERVAL_SEC,
+                )
+                self.heartbeat_worker.start()
+                if cfg.RUN_RECONCILER_AUTOSTART:
+                    try:
+                        ensure_reconciler_started(
+                            cfg.ARTIFACTS_DIR / "runs",
+                            interval_sec=cfg.RUN_RECONCILE_INTERVAL_SEC,
+                            heartbeat_timeout_sec=cfg.RUN_HEARTBEAT_TIMEOUT_SEC,
+                        )
+                    except Exception as rec_err:
+                        log.warning("Could not start detached lifecycle reconciler: %s", rec_err)
         except Exception:
+            self.stop_heartbeat()
             if self.v1_publishing and self.v1_run_registry:
                 try:
                     selected = self.v1_run_registry.selected()
@@ -662,11 +704,23 @@ class SumoBackend:
             if analytics_error is not None:
                 raise RuntimeError("Terminal measurements incomplete") from analytics_error
 
+    def stop_heartbeat(self) -> None:
+        worker = getattr(self, "heartbeat_worker", None)
+        if worker is not None:
+            try:
+                worker.stop(timeout=2.0)
+            except Exception as exc:
+                log.warning("Heartbeat worker stop failed: %s", exc)
+            finally:
+                self.heartbeat_worker = None
+
     def set_v1_run_status(self, status: str, *, failed_cycle=None, reason: str | None = None) -> None:
         """Record the run outcome outside the observation-only Kafka topic."""
         if not self.v1_publishing or self.v1_run_registry is None:
             return
+        self.stop_heartbeat()
         run_dir = cfg.ARTIFACTS_DIR / "runs" / self.simulation_run_id
+        evidence = None
         if status == "INCOMPLETE":
             self.v1_failed_cycle_count += 1
             failure = {
@@ -680,9 +734,19 @@ class SumoBackend:
                 "failedCycleCount": self.v1_failed_cycle_count,
             }
             atomic_write_json(run_dir / "v1_failed_cycle.json", failure)
-        self.v1_run_registry.set_status(self.simulation_run_id, status)
+            evidence = failure
+        elif reason:
+            evidence = {"reason": reason}
+        res = self.v1_run_registry.transition_status(
+            self.simulation_run_id,
+            status,
+            runtime_owner_id=getattr(self, "runtime_owner_id", None),
+            generation=getattr(self, "v1_run_generation", None),
+            reason=reason,
+            evidence=evidence,
+        )
         if self.run_manifest is not None:
-            self.run_manifest["runStatus"] = status
+            self.run_manifest["runStatus"] = res.status
             self.run_manifest["failedCycleCount"] = self.v1_failed_cycle_count
             atomic_write_json(run_dir / "run_manifest.json", self.run_manifest)
 

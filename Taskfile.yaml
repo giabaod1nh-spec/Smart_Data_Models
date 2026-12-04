@@ -12,13 +12,13 @@ tasks:
       - docker compose --profile v1-raw --profile v1-bronze --profile v1-silver --profile v1-gold up -d --build
 
   spring:
-    desc: Spring Server — profiles local,analytics, port 8081
+    desc: Spring Server — profiles local,analytics, port 8085
     dir: server
     env:
       PROJECTOR_BASE_URL: http://localhost:8094
     interactive: true
     cmds:
-      - cmd /c mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=local,analytics" "-Dspring-boot.run.arguments=--server.port=8081"
+      - cmd /c mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=local,analytics" "-Dspring-boot.run.arguments=--server.port=8085"
 
   sumo:
     desc: SUMO TraCI runner — Windows
@@ -30,7 +30,7 @@ tasks:
     interactive: true
     platforms: [ windows ]
     cmds:
-      - ./.venv/Scripts/python.exe -m app.traci_runner --gui --no-orion --v1-observations --v1-publish --tccs-measurements --realtime --max-sim-time 3600 --log-level INFO
+      - ./.venv/Scripts/python.exe -m app.traci_runner --gui --no-orion --v1-observations --v1-publish --tccs-measurements --realtime --max-sim-time 420 --log-level INFO
 
   sumo-linux:
     desc: SUMO TraCI runner — Linux/WSL
@@ -42,7 +42,7 @@ tasks:
     interactive: true
     platforms: [ linux ]
     cmds:
-      - ./.venv/bin/python -m app.traci_runner --gui --no-orion --v1-observations --v1-publish --tccs-measurements --realtime --max-sim-time 3600 --log-level INFO
+      - ./.venv/bin/python -m app.traci_runner --gui --no-orion --v1-observations --v1-publish --tccs-measurements --realtime --max-sim-time 420 --log-level INFO
 
   fe:
     desc: React Dashboard — Vite dev server (http://localhost:5173)

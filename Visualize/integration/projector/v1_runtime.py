@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import sqlite3
 from datetime import datetime, timezone
@@ -15,6 +16,7 @@ from integration.projector.v1_orion import PermanentOrionError, RetryableOrionEr
 from integration.projector.v1_projection import DYNAMIC, STATIC, expected_ids, project, static_entities
 from integration.projector.v1_store import V1Store
 from runtime.active_run_registry import manifest_identity
+from runtime.run_lifecycle_reconciler import classify_runtime_liveness
 
 
 class ProjectionFault(RuntimeError):
@@ -77,25 +79,45 @@ class ArchiveResolver:
 class ReadOnlyRunSelector:
     """Read the launcher-owned SQLite registry without writing to its volume."""
 
+    _OPTIONAL_COLUMNS = (
+        "activated_at",
+        "updated_at",
+        "runtime_owner_id",
+        "runtime_pid",
+        "runtime_started_at",
+        "heartbeat_at",
+        "terminated_at",
+        "termination_reason",
+    )
+
     def __init__(self, path: Path) -> None:
         self.path = Path(path)
 
-    def _query(self, sql: str, args: tuple = ()) -> dict | None:
+    def _query(self, sql_builder, args: tuple = ()) -> dict | None:
         if not self.path.is_file():
             raise RetryLater(f"active-run registry unavailable: {self.path}")
         try:
             with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True, timeout=5)) as db:
                 db.row_factory = sqlite3.Row
+                cols = {str(r[1]) for r in db.execute("PRAGMA table_info(runs)").fetchall()}
+                present = [c for c in self._OPTIONAL_COLUMNS if c in cols]
+                sql = sql_builder(present)
                 row = db.execute(sql, args).fetchone()
                 return dict(row) if row else None
         except sqlite3.Error as exc:
             raise RetryLater(f"active-run registry read failed: {exc}") from exc
 
     def selected(self) -> dict | None:
-        return self._query("SELECT r.generation, r.run_id, r.manifest_identity, r.status FROM live_selection s JOIN runs r ON r.generation=s.generation WHERE s.singleton=1")
+        def _sql(extra: list[str]) -> str:
+            base = ["r.generation", "r.run_id", "r.manifest_identity", "r.status"] + [f"r.{c}" for c in extra]
+            return f"SELECT {', '.join(base)} FROM live_selection s JOIN runs r ON r.generation=s.generation WHERE s.singleton=1"
+        return self._query(_sql)
 
     def select_replay(self, run_id: str) -> dict | None:
-        return self._query("SELECT generation, run_id, manifest_identity, status FROM runs WHERE run_id=?", (run_id,))
+        def _sql(extra: list[str]) -> str:
+            base = ["generation", "run_id", "manifest_identity", "status"] + extra
+            return f"SELECT {', '.join(base)} FROM runs WHERE run_id=?"
+        return self._query(_sql, (run_id,))
 
 
 class V1Projector:
@@ -115,10 +137,19 @@ class V1Projector:
         selected = self.selected()
         ready = self.store.latest_ready()
         current = self.store.reconciliation(selected["generation"]) if selected else None
+        timeout_sec = float(os.getenv("RUN_HEARTBEAT_TIMEOUT_SEC", "30.0"))
+        liveness = (
+            classify_runtime_liveness(selected, heartbeat_timeout_sec=timeout_sec)[0]
+            if selected else None
+        )
         return {
             "selectedRunId": selected["run_id"] if selected else None,
             "selectedGeneration": selected["generation"] if selected else None,
             "selectedStatus": selected["status"] if selected else None,
+            "selectedRuntimeLiveness": liveness,
+            "selectedLastHeartbeatAt": selected.get("heartbeat_at") if selected else None,
+            "selectedTerminatedAt": selected.get("terminated_at") if selected else None,
+            "selectedTerminationReason": selected.get("termination_reason") if selected else None,
             "reconciledGeneration": ready["generation"] if ready else None,
             "reconciliationStatus": current["status"] if current else "PENDING",
             "projectionReady": bool(selected and current and current["status"] == "READY" and not self.fault),
@@ -161,15 +192,31 @@ class V1Projector:
             nodes[node] = dict(item, projectionStatus=state)
         applied = sum(p['projectionStatus'] == 'APPLIED' for p in nodes.values())
         state = 'READY' if applied == len(nodes) else 'PARTIAL' if applied else 'WAITING_FOR_OBSERVATION'
-        context = dict(simulationRunId=selected['run_id'], runGeneration=selected['generation'],
-                       status=selected['status'], lifecycleStatus=selected['status'],
-                       projectionStatus='FAULTED' if self.fault else state,
-                       topologyDigest=manifest['topologyDigest'], intersections=nodes, fault=self.fault)
+        timeout_sec = float(os.getenv("RUN_HEARTBEAT_TIMEOUT_SEC", "30.0"))
+        liveness, _, _ = classify_runtime_liveness(selected, heartbeat_timeout_sec=timeout_sec)
+        context = dict(
+            simulationRunId=selected['run_id'],
+            runId=selected['run_id'],
+            runGeneration=selected['generation'],
+            status=selected['status'],
+            lifecycleStatus=selected['status'],
+            runtimeLiveness=liveness,
+            lastHeartbeatAt=selected.get('heartbeat_at'),
+            terminatedAt=selected.get('terminated_at'),
+            terminationReason=selected.get('termination_reason'),
+            projectionStatus='FAULTED' if self.fault else state,
+            topologyDigest=manifest['topologyDigest'],
+            intersections=nodes,
+            fault=self.fault,
+        )
         if intersection_id is not None:
             node = intersection_id.removeprefix('urn:ngsi-ld:Intersection:')
             context.update(nodes.get(node, {'projectionStatus': 'NOT_PARTICIPATING'}))
         # A concurrent selection change must not expose the previous generation.
-        if self.selected() != selected:
+        after = self.selected()
+        if (after is None or after["run_id"] != selected["run_id"]
+                or after["generation"] != selected["generation"]
+                or after["status"] != selected["status"]):
             raise RetryLater('run selection changed during current-run read')
         return context
 

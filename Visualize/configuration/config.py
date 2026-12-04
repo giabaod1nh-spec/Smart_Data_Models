@@ -252,6 +252,17 @@ KAFKA_OUTBOX_DISK_FAULT_BYTES = int(
     os.getenv("KAFKA_OUTBOX_DISK_FAULT_BYTES", str(64 * 1024 * 1024))
 )
 
+# ── Run lifecycle heartbeat & reconciliation ───────────────────────
+RUN_HEARTBEAT_INTERVAL_SEC = max(0.2, float(os.getenv("RUN_HEARTBEAT_INTERVAL_SEC", "5.0")))
+RUN_HEARTBEAT_TIMEOUT_SEC = max(1.0, float(os.getenv("RUN_HEARTBEAT_TIMEOUT_SEC", "30.0")))
+RUN_RECONCILE_INTERVAL_SEC = max(0.5, float(os.getenv("RUN_RECONCILE_INTERVAL_SEC", "10.0")))
+RUN_RECONCILER_AUTOSTART = os.getenv("RUN_RECONCILER_AUTOSTART", "true").lower() in (
+    "1",
+    "true",
+    "yes",
+    "on",
+)
+
 PCU_FALLBACK = float(
     os.getenv("PCU_FALLBACK", str(_REG.export_effective_config().get("unknown_vtype_fallback_pce", 1.0)))
 )

@@ -6,7 +6,7 @@ $urls = @(
   'http://localhost:8094/health',
   'http://localhost:8095/ready',
   'http://localhost:8096/ready',
-  'http://localhost:8081/api/system/health'
+  'http://localhost:8085/api/system/health'
 )
 foreach ($url in $urls) {
   try { "$url -> $((Invoke-WebRequest $url -UseBasicParsing).StatusCode)" }

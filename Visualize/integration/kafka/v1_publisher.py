@@ -36,6 +36,7 @@ class V1DurablePublisher(DurableKafkaPublisher):
     def __init__(self, *, db_path: Path, **kwargs) -> None:
         self.analytics_message_bytes = int(kwargs.pop("analytics_message_bytes",
             os.getenv("V1_ANALYTICS_MESSAGE_BYTES", "750000")))
+        self.runtime_owner_id = kwargs.pop("runtime_owner_id", None)
         if not 2048 <= self.analytics_message_bytes <= 900000:
             raise ValueError("analytics message budget must be 2048..900000 bytes")
         if kwargs.pop("topic", TOPIC) != TOPIC:
@@ -72,7 +73,7 @@ class V1DurablePublisher(DurableKafkaPublisher):
                 participants=tuple(item.intersection_id for item in snap.intersections),
                 generation=int(json.loads(manifest_path.read_text(encoding="utf-8"))["runGeneration"]),
             )
-            registry.assert_publishable(manifest)
+            registry.assert_publishable(manifest, runtime_owner_id=self.runtime_owner_id)
         except (OSError, ValueError, KeyError, TypeError) as exc:
             raise InvalidV1CycleError(f"V1 run package is not ready: {exc}") from exc
         participants = tuple(manifest["participatingIntersectionIds"])

@@ -137,9 +137,28 @@ def health():
     eng = engine
     insertion_stats = None
     source_stats = None
+    run_lifecycle = None
     if eng and hasattr(eng, "runtime") and eng.runtime is not None:
         insertion_stats = dict(getattr(eng.runtime.state, "insertion_stats", {}) or {})
         source_stats = dict(getattr(eng.runtime.state, "source_stats", {}) or {})
+    if eng and getattr(eng, "v1_run_registry", None) is not None and getattr(eng, "simulation_run_id", None):
+        try:
+            from runtime.run_lifecycle_reconciler import classify_runtime_liveness
+
+            row = eng.v1_run_registry.get_run(eng.simulation_run_id)
+            if row is not None:
+                liveness, _, _ = classify_runtime_liveness(row, heartbeat_timeout_sec=cfg.RUN_HEARTBEAT_TIMEOUT_SEC)
+                run_lifecycle = {
+                    "runId": row["run_id"],
+                    "runGeneration": row["generation"],
+                    "status": row["status"],
+                    "runtimeLiveness": liveness,
+                    "lastHeartbeatAt": row.get("heartbeat_at"),
+                    "terminatedAt": row.get("terminated_at"),
+                    "terminationReason": row.get("termination_reason"),
+                }
+        except Exception as exc:
+            log.debug("run_lifecycle health read skipped: %s", exc)
     return {
         "status": "ok" if eng and eng._started else "starting",
         "scenario": eng.current_scenario if eng else None,
@@ -153,6 +172,7 @@ def health():
         "architecture_profile": str(os.getenv("ARCHITECTURE_PROFILE", "none")),
         "insertion_stats": insertion_stats,
         "source_stats": source_stats,
+        "run_lifecycle": run_lifecycle,
     }
 
 

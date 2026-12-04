@@ -30,7 +30,7 @@ from de.bronze.config import ObservationSettings
 from de.silver.metrics import HealthSnapshot, Metrics
 from de.silver.repositories import (
     FactBusinessKeyConflictError, InvalidTargetTableError, SchemaMismatchError, SilverClickHouseRepository,
-    V1_DIRECTION_BATCH_LIMIT, V1_DIRECTION_TABLES,
+    V1_DIRECTION_BATCH_LIMIT, V1_DIRECTION_TABLES, V1_OBSERVATION_FACT_TABLES,
 )
 
 
@@ -417,7 +417,21 @@ class SilverProcessor:
                     continue
                 for obligation in obligations:
                     if obligation["status"] == "FAULT":
-                        raise CheckpointError("frozen V1 obligation has a permanent fault")
+                        # Older code treated processing-time-only differences as
+                        # source corruption. Re-read that exact persisted fact;
+                        # never clear a business conflict or insert a FAULT row.
+                        if (obligation['target_table'] in V1_OBSERVATION_FACT_TABLES
+                                and obligation.get('last_error') == 'V1 same-key content differs in: created_at'):
+                            frozen = json.loads(obligation['expected_json'])
+                            if timed('reconcile_processing_time_fault', self.repo.reconcile_v1_row,
+                                     obligation['target_table'], frozen, replay_run_id=replay_run_id):
+                                verified.append(obligation)
+                                continue
+                        raise CheckpointError(
+                            f"frozen V1 obligation has a permanent fault: "
+                            f"sequence={obligation['source_sequence']} "
+                            f"table={obligation['target_table']} event={obligation['event_id']} "
+                            f"reason={obligation.get('last_error')}")
                     row = json.loads(obligation["expected_json"])
                     target = obligation["target_table"]
                     try:

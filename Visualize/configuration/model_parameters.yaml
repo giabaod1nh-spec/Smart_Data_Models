@@ -290,17 +290,17 @@ sumo_config:
     calibrated: false
     description: "Simulation begin."
   sim_end_sec:
-    value: 3600
+    value: 420
     unit: s
     source_type: SUMO_CONFIG
     calibrated: false
-    description: "Simulation end horizon."
+    description: "Short experiment horizon: 120 s warm-up plus 300 s evaluation."
   warmup_sec:
-    value: 300
+    value: 120
     unit: s
     source_type: DESIGN_DECISION
     calibrated: false
-    description: "Warm-up period declaration."
+    description: "Short experiment warm-up declaration; design choice, not calibrated equilibrium."
   green_duration_fallback_sec:
     value: 42
     unit: s

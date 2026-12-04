@@ -9,6 +9,26 @@ import { getIntersectionDisplayName } from '@/utils/intersectionDisplayName'
 import { DataNotice, MetricStrip, PageHeader, Panel, PanelHeader, StatusPill } from '@/components/operations/OperationalUI'
 import { apiErrorMessage } from '@/utils/apiErrors'
 
+function formatLifecycleLabel(
+  run: { status?: string | null; runtimeLiveness?: string | null; terminationReason?: string | null } | null | undefined,
+  liveStatus: string,
+): string {
+  if (!run?.status) return 'unavailable'
+  if (run.status === 'RUNNING') {
+    if (run.runtimeLiveness === 'UNCERTAIN') return 'RUNNING · liveness uncertain'
+    if (liveStatus !== 'connected') return 'RUNNING · paused / stream idle'
+    return 'RUNNING'
+  }
+  if (run.status === 'STOPPED') return 'STOPPED · intentional shutdown'
+  if (run.status === 'INCOMPLETE') {
+    return run.terminationReason
+      ? `INCOMPLETE · unexpected termination (${run.terminationReason})`
+      : 'INCOMPLETE · unexpected termination'
+  }
+  if (run.status === 'COMPLETE') return 'COMPLETE · finished'
+  return run.status
+}
+
 export function OperationsPage() {
   const navigate = useNavigate()
   const current = useCurrentRun()
@@ -23,7 +43,7 @@ export function OperationsPage() {
     (b.totalVehicleCount ?? -1) - (a.totalVehicleCount ?? -1))
   return <div className="ops-page ops-overview">
     <PageHeader title="Traffic operations" description="Current traffic measurements and separately selected published history. Realtime does not wait for research warm-up." meta={<><StatusPill tone={live.status === 'connected' ? 'healthy' : 'warning'}>TraCI {live.status}</StatusPill><span>Active run: {current.data?.simulationRunId ?? 'none resolved'}</span></>} />
-    <div className="simulation-context"><span>Lifecycle: {current.data?.status ?? 'unavailable'}</span><span>Projection: {current.data?.projectionStatus ?? 'unavailable'}</span><span>Applied coverage: {current.data ? `${ready}/${Object.keys(progress).length} intersections` : 'unknown'}</span><span>Stream clock: {live.simulationTime ?? '—'} s</span></div>
+    <div className="simulation-context"><span>Lifecycle: {formatLifecycleLabel(current.data, live.status)}</span><span>Projection: {current.data?.projectionStatus ?? 'unavailable'}</span><span>Applied coverage: {current.data ? `${ready}/${Object.keys(progress).length} intersections` : 'unknown'}</span><span>Stream clock: {live.simulationTime ?? '—'} s</span></div>
     <MetricStrip metrics={[
       { label: 'Active vehicles', value: stats ? stats.vehicleCount.toLocaleString() : '—', unit: 'veh', icon: <Car size={17} />, meta: 'Readable active vehicles · TraCI frame', unavailable: !stats },
       { label: 'Average speed', value: stats ? stats.averageSpeed.toFixed(2) : '—', unit: 'km/h', icon: <Gauge size={17} />, meta: 'Mean over readable vehicles · TraCI frame', unavailable: !stats },

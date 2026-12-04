@@ -8,6 +8,8 @@ dimensions.
 """
 from __future__ import annotations
 
+import json
+
 from dataclasses import dataclass, fields
 from typing import Any, Dict, Iterable, Mapping, Optional, Sequence
 
@@ -460,23 +462,44 @@ class GoldClickHouseRepository:
                                   parameters=dict(db=self.database, names=sorted(required)))
         if {r[0] for r in found.result_rows} != required:
             raise SchemaMismatchError("Apply migration 010_create_gold_analytics_v1.sql")
+        columns = self.client.query('SELECT name FROM system.columns WHERE database={db:String} '
+            "AND table='gold_analytics_publications_v1' AND name IN ('source_through_batch','metadata_json')",
+            parameters={'db': self.database})
+        if {r[0] for r in columns.result_rows} != {'source_through_batch', 'metadata_json'}:
+            raise SchemaMismatchError('Reapply additive migration 010 for progressive analytical publication')
 
-    def _analytics_marker(self, run, result, state, signature="", rows=0, rows_signature="", reason=""):
+    def _analytics_marker(self, run, result, state, signature="", rows=0, rows_signature="", reason="",
+                          *, through_batch=0, metadata=None):
         # Serialized by the existing Gold OS lock, including completed-run CLI work.
         last = self.client.query(f"SELECT max(revision) FROM {self.database}.gold_analytics_publications_v1 "
                                  "WHERE simulation_run_id={run:String}", parameters={"run": run}).result_rows[0][0]
         revision = int(last or 0) + 1
         self.client.insert(f"{self.database}.gold_analytics_publications_v1",
-            [[run, revision, result, state, signature, rows, rows_signature, reason]],
+            [[run, revision, result, state, signature, rows, rows_signature, reason,
+              through_batch, json.dumps(metadata or {}, sort_keys=True, allow_nan=False)]],
             column_names=["simulation_run_id", "revision", "result_id", "state", "source_signature",
-                          "expected_rows", "rows_signature", "reason"],
+                          "expected_rows", "rows_signature", "reason", "source_through_batch", "metadata_json"],
             settings={"async_insert": 0, "wait_end_of_query": 1})
 
     def revoke_analytics(self, run, reason):
         self._analytics_marker(run, "", "REVOKED", reason=reason)
 
-    def begin_analytics(self, run, result, signature):
-        self._analytics_marker(run, result, "WRITING", signature)
+    def begin_analytics(self, run, result, signature, *, through_batch=0, metadata=None):
+        # Preserve a valid prior snapshot while constructing its replacement.
+        current = self.analytics_snapshot(run)
+        if current and current['status'] == 'PUBLISHED':
+            return
+        self._analytics_marker(run, result, "WRITING", signature,
+                               through_batch=through_batch, metadata=metadata)
+
+    def analytics_snapshot(self, run):
+        found = self.client.query(f"SELECT result_id,publication_status,publication_metadata_json "
+            f"FROM {self.database}.gold_analytics_publication_status_v1 WHERE simulation_run_id={{run:String}}",
+            parameters={'run': run}).result_rows
+        if not found:
+            return None
+        return dict(result_id=_cell(found[0][0]), status=_cell(found[0][1]),
+                    metadata=json.loads(_cell(found[0][2]) or '{}'))
 
     def analytics_is_published(self, run, result):
         found = self.client.query(f"SELECT count() FROM {self.database}.gold_analytics_publication_status_v1 "
@@ -500,18 +523,22 @@ class GoldClickHouseRepository:
             column_names=["simulation_run_id", "result_id", "row_id", "row_hash", "row_payload_json"],
             settings={"async_insert": 0, "wait_end_of_query": 1})
 
-    def publish_analytics(self, run, result, signature, expected_rows):
+    def publish_analytics(self, run, result, signature, expected_rows, *, through_batch=0, metadata=None):
         # Verify the entire logical row set through CH, not physical duplicate counts.
         rows = self.client.query(f"SELECT row_count,rows_signature FROM {self.database}.gold_analytics_result_signatures_v1 "
             "WHERE simulation_run_id={run:String} AND result_id={result:String}",
             parameters=dict(run=run, result=result)).result_rows
         if len(rows) != 1 or rows[0][0] != expected_rows:
             raise IdentityConflictError("Gold row set is incomplete or divergent")
-        current = self.client.query(f"SELECT source_signature FROM {self.database}.gold_analytics_source_signatures_v1 "
-            "WHERE simulation_run_id={run:String}", parameters={"run": run}).result_rows
+        current = self.client.query(f"SELECT lower(hex(SHA256(arrayStringConcat(arraySort(groupUniqArray("
+            "concat(toString(event_id),':',toString(bronze_semantic_revision)))),',')))) "
+            f"FROM {self.database}.silver_analytics_valid_sources_v1 WHERE namespace='live' "
+            "AND simulation_run_id={run:String} AND ({through:UInt64}=0 OR analytics_batch_sequence<={through:UInt64})",
+            parameters={"run": run, "through": through_batch}).result_rows
         if current != [(signature,)]:
             raise IdentityConflictError("ClickHouse source signature differs from verified Silver authority")
-        self._analytics_marker(run, result, "PUBLISHED", signature, expected_rows, rows[0][1])
+        self._analytics_marker(run, result, "PUBLISHED", signature, expected_rows, rows[0][1],
+                               through_batch=through_batch, metadata=metadata)
         if not self.analytics_is_published(run, result):
             raise IdentityConflictError("published Gold SQL boundary failed verification")
 

@@ -10,6 +10,7 @@ import argparse
 import json
 import logging
 import os
+import signal
 import sys
 import threading
 import time
@@ -294,6 +295,83 @@ def _resolve_async_mode(args: argparse.Namespace) -> bool:
     return bool(cfg.ORION_ASYNC_PUBLISH)
 
 
+def _install_shutdown_handlers(
+    shutdown_event: threading.Event,
+    cleanup_done: threading.Event,
+):
+    """Install cross-platform graceful shutdown handlers (SIGINT/SIGTERM/SIGBREAK/CTRL_CLOSE)."""
+    reason_holder: dict[str, Optional[str]] = {"reason": None}
+    previous_handlers: list[tuple[int, object]] = []
+    win_handler_ref = None
+
+    def _request_stop(reason: str) -> None:
+        if reason_holder["reason"] is None:
+            reason_holder["reason"] = reason
+        shutdown_event.set()
+
+    def _on_signal(signum, _frame) -> None:
+        sig_name = signal.Signals(signum).name if signum in signal.Signals._value2member_map_ else str(signum)
+        if shutdown_event.is_set() and signum == signal.SIGINT:
+            raise KeyboardInterrupt
+        log.info("Received %s — initiating graceful shutdown.", sig_name)
+        _request_stop(f"SIGNAL_{sig_name}")
+
+    for sig_name in ("SIGINT", "SIGTERM", "SIGBREAK"):
+        sig = getattr(signal, sig_name, None)
+        if sig is None:
+            continue
+        try:
+            prev = signal.getsignal(sig)
+            signal.signal(sig, _on_signal)
+            previous_handlers.append((sig, prev))
+        except (OSError, ValueError):
+            pass
+
+    if sys.platform == "win32":
+        try:
+            import ctypes
+
+            HandlerRoutine = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_uint)
+            CTRL_EVENTS = {
+                1: "CTRL_BREAK_EVENT",
+                2: "CTRL_CLOSE_EVENT",
+                5: "CTRL_LOGOFF_EVENT",
+                6: "CTRL_SHUTDOWN_EVENT",
+            }
+
+            def _console_ctrl_handler(ctrl_type: int) -> bool:
+                if ctrl_type in CTRL_EVENTS:
+                    name = CTRL_EVENTS[ctrl_type]
+                    log.info("Received Windows %s — requesting graceful shutdown.", name)
+                    _request_stop(name)
+                    if ctrl_type in (2, 5, 6):
+                        cleanup_done.wait(timeout=4.0)
+                    return True
+                return False
+
+            win_handler_ref = HandlerRoutine(_console_ctrl_handler)
+            ctypes.windll.kernel32.SetConsoleCtrlHandler(win_handler_ref, True)
+        except Exception as exc:
+            log.debug("Windows SetConsoleCtrlHandler skipped: %s", exc)
+            win_handler_ref = None
+
+    def _uninstall() -> None:
+        for sig, prev in previous_handlers:
+            try:
+                signal.signal(sig, prev)
+            except (OSError, ValueError):
+                pass
+        if win_handler_ref is not None and sys.platform == "win32":
+            try:
+                import ctypes
+
+                ctypes.windll.kernel32.SetConsoleCtrlHandler(win_handler_ref, False)
+            except Exception:
+                pass
+
+    return reason_holder, _uninstall
+
+
 def run(args: argparse.Namespace) -> int:
     setup_logging(args.log_level or cfg.LOG_LEVEL)
     if getattr(args, "v1_capture_file", None) and not getattr(args, "v1_observations", False):
@@ -518,6 +596,12 @@ def run(args: argparse.Namespace) -> int:
     v1_last_sequence = 0
     v1_run_finished = False
     v1_run_failed = False
+    v1_failure_reason: Optional[str] = None
+    shutdown_event = threading.Event()
+    cleanup_done = threading.Event()
+    shutdown_reason_holder, uninstall_shutdown_handlers = _install_shutdown_handlers(
+        shutdown_event, cleanup_done,
+    )
     pace_realtime = use_gui and not getattr(args, "fast", False)
     if getattr(args, "realtime", False):
         pace_realtime = True
@@ -540,6 +624,7 @@ def run(args: argparse.Namespace) -> int:
                 topic=TOPIC,
                 client_id=f"{cfg.KAFKA_CLIENT_ID}-v1-outbox",
                 producer_id=cfg.KAFKA_PRODUCER_ID,
+                runtime_owner_id=backend.runtime_owner_id,
                 linger_ms=cfg.KAFKA_LINGER_MS,
                 delivery_timeout_ms=cfg.KAFKA_DELIVERY_TIMEOUT_MS,
                 request_timeout_ms=cfg.KAFKA_REQUEST_TIMEOUT_MS,
@@ -582,7 +667,7 @@ def run(args: argparse.Namespace) -> int:
             cfg.VERSION,
         )
 
-        while True:
+        while not shutdown_event.is_set():
             step_wall_start = time.perf_counter()
             sim_t = backend.simulation_time_sec
 
@@ -701,6 +786,12 @@ def run(args: argparse.Namespace) -> int:
                         (time.perf_counter() - step_t0) * 1000.0,
                     )
             except Exception as e:
+                if shutdown_event.is_set():
+                    log.info(
+                        "TraCI interrupted during graceful shutdown (%s) — stopping.",
+                        shutdown_reason_holder["reason"],
+                    )
+                    break
                 msg = str(e).lower()
                 if use_gui and ("connection" in msg or "closed" in msg or "traci" in msg):
                     log.info("SUMO GUI closed by user — stopping.")
@@ -955,9 +1046,13 @@ def run(args: argparse.Namespace) -> int:
                 v1_run_finished = True
                 break
 
-            if not use_gui and not cont and sim_t >= cfg.SIM_END_SEC:
+            if not cont and sim_t >= cfg.SIM_END_SEC:
                 log.info("Simulation ended at t=%.2f", sim_t)
                 v1_run_finished = True
+                break
+
+            if shutdown_event.is_set():
+                log.info("Graceful shutdown requested (%s) — stopping.", shutdown_reason_holder["reason"])
                 break
 
             if pace_realtime and pace_anchor_wall is not None:
@@ -972,11 +1067,15 @@ def run(args: argparse.Namespace) -> int:
 
     except KeyboardInterrupt:
         log.info("Interrupted by user (Ctrl+C).")
+        if shutdown_reason_holder["reason"] is None:
+            shutdown_reason_holder["reason"] = "KEYBOARD_INTERRUPT"
     except Exception as e:
         log.error("Fatal runtime error: %s", e, exc_info=True)
         v1_run_failed = True
+        v1_failure_reason = str(e) or type(e).__name__
         return 1
     finally:
+        backend.stop_heartbeat()
         if backend.analytics is not None and backend.analytics.outbox_mode:
             if v1_run_failed:
                 backend.analytics.collection_errors.append("runtime failed before clean source completion")
@@ -984,24 +1083,57 @@ def run(args: argparse.Namespace) -> int:
                 backend.stop()
             except Exception as exc:
                 v1_run_failed = True
+                v1_failure_reason = v1_failure_reason or str(exc)
                 backend.analytics.source_complete = False
                 backend.analytics.collection_errors.append(str(exc))
                 log.exception("Final analytics source capture failed")
             try:
                 if kafka_outbox is None:
                     raise RuntimeError("V1 analytics Outbox unavailable")
-                kafka_outbox.persist_measurements(backend, terminal=True)
-                if not backend.analytics.source_complete or backend.analytics.accumulator.overflow:
+                has_base = bool(getattr(backend, "_last_successful_v1_cycle", None) or backend.last_v1_cycle)
+                if has_base:
+                    kafka_outbox.persist_measurements(backend, terminal=True)
+                    if not backend.analytics.source_complete or backend.analytics.accumulator.overflow:
+                        v1_run_failed = True
+                else:
                     v1_run_failed = True
             except Exception as exc:
                 v1_run_failed = True
+                v1_failure_reason = v1_failure_reason or str(exc)
                 log.exception("Final analytics Outbox persistence failed: %s", exc)
+        else:
+            try:
+                backend.stop()
+            except Exception as exc:
+                if not v1_run_finished:
+                    v1_run_failed = True
+                    v1_failure_reason = v1_failure_reason or str(exc)
+                log.warning("Backend stop error during shutdown: %s", exc)
         if v1_publish_mode and backend.v1_run_registry and backend.simulation_run_id:
-            selected = backend.v1_run_registry.selected()
-            if selected and selected["run_id"] == backend.simulation_run_id and selected["status"] == "RUNNING":
+            from runtime.active_run_registry import (
+                InvalidLifecycleTransitionError,
+                RuntimeOwnershipError,
+            )
+
+            run_row = backend.v1_run_registry.get_run(backend.simulation_run_id)
+            if run_row and run_row["status"] == "RUNNING":
                 try:
-                    status = "INCOMPLETE" if v1_run_failed else ("COMPLETE" if v1_run_finished else "STOPPED")
-                    backend.set_v1_run_status(status, reason="runtime stopped before completion" if status == "INCOMPLETE" else None)
+                    if v1_run_failed:
+                        status = "INCOMPLETE"
+                        term_reason = v1_failure_reason or "RUNTIME_FAILURE"
+                    elif v1_run_finished:
+                        status = "COMPLETE"
+                        term_reason = "NATURAL_COMPLETION"
+                    else:
+                        status = "STOPPED"
+                        term_reason = shutdown_reason_holder["reason"] or "GRACEFUL_SHUTDOWN"
+                    backend.set_v1_run_status(status, reason=term_reason)
+                except (InvalidLifecycleTransitionError, RuntimeOwnershipError) as exc:
+                    log.warning(
+                        "Lifecycle transition rejected during shutdown run=%s: %s",
+                        backend.simulation_run_id,
+                        exc,
+                    )
                 except Exception as exc:
                     log.error("Could not finalize V1 run status: %s", exc, exc_info=True)
         if publisher is not None:
@@ -1044,6 +1176,8 @@ def run(args: argparse.Namespace) -> int:
             except Exception as e:
                 log.warning("Kafka producer stop failed: %s", e)
         backend.stop()
+        cleanup_done.set()
+        uninstall_shutdown_handlers()
         log.info("Shutdown complete. steps=%d", step_count)
 
     if v1_run_failed:

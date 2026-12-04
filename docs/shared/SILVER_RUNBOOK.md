@@ -136,3 +136,51 @@ Only one live writer per checkpoint namespace. If start fails on lock: ensure no
 ## Evidence retention
 
 Store S4 evidence under `de/artifacts/silver/evidence/` (compose ps, health JSON, smoke JSON, restart checkpoints, replay isolation JSON).
+
+## V1 created_at-only recovery (2026-12-04)
+
+An existing ClickHouse observation fact may predate a reconstructed local
+obligation. The processing `created_at` can differ while all source identifiers,
+hashes, capture time and measurement fields are identical. It is not a new SUMO
+observation or a change to its traffic measurements.
+
+The repository retains the first persisted processing timestamp for only the
+three V1 observation fact tables (intersection, traffic, signal). Full field sets,
+event/run/topology identities, Bronze revision/hash, physical source provenance,
+captured_at and all measurement/payload fields must still agree. Validity,
+invalidation and lifecycle timestamps keep their ordering semantics unchanged.
+
+For a previously FAULTed obligation whose saved error is exactly
+`V1 same-key content differs in: created_at`, recovery re-reads that exact fact.
+It acknowledges it only if it is present and passes those checks. A missing or
+business-conflicting FAULT row is never inserted or cleared. Frozen expected JSON
+and hashes are not rewritten. Existing Kafka and journal cursor rules are reused;
+there is no offset reset, skipped source event or database truncation.
+
+Observed source sequence 17577: the intersection and three signal rows existed
+with first processing time 2026-12-02T11:16:04.534463Z; the corresponding frozen
+obligations used 2026-12-04T06:27:51.253981Z. Read-only comparison found only this
+field different. Three traffic rows were absent and remain normal PENDING work.
+At inspection the checkpoint had 1 FAULT, 9 PENDING and 213012 RECONCILED rows.
+
+After reviewing this fix, rebuild and recreate Silver using the existing profiles
+(a plain restart does not copy changed source into an image):
+
+```powershell
+docker compose --profile v1-raw --profile v1-bronze --profile v1-silver --profile v1-gold up -d --build de-silver-processor de-gold-runtime
+```
+
+This command was not executed during diagnosis. No live state was changed. New
+regression definitions are in `de/tests/silver/test_processing_timestamp_recovery_v1.py`;
+they have not been executed in this follow-up.
+
+## Independent dashboard login / Spring port diagnosis
+
+The local Taskfile, Vite proxy, README and health script select Spring 8085.
+An older Java process was actually started with `--server.port=8081` and responded
+200 on its health endpoint, while Vite login/session requests returned 502 toward
+8085. Silver is not an authentication dependency. Stop the old Spring foreground
+process and run the current `task spring`; confirm Tomcat starts on 8085. Restart
+the frontend with `task fe` if Vite was started before a proxy configuration
+change. Keep `VITE_API_BASE_URL` empty for the same-origin session-cookie flow.
+No user password was changed and no runtime process was restarted during diagnosis.

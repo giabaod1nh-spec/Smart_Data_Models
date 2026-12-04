@@ -83,7 +83,7 @@ pnpm install
 Set-Location ..
 ~~~
 
-Có thể dùng npm.cmd install nếu không dùng pnpm. frontend/.env.local để trống VITE_API_BASE_URL là đúng cho local: Vite proxy /api tới http://localhost:8081 và giữ session cookie.
+Có thể dùng npm.cmd install nếu không dùng pnpm. frontend/.env.local để trống VITE_API_BASE_URL là đúng cho local: Vite proxy /api tới http://localhost:8085 và giữ session cookie.
 
 ## 5. Chạy toàn bộ luồng V1
 
@@ -102,7 +102,7 @@ Các bảng lịch sử, Kafka offset và checkpoint hiện có được giữ l
 task spring
 ~~~
 
-Spring dùng profile `local,analytics`, port **8081**, Projector **http://localhost:8094**.
+Spring dùng profile `local,analytics`, port **8085**, Projector **http://localhost:8094**.
 PostgreSQL phải sẵn sàng theo phần 2. Chưa cần có run hoặc Gold publication để mở ứng dụng.
 
 ~~~powershell
@@ -112,11 +112,27 @@ task sumo
 Task SUMO bật `--v1-observations --v1-publish --tccs-measurements --no-orion`,
 Kafka host `localhost:29092`, tắt hai đường Kafka legacy. Danh sách ngã tư dùng
 cấu hình topology hiện tại; không ép node A/B/C/D khi topology đã thay đổi.
-Task giới hạn **3600 simulation seconds** theo cấu hình evaluation hiện tại.
-Với `--realtime`, thời gian chạy có thể khoảng một giờ hoặc lâu hơn nếu máy chậm.
-Đóng GUI sớm là STOPPED, không tự biến thành một run COMPLETE đủ điều kiện nghiên cứu.
-Muốn chạy ngắn để xem realtime/Diagnostic, dùng cùng lệnh Python trong Taskfile và đổi
-`--max-sim-time`; Official vẫn tuân thủ khoảng evaluation của manifest.
+Task giới hạn **420 simulation seconds**: warm-up **120 s**, đánh giá **[120,420) s**.
+Đây là cấu hình thực nghiệm ngắn phục vụ quan sát, chưa phải thời gian warm-up đã hiệu chuẩn.
+Biến môi trường `WARMUP_SEC`, nếu được đặt trước đó, vẫn ghi đè giá trị mặc định;
+dùng `$env:WARMUP_SEC = "120"` trước `task sumo` để chọn rõ 120 s.
+Với `--realtime`, tổng thời gian khoảng 7 phút hoặc lâu hơn nếu máy chậm.
+Gold công bố cửa sổ 60 s đầu tiên **[120,180) s** khi Silver đã xác nhận đủ nhóm
+message của capture; sau đó thêm cửa sổ khi run còn chạy. FE poll mỗi 15 giây,
+vì vậy cửa sổ xuất hiện sau mốc mô phỏng và thời gian xử lý pipeline.
+Trong Traffic analytics, dùng **Use active run · operational analysis** để chọn
+run hiện tại. Mặc định OPERATIONAL_60; lựa chọn lịch sử đã chọn vẫn được giữ.
+
+Bạn có thể chủ động dừng tại thời điểm mong muốn bằng Ctrl+C trong terminal SUMO.
+Nếu đóng và thu thập cuối run thành công, STOPPED vẫn có kết quả Diagnostic và
+Operational đến cutoff thực tế, bao gồm cửa sổ cuối ngắn hơn 60/300 s.
+Nếu kill tiến trình hoặc mất kết nối trước khi chốt, INCOMPLETE vẫn cho xem phần
+nguồn liên tục đã xác nhận; cửa sổ cuối/capture chưa chứng minh đủ bị loại ra.
+Chọn DIAGNOSTIC để xem dữ liệu trước warm-up; dừng trước 120 s không có cửa sổ
+Operational sau warm-up. KPI toàn chuyến cần TripInfo cuối run, nên chưa có sẽ
+hiện N/A, không phải 0. Official vẫn đợi COMPLETE và đủ khoảng đánh giá đã khai
+báo; dừng sớm không tự trở thành một thực nghiệm Official hoàn tất.
+Thay đổi mặc định chỉ áp dụng cho run mới; manifest của run cũ không bị sửa.
 
 ~~~powershell
 task fe
@@ -166,7 +182,7 @@ task check
 ~~~
 
 Địa chỉ: TraCI 9090; Projector 8094; Raw V1 8097; Bronze V1 8098;
-Silver 8095; Gold 8096; Orion 1026; ClickHouse 8123; Spring 8081; frontend 5173.
+Silver 8095; Gold 8096; Orion 1026; ClickHouse 8123; Spring 8085; frontend 5173.
 `/current-run` trả 204 khi chưa có run, 200 kèm availability khi đã đăng ký,
 503 khi không đọc được authority. Gold readiness không đòi phải có publication.
 

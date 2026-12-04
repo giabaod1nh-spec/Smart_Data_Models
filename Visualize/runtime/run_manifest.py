@@ -218,3 +218,40 @@ def read_verified_v1_manifest(
     if manifest.get("runStatus") not in {"READY", "RUNNING"}:
         raise ValueError("run manifest is not ready")
     return manifest
+
+
+def sync_manifest_status(
+    manifest_path: Path,
+    *,
+    expected_run_id: str,
+    expected_generation: int,
+    expected_identity: str,
+    status: str,
+    failed_cycle_count: Optional[int] = None,
+    terminated_at: Optional[str] = None,
+    termination_reason: Optional[str] = None,
+) -> bool:
+    """Idempotently repair mutable runStatus in run_manifest.json without altering immutable identity."""
+    from runtime.active_run_registry import manifest_identity
+
+    path = Path(manifest_path)
+    if not path.is_file():
+        return False
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    if manifest.get("simulationRunId") != expected_run_id:
+        raise ValueError("manifest simulationRunId mismatch during status sync")
+    if manifest.get("runGeneration") != expected_generation:
+        raise ValueError("manifest runGeneration mismatch during status sync")
+    if manifest_identity(manifest) != expected_identity:
+        raise ValueError("manifest immutable identity mismatch during status sync")
+    changed = False
+    if manifest.get("runStatus") != status:
+        manifest["runStatus"] = status
+        changed = True
+    if failed_cycle_count is not None and manifest.get("failedCycleCount") != failed_cycle_count:
+        manifest["failedCycleCount"] = failed_cycle_count
+        changed = True
+    if not changed:
+        return False
+    atomic_write_json(path, manifest)
+    return True

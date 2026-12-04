@@ -96,6 +96,13 @@ V1_DIRECTION_TABLES = frozenset({
     "silver_traffic_observation_fact_v1",
     "silver_signal_state_fact_v1",
 })
+
+# Processing audit time is not observation identity. Retrying an unchanged
+# Bronze fact after checkpoint reconstruction must retain the first stored time.
+# Never apply this exception to validity/lifecycle/invalidation ordering fields.
+V1_OBSERVATION_FACT_TABLES = V1_DIRECTION_TABLES | frozenset({
+    'silver_intersection_state_fact_v1',
+})
 V1_DIRECTION_BATCH_LIMIT = 16
 QUARANTINE_REPLAY_TABLE = "silver_quarantine_replay"
 LEDGER_TABLE = "silver_processing_ledger"
@@ -207,10 +214,17 @@ def _normalize_v1_cell(name: str, value: Any) -> Any:
 
 
 def verify_v1_content(table: str, actual: dict, expected: dict) -> None:
+    """Check full source/measurement content, retaining first processing metadata.
+
+    created_at on observation facts is ingestion audit time, never SUMO time or
+    capture time. A previously inserted identical fact keeps its original audit
+    timestamp. Field sets, provenance hashes, payloads and captured_at stay strict.
+    """
     differing = sorted(set(actual) ^ set(expected))
     differing.extend(name for name in expected if name in actual and
-        not (table in {"silver_run_dimension_v1", "silver_topology_dimension_v1",
-                       "silver_run_topology_binding_v1"} and name == "created_at") and
+        not ((table in {"silver_run_dimension_v1", "silver_topology_dimension_v1",
+                        "silver_run_topology_binding_v1"} or table in V1_OBSERVATION_FACT_TABLES)
+             and name == "created_at") and
         not (table == "silver_topology_dimension_v1" and name == "catalog_path") and
         _normalize_v1_cell(name, actual[name]) != _normalize_v1_cell(name, expected[name]))
     if differing:
@@ -719,7 +733,7 @@ class SilverClickHouseRepository:
 
     def reconcile_v1_row(self, table: str, expected: Dict[str, Any],
                          *, replay_run_id: Optional[str] = None) -> bool:
-        """Return false for missing; raise on any conflicting same-key content."""
+        """Return false for missing; reject any conflicting same-key source content."""
         from datetime import datetime
 
         if table in FACT_TABLES:
@@ -805,22 +819,54 @@ class SilverClickHouseRepository:
             after = ("", 0)
             while True:
                 sources = self.client.query(f"SELECT event_id,bronze_semantic_revision,analytics_batch_sequence,terminal_json,bronze_change_sequence "
-                    f"FROM {self.database}.silver_analytics_valid_sources_v1 WHERE namespace={{ns:String}} "
+                    f",carrier_simulation_time FROM {self.database}.silver_analytics_valid_sources_v1 WHERE namespace={{ns:String}} "
                     "AND simulation_run_id={run:String} AND (toString(event_id),bronze_semantic_revision)>({eid:String},{rev:UInt64}) "
                     "ORDER BY event_id,bronze_semantic_revision LIMIT 1000",
                     parameters=dict(ns=self.settings.v1_source_namespace, run=run_id, eid=after[0], rev=after[1]))
-                for eid, revision, seq, terminal, change_sequence in sources.result_rows:
+                for eid, revision, seq, terminal, change_sequence, carrier_time in sources.result_rows:
                     eid = _normalize_v1_cell("event_id", eid)
                     current = bronze.current(self.settings.v1_source_namespace, eid)
                     confirmed = silver.execute("SELECT 1 FROM silver_v1_obligation WHERE namespace=? AND source_kind='changes' "
                         "AND source_sequence=? AND target_table=? AND event_id=? AND status='RECONCILED' LIMIT 1",
                         (self.settings.namespace, change_sequence, SOURCE_TABLE, eid)).fetchone()
                     if current is not None and current["state"] == "ACCEPTED" and current["revision"] == revision and confirmed:
-                        valid.append(dict(event_id=eid, revision=revision, sequence=seq, terminal=terminal))
+                        valid.append(dict(event_id=eid, revision=revision, sequence=seq,
+                                          terminal=terminal, carrier_time=float(carrier_time)))
                     after = (eid, revision)
                 if len(sources.result_rows) < 1000:
                     break
         return valid
+
+    def analytics_progress(self, run_id, *, parents=None):
+        """A nonterminal source boundary; never pretends terminal capture is complete.
+
+        Only acknowledged, Bronze-valid batches in an unbroken sequence are used.
+        Carrier time identifies the source boundary; delayed signal closures and
+        other measurement gaps retain the existing metric coverage/PARTIAL rules.
+        """
+        from de.silver.analytics import contiguous_parents
+        import json
+        import math
+        prefix = contiguous_parents(self._analytics_parents(run_id) if parents is None else parents)
+        if not prefix:
+            return dict(status='WAITING_FOR_SILVER', parents=[], safe_time=0., through_batch=0)
+        times = [p.get('carrier_time') for p in prefix]
+        if any(not isinstance(t, (float, int)) or not math.isfinite(t) or t < 0 for t in times):
+            raise ValueError('INVALID_ANALYTICS_CARRIER_TIME')
+        if any(a > b for a, b in zip(times, times[1:])):
+            raise ValueError('REGRESSING_ANALYTICS_CARRIER_TIME')
+        # Several messages can drain one capture. Seeing a later capture proves
+        # the previous capture's whole message group is present. The final empty
+        # terminal marker is the equivalent proof for the last capture group.
+        terminal = json.loads(prefix[-1]['terminal']) if prefix[-1].get('terminal') not in (None, 'null') else None
+        if terminal:
+            safe_time = terminal['actual_cutoff']
+        else:
+            prefix = [p for p in prefix if p['carrier_time'] < times[-1]]
+            safe_time = prefix[-1]['carrier_time'] if prefix else 0.
+        return dict(status='PREFIX_ACKNOWLEDGED' if prefix else 'WAITING_FOR_SILVER',
+                    parents=prefix, safe_time=safe_time,
+                    through_batch=prefix[-1]['sequence'] if prefix else 0, terminal_complete=False)
 
     def read_analytics(self, run_id, family, *, start=None, end=None, limit=1000,
                        after=None, parents=None, overlap=False):

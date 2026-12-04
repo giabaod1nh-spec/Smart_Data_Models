@@ -18,6 +18,10 @@ public class RealtimeMetadata {
     private Long cycleSequence;
     private String observationId;
     private String lifecycleStatus;
+    private String runtimeLiveness;
+    private String lastHeartbeatAt;
+    private String terminatedAt;
+    private String terminationReason;
     private String projectionStatus;
     private String capturedAt;
     private String appliedAt;
