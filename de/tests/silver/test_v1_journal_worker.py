@@ -20,6 +20,7 @@ def test_gapped_page_is_rejected_before_any_materialization(monkeypatch, sequenc
         dict(namespace='live', source_path='bronze', schema_fingerprint='s', bronze_version='v1',
              file_identity=[1, 2], change_high_water=3, invalidation_high_water=0))
     checkpoint = SimpleNamespace(bind_v1_source=lambda *args: None,
+        saved_v1_source=lambda *args: None,
         v1_cursors=lambda *args: dict(change_cursor=0, invalidation_cursor=0),
         pending_v1_obligations=lambda *args: [])
     worker = SimpleNamespace(metrics=Metrics(), settings=SimpleNamespace(namespace='live', v1_source_namespace='live',
@@ -32,6 +33,36 @@ def test_gapped_page_is_rejected_before_any_materialization(monkeypatch, sequenc
     with pytest.raises(SourceVerificationError) as result:
         SilverProcessor.run_v1_journal_pass(worker, reader, None, None, None)
     assert result.value.code == 'CURSOR_GAP'
+
+
+@pytest.mark.parametrize('maximum', [3, 10])
+def test_live_batch_dispatch_respects_invalidation_order_and_total_budget(monkeypatch, maximum):
+    monkeypatch.setattr(processor_module, 'verify_bronze_source', lambda *args, **kwargs: dict(
+        namespace='live', source_path='bronze', schema_fingerprint='s', bronze_version='v1',
+        file_identity=[1, 2], change_high_water=14, invalidation_high_water=1))
+    cursors, calls = dict(change_cursor=0, invalidation_cursor=0), []
+    def page(namespace, kind, after, limit, high_water):
+        key = 'invalidation_sequence' if kind == 'invalidations' else 'change_sequence'
+        return dict(rows=[{key: seq, 'change_type': 'ACCEPTED'}
+            for seq in range(after + 1, min(after + limit, high_water) + 1)])
+    def invalidate(entry, *args):
+        calls.append('invalidation'); cursors['invalidation_cursor'] = entry['invalidation_sequence']
+    def batch(entries, *args):
+        assert entries[0]['change_sequence'] == cursors['change_cursor'] + 1
+        calls.append(len(entries)); cursors['change_cursor'] = entries[-1]['change_sequence']
+        return len(entries)
+    checkpoint = SimpleNamespace(saved_v1_source=lambda *args: None, bind_v1_source=lambda *args: None,
+        pending_v1_obligations=lambda *args: [], v1_cursors=lambda *args: cursors)
+    worker = SimpleNamespace(metrics=Metrics(), checkpoint=checkpoint, settings=SimpleNamespace(
+        namespace='live', v1_bronze_path='bronze', v1_source_namespace='live', v1_replay_run_filter='',
+        destination_mode='main'), process_v1_invalidation=invalidate, process_v1_accepted_batch=batch,
+        process_v1_accepted_change=lambda *args: pytest.fail('batch was not used'),
+        process_v1_conflicted_change=lambda *args: pytest.fail('unexpected conflict'))
+    assert SilverProcessor.run_v1_journal_pass(worker, SimpleNamespace(read_page=page),
+        SimpleNamespace(read_valid_observation_batch=lambda *args: None), None, None,
+        batch_size=10, max_entries=maximum) == maximum
+    assert calls == ['invalidation', maximum - 1]
+    assert cursors == dict(change_cursor=maximum - 1, invalidation_cursor=1)
 
 
 @pytest.mark.parametrize('topology_case', ['valid', 'missing', 'unexpected', 'digest', 'nonparticipant'])
@@ -184,6 +215,7 @@ def test_journal_pass_handles_invalidation_before_changes(monkeypatch, max_entri
     calls = []
     cursors = {"change_cursor": 0, "invalidation_cursor": 0}
     checkpoint = SimpleNamespace(bind_v1_source=lambda *args: None,
+        saved_v1_source=lambda *args: None,
         pending_v1_obligations=lambda *args: [], v1_cursors=lambda *args: cursors)
 
     def page(namespace, kind, after, limit, high_water):

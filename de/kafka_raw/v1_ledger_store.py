@@ -50,6 +50,9 @@ CREATE TABLE IF NOT EXISTS batches(
 CREATE TABLE IF NOT EXISTS integrity_faults(
  raw_ingestion_id TEXT NOT NULL, detail TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS delivery_state ON deliveries(topic,partition_id,state,offset_value);
+-- Health counts must not scan large row_json payloads on the bind mount.
+CREATE INDEX IF NOT EXISTS delivery_confirmed_destination ON deliveries(destination)
+WHERE confirmed_hash IS NOT NULL;
 """)
 
     def initialize_partitions(self, identity, boundaries):

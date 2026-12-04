@@ -768,8 +768,90 @@ class SilverClickHouseRepository:
             raise FactBusinessKeyConflictError("excess physical V1 duplicates")
 
         for values in result.result_rows:
-            verify_v1_content(table, dict(zip(result.column_names, values)), expected_row)
+            self._verify_v1_reconciliation_content(table, dict(zip(result.column_names, values)), expected_row)
         return bool(result.result_rows)
+
+    def _verify_v1_reconciliation_content(self, table, actual, expected):
+        try:
+            verify_v1_content(table, actual, expected)
+        except FactBusinessKeyConflictError as exc:
+            if (table not in {"silver_topology_dimension_v1", "silver_run_topology_binding_v1"}
+                    or str(exc) != "V1 same-key content differs in: catalog_hash"):
+                raise
+            from de.silver.archive_resolver import ArchiveResolver
+
+            proof = tuple(_normalize_v1_cell(name, row[name]) for row, name in (
+                (actual, "catalog_hash"), (expected, "catalog_hash"), (expected, "topology_digest")))
+            proofs = getattr(self, "_catalog_serialization_proofs", set())
+            if proof not in proofs:
+                resolver = ArchiveResolver(Path(self.settings.v1_archive_root))
+                if not resolver.equivalent_catalog_serializations(*proof):
+                    raise
+                proofs.add(proof)
+                self._catalog_serialization_proofs = proofs
+            verify_v1_content(table, dict(actual, catalog_hash=expected["catalog_hash"]), expected)
+
+    def reconcile_v1_rows_batch(self, requests, *, replay_run_id=None):
+        """One bounded HTTP round trip; retain full-row, same-key verification.
+
+        Analytics has additional logical-grain checks and keeps its own reader.
+        The JSON transport includes every physical column and does not deduplicate
+        physical rows, so conflicting retries and extra/missing columns still fail.
+        """
+        import json
+        from datetime import datetime
+        from de.feed_read_budget import evidence_query
+
+        if not 1 <= len(requests) <= 64:
+            raise ValueError('bounded V1 reconciliation batch required')
+        self._guard_mode(replay=replay_run_id is not None)
+        grouped, params = {}, {}
+        for index, (table, expected) in enumerate(requests):
+            if table not in V1_TABLES or table in ANALYTICS_TABLES:
+                raise InvalidTargetTableError(table)
+            row = ({'replay_run_id': replay_run_id, **expected} if replay_run_id is not None else expected)
+            keys = (('replay_run_id',) if replay_run_id is not None else ()) + V1_KEY_COLUMNS[table]
+            if not set(keys) <= set(row):
+                raise ValueError('V1 reconciliation key is incomplete')
+            terms = []
+            for key in keys:
+                kind = ('DateTime64(6)' if key in {'created_at', 'observed_at'} else
+                        'UInt64' if key in {'run_generation', 'bronze_semantic_revision',
+                                          'semantic_revision', 'invalidation_sequence'} else 'String')
+                name = f'p{index}_{key}'
+                value = row[key]
+                if kind == 'DateTime64(6)' and isinstance(value, str):
+                    value = datetime.fromisoformat(value.replace('Z', '+00:00'))
+                params[name] = value
+                terms.append(f'{key}={{{name}:{kind}}}')
+            grouped.setdefault(table, []).append((index, row, keys, '(' + ' AND '.join(terms) + ')'))
+        statements = []
+        for table, entries in grouped.items():
+            physical = table.replace('_v1', '_replay_v1') if replay_run_id is not None else table
+            statements.append(f"(SELECT '{table}' AS target_table, "
+                "formatRowNoNewline('JSONEachRow', *) AS row_json "
+                f"FROM {self.database}.{physical} WHERE " + ' OR '.join(e[3] for e in entries) + ' LIMIT 1001)')
+        result = evidence_query(self.client, ' UNION ALL '.join(statements), parameters=params,
+                                settings={'output_format_json_quote_64bit_integers': 0,
+                                          'output_format_json_quote_denormals': 1})
+        found, counts = [False] * len(requests), {}
+        for table, encoded in result.result_rows:
+            table = _normalize_v1_cell('target_table', table)
+            if table not in grouped:
+                raise FactBusinessKeyConflictError('unexpected V1 table in reconciliation evidence')
+            counts[table] = counts.get(table, 0) + 1
+            if counts[table] > 1000:
+                raise FactBusinessKeyConflictError('excess physical V1 duplicates in table batch')
+            actual = json.loads(encoded)
+            matches = [entry for entry in grouped[table] if all(
+                _normalize_v1_cell(k, actual.get(k)) == _normalize_v1_cell(k, entry[1][k])
+                for k in entry[2])]
+            if not matches:
+                raise FactBusinessKeyConflictError('unexpected V1 key in reconciliation evidence')
+            for index, expected, _keys, _predicate in matches:
+                self._verify_v1_reconciliation_content(table, actual, expected)
+                found[index] = True
+        return found
 
     def reconcile_analytics_rows(self, table, rows, *, replay_run_id=None):
         """Bounded batch lookup also detects record-ID and logical-grain conflicts."""
@@ -826,9 +908,13 @@ class SilverClickHouseRepository:
                 for eid, revision, seq, terminal, change_sequence, carrier_time in sources.result_rows:
                     eid = _normalize_v1_cell("event_id", eid)
                     current = bronze.current(self.settings.v1_source_namespace, eid)
-                    confirmed = silver.execute("SELECT 1 FROM silver_v1_obligation WHERE namespace=? AND source_kind='changes' "
-                        "AND source_sequence=? AND target_table=? AND event_id=? AND status='RECONCILED' LIMIT 1",
-                        (self.settings.namespace, change_sequence, SOURCE_TABLE, eid)).fetchone()
+                    confirmed = silver.execute("SELECT 1 FROM silver_v1_obligation parent WHERE namespace=? AND source_kind='changes' "
+                        "AND source_sequence=? AND target_table=? AND event_id=? AND status='RECONCILED' "
+                        "AND NOT EXISTS (SELECT 1 FROM silver_v1_obligation child WHERE child.namespace=parent.namespace "
+                        "AND child.source_kind=parent.source_kind AND child.source_sequence=parent.source_sequence "
+                        "AND child.status!='RECONCILED' AND child.target_table IN (" +
+                        ','.join('?' for _ in ANALYTICS_TABLES) + ')) LIMIT 1',
+                        (self.settings.namespace, change_sequence, SOURCE_TABLE, eid, *sorted(ANALYTICS_TABLES))).fetchone()
                     if current is not None and current["state"] == "ACCEPTED" and current["revision"] == revision and confirmed:
                         valid.append(dict(event_id=eid, revision=revision, sequence=seq,
                                           terminal=terminal, carrier_time=float(carrier_time)))

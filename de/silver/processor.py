@@ -31,6 +31,7 @@ from de.silver.metrics import HealthSnapshot, Metrics
 from de.silver.repositories import (
     FactBusinessKeyConflictError, InvalidTargetTableError, SchemaMismatchError, SilverClickHouseRepository,
     V1_DIRECTION_BATCH_LIMIT, V1_DIRECTION_TABLES, V1_OBSERVATION_FACT_TABLES,
+    V1_KEY_COLUMNS, verify_v1_content,
 )
 
 
@@ -384,10 +385,20 @@ class SilverProcessor:
         timed = self.metrics.timed
         pending = timed("pending_lookup", self.checkpoint.pending_v1_obligations,
                         self.settings.namespace, limit)
+        pending_count = len(pending)
         replay_run_id = (self.settings.replay_run_id
                          if self.settings.destination_mode == DestinationMode.REPLAY.value else None)
         verified = []
         try:
+            while hasattr(self.repo, 'reconcile_v1_rows_batch'):
+                core = [item for item in pending if item['target_table'] not in ANALYTICS_TABLES][:64]
+                if (len(core) < 2 or any(item['status'] == 'FAULT' for item in core)
+                        or not self._recover_v1_table_batch(core, replay_run_id, verified)):
+                    break
+                handled = {id(item) for item in core}
+                pending = [item for item in pending if id(item) not in handled]
+                if not pending:
+                    return pending_count
             for key, group in groupby(pending, key=lambda row: (
                     row["source_kind"], row["source_sequence"], row["event_id"], row["target_table"])):
                 obligations = list(group)
@@ -427,6 +438,17 @@ class SilverProcessor:
                                      obligation['target_table'], frozen, replay_run_id=replay_run_id):
                                 verified.append(obligation)
                                 continue
+                        if (obligation['target_table'] in {
+                                'silver_topology_dimension_v1', 'silver_run_topology_binding_v1'}
+                                and obligation.get('last_error') == 'V1 same-key content differs in: catalog_hash'):
+                            # Reconcile only after the repository proves both archived
+                            # byte hashes encode identical catalog content. Never insert
+                            # a faulted dimension or rewrite its frozen expectation.
+                            frozen = json.loads(obligation['expected_json'])
+                            if timed('reconcile_catalog_serialization_fault', self.repo.reconcile_v1_row,
+                                     obligation['target_table'], frozen, replay_run_id=replay_run_id):
+                                verified.append(obligation)
+                                continue
                         raise CheckpointError(
                             f"frozen V1 obligation has a permanent fault: "
                             f"sequence={obligation['source_sequence']} "
@@ -449,9 +471,59 @@ class SilverProcessor:
                     verified.append(obligation)
         finally:
             timed("ack_obligations", self.checkpoint.reconcile_v1_obligations, verified)
-        return len(pending)
+        return pending_count
 
-    def materialize_v1_analytics(self, change, current, context):
+    def _recover_v1_table_batch(self, pending, replay_run_id, verified):
+        requests = [(item['target_table'], json.loads(item['expected_json'])) for item in pending]
+        timed = self.metrics.timed
+        try:
+            present = timed('reconcile_table_batch', self.repo.reconcile_v1_rows_batch,
+                            requests, replay_run_id=replay_run_id)
+            if len(present) != len(pending):
+                raise ValueError('incomplete V1 batch accounting')
+        except FactBusinessKeyConflictError:
+            return False  # Existing per-key path records the exact divergent obligation.
+        except Exception as exc:
+            for item in pending:
+                self.checkpoint.record_v1_obligation_failure(item, exc, permanent=False)
+            raise
+        verified.extend(item for item, exists in zip(pending, present, strict=True) if exists)
+        missing = [(item, request) for item, request, exists in zip(pending, requests, present, strict=True)
+                   if not exists]
+        if not missing:
+            return True
+        try:
+            groups = {}
+            for item, (table, row) in missing:
+                key = tuple(row[name] for name in V1_KEY_COLUMNS[table])
+                rows = groups.setdefault(table, {})
+                if key in rows:
+                    verify_v1_content(table, rows[key], row)
+                else:
+                    rows[key] = row
+            for table, rows in groups.items():
+                timed('insert_table_batch', self.repo.insert_v1_rows, table, list(rows.values()), replay_run_id=replay_run_id)
+            visible = timed('reconcile_table_batch_visibility', self.repo.reconcile_v1_rows_batch,
+                            [request for _, request in missing], replay_run_id=replay_run_id)
+            if len(visible) != len(missing):
+                raise ValueError('incomplete V1 visibility accounting')
+        except FactBusinessKeyConflictError:
+            return False
+        except Exception as exc:
+            for item, _ in missing:
+                self.checkpoint.record_v1_obligation_failure(item, exc,
+                    permanent=isinstance(exc, InvalidTargetTableError))
+            raise
+        verified.extend(item for (item, _), exists in zip(missing, visible, strict=True) if exists)
+        if not all(visible):
+            exc = RuntimeError('V1 batch insert is not fully visible')
+            for (item, _), exists in zip(missing, visible, strict=True):
+                if not exists:
+                    self.checkpoint.record_v1_obligation_failure(item, exc, permanent=False)
+            raise exc
+        return True
+
+    def materialize_v1_analytics(self, change, current, context, *, defer_recovery=False):
         event = current["event"]
         if "analytics" not in event["payload"]:
             return
@@ -464,7 +536,7 @@ class SilverProcessor:
             except ValueError as exc:
                 raise CheckpointError(f"INVALID_ANALYTICS_RECORD: {exc}") from exc
             self.checkpoint.freeze_v1_analytics(self.settings.namespace, change["change_sequence"], event["eventId"], rows)
-        while self.checkpoint.pending_v1_obligations(self.settings.namespace, 100):
+        while not defer_recovery and self.checkpoint.pending_v1_obligations(self.settings.namespace, 100):
             self.recover_v1_obligations(100)
 
     def _recover_v1_directions(self, target, obligations, replay_run_id, verified):
@@ -508,7 +580,8 @@ class SilverProcessor:
 
     def process_v1_accepted_change(self, change: dict, bronze_repo: Any,
                                    archive_resolver: Any, lifecycle: Any,
-                                   source_reader: Any = None) -> None:
+                                   source_reader: Any = None, *, defer_recovery=False,
+                                   prepared_current=None) -> Any:
         """Materialize one Bronze ACCEPTED journal entry with durable obligations."""
         if change["change_type"] != "ACCEPTED":
             raise ValueError("expected an ACCEPTED journal entry")
@@ -517,9 +590,10 @@ class SilverProcessor:
         source_namespace = self.settings.v1_source_namespace
         sequence = int(change["change_sequence"])
         cursors = self.checkpoint.v1_cursors(namespace)
-        if sequence != cursors["change_cursor"] + 1:
+        if (sequence != cursors["change_cursor"] + 1 and not
+                (defer_recovery and cursors['change_cursor'] < sequence <= cursors['change_cursor'] + 10)):
             raise CheckpointCasConflictError("V1 change sequence gap")
-        current = timed("bronze_read", bronze_repo.read_valid_observation,
+        current = prepared_current if prepared_current is not None else timed("bronze_read", bronze_repo.read_valid_observation,
             source_namespace, change["event_id"], int(change["revision"]),
             state_path=self.settings.v1_bronze_path)
         if current is None:
@@ -554,9 +628,11 @@ class SilverProcessor:
         context = timed("archive_resolve", archive_resolver.resolve,
                         event["simulationRunId"], event["topologyDigest"])
         timed("archive_validate_event", context.validate_event, event)
-        SilverProcessor.materialize_v1_analytics(self, change, current, context)
+        SilverProcessor.materialize_v1_analytics(self, change, current, context, defer_recovery=defer_recovery)
         from contracts.traffic_observation import is_analytics_only
         if is_analytics_only(event):
+            if defer_recovery:
+                return dict(change=change, current=current, analytics_only=True)
             # Reuse the existing local disposition transaction; a naked cursor
             # advance is correctly rejected by checkpoint integrity checks.
             self.checkpoint.record_v1_replay_skip(namespace, "changes", sequence,
@@ -602,6 +678,8 @@ class SilverProcessor:
                 invalidation_id=None, reason="ACCEPTED", created_at=created_at)))
             timed("freeze_bundle", self.checkpoint.freeze_v1_bundle, namespace, "changes", sequence,
                   change["event_id"], change["revision"], rows)
+        if defer_recovery:
+            return dict(change=change, current=current, analytics_only=False)
         while self.checkpoint.pending_v1_obligations(namespace, 100):
             self.recover_v1_obligations(100)
         if timed("final_bronze_read", bronze_repo.read_valid_observation, source_namespace, change["event_id"],
@@ -609,6 +687,58 @@ class SilverProcessor:
             raise RuntimeError("V1 source transitioned before validity publication")
         timed("finalize_validity", self.checkpoint.finalize_v1_event, namespace, change['event_id'],
               change['revision'], sequence, cursors['generation'])
+
+    def process_v1_accepted_batch(self, changes, bronze_repo, archive_resolver, lifecycle, source_reader):
+        """Freeze a bounded prefix; publish/cursor-CAS each entry in source order.
+
+        Both complete Bronze reads are retained. A fresh authority check directly
+        before each finalization also rejects transitions after the final batch
+        read. Crashes leave the same immutable obligations for ordinary recovery.
+        """
+        if not 2 <= len(changes) <= 10 or any(c['change_type'] != 'ACCEPTED' for c in changes):
+            raise ValueError('accepted batch requires 2..10 consecutive changes')
+        cursor = self.checkpoint.v1_cursors(self.settings.namespace)['change_cursor']
+        if [c['change_sequence'] for c in changes] != list(range(cursor + 1, cursor + len(changes) + 1)):
+            raise CheckpointCasConflictError('V1 batch source sequence gap')
+        current = self.metrics.timed('bronze_read_batch', bronze_repo.read_valid_observation_batch,
+            self.settings.v1_source_namespace, changes, state_path=self.settings.v1_bronze_path)
+        if len(current) != len(changes):
+            raise ValueError('incomplete Bronze batch accounting')
+        staged = []
+        for change, accepted in zip(changes, current, strict=True):
+            if accepted is None:
+                break  # Let the ordinary conflicted-source path handle this entry.
+            staged.append(self.process_v1_accepted_change(change, bronze_repo, archive_resolver,
+                lifecycle, source_reader, defer_recovery=True, prepared_current=accepted))
+        if not staged:
+            return 0
+        while self.checkpoint.pending_v1_obligations(self.settings.namespace, 100):
+            self.recover_v1_obligations(100)
+        selected = [item['change'] for item in staged]
+        final = self.metrics.timed('final_bronze_read_batch', bronze_repo.read_valid_observation_batch,
+            self.settings.v1_source_namespace, selected, state_path=self.settings.v1_bronze_path)
+        if len(final) != len(staged):
+            raise ValueError('incomplete final Bronze batch accounting')
+        for item, accepted in zip(staged, final, strict=True):
+            change = item['change']
+            identity = source_reader.current(self.settings.v1_source_namespace, change['event_id'])
+            if (accepted is None or accepted['bronze_canonical_hash'] != item['current']['bronze_canonical_hash']
+                    or identity is None or identity['state'] != 'ACCEPTED'
+                    or identity['revision'] != change['revision']
+                    or identity['content_hash'] != accepted['bronze_canonical_hash']):
+                raise RuntimeError('V1 source transitioned before batch validity publication')
+            generation = self.checkpoint.v1_cursors(self.settings.namespace)['generation']
+            if item['analytics_only']:
+                self.checkpoint.record_v1_replay_skip(self.settings.namespace, 'changes', change['change_sequence'],
+                    change['event_id'], generation, reason='ANALYTICS_ONLY', evidence=dict(
+                        simulation_run_id=accepted['event']['simulationRunId'],
+                        topology_digest=accepted['event']['topologyDigest'], revision=change['revision'],
+                        content_hash=change['content_hash']))
+            else:
+                self.metrics.timed('finalize_validity', self.checkpoint.finalize_v1_event,
+                    self.settings.namespace, change['event_id'], change['revision'],
+                    change['change_sequence'], generation)
+        return len(staged)
 
     def process_v1_invalidation(self, entry: dict, source_reader: Any,
                                 archive_resolver: Any) -> None:
@@ -742,11 +872,31 @@ class SilverProcessor:
                 expected_sequences = list(range(after + 1, min(after + batch_size, high) + 1))
                 if [row[sequence_key] for row in page['rows']] != expected_sequences:
                     raise SourceVerificationError("CURSOR_GAP", "journal page does not continue cursor")
-                for entry in page["rows"]:
+                batch_handled = set()
+                for entry_index, entry in enumerate(page["rows"]):
+                    if entry[sequence_key] in batch_handled:
+                        continue
                     if max_entries is not None and processed >= max_entries:
                         check_frozen()
                         return processed
                     filter_run = self.settings.v1_replay_run_filter
+                    if (kind == 'changes' and entry['change_type'] == 'ACCEPTED'
+                            and not filter_run and frozen_boundary is None
+                            and hasattr(bronze_repo, 'read_valid_observation_batch')
+                            and self.settings.destination_mode == DestinationMode.MAIN.value):
+                        remaining = 10 if max_entries is None else min(10, max_entries - processed)
+                        candidates = []
+                        for candidate in page['rows'][entry_index:entry_index + remaining]:
+                            if candidate['change_type'] != 'ACCEPTED':
+                                break
+                            candidates.append(candidate)
+                        if len(candidates) >= 2:
+                            count = timed('apply_accepted_batch', self.process_v1_accepted_batch,
+                                candidates, bronze_repo, archive_resolver, lifecycle, source_reader)
+                            if count:
+                                batch_handled.update(c[sequence_key] for c in candidates[:count])
+                                processed += count
+                                continue
                     if filter_run:
                         identity = source_reader.current(source_namespace, entry["event_id"])
                         if identity is None:

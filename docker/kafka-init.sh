@@ -29,11 +29,11 @@ create_or_verify() {
     echo "kafka-init: topic ${topic} exists — verifying"
     desc="$(/opt/kafka/bin/kafka-topics.sh --bootstrap-server "${BOOTSTRAP}" --describe --topic "${topic}")"
     echo "${desc}"
-    echo "${desc}" | grep -q "PartitionCount: ${partitions}" || {
+    echo "${desc}" | grep -Eq "PartitionCount:[[:space:]]*${partitions}([[:space:]]|$)" || {
       echo "kafka-init: FAIL ${topic} partition count mismatch (want ${partitions})" >&2
       exit 1
     }
-    echo "${desc}" | grep -q "ReplicationFactor: 1" || {
+    echo "${desc}" | grep -Eq "ReplicationFactor:[[:space:]]*1([[:space:]]|$)" || {
       echo "kafka-init: FAIL ${topic} replication factor != 1" >&2
       exit 1
     }

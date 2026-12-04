@@ -106,6 +106,58 @@ def test_broker_commit_success_before_ledger_ack_recovers(tmp_path):
     assert w.ledger.get("test",0,0)["state"]=="COMMITTED"
     assert w.ledger.get("test",0,3)["state"]=="COMMITTED"
 
+
+@pytest.mark.parametrize('damage', ['none', 'missing', 'changed'])
+def test_restart_verifies_committed_history_without_rewriting_it(tmp_path, damage):
+    w=worker(tmp_path,[0,3])
+    w.identity='uuid'
+    w.ledger.initialize_partitions('uuid',[('test',0,0)])
+    w.flush()
+    before=[tuple(r) for r in w.ledger.db.execute('SELECT * FROM deliveries ORDER BY offset_value')]
+    commits=list(w.consumer.commits)
+    evidence=w.repo.evidence
+    checked=[]
+    def verify(ids):
+        checked.extend(ids)
+        result=evidence(ids)
+        if damage=='missing': result[ids[0]]=[]
+        if damage=='changed': result[ids[0]][0]['physical_record_hash']='corrupt'
+        return result
+    w.repo.evidence=verify
+    def unexpected_transition(*_args,**_kwargs):
+        pytest.fail('Already committed history must not be rewritten during restart')
+    w.ledger.transition=unexpected_transition
+    try:
+        if damage=='none':
+            w.on_assign(assignment_broker(4),[SimpleNamespace(topic='test',partition=0)])
+            assert w.state=='READY' and w.assigned=={('test',0)}
+        else:
+            with pytest.raises(IntegrityFault,match='BROKER_COMMITTED_UNRECONCILED'):
+                w.on_assign(assignment_broker(4),[SimpleNamespace(topic='test',partition=0)])
+            assert not w.assigned
+        assert len(checked)==2
+        assert w.consumer.commits==commits
+        assert [tuple(r) for r in w.ledger.db.execute('SELECT * FROM deliveries ORDER BY offset_value')]==before
+    finally:
+        w.ledger.close()
+
+
+def test_health_counts_use_confirmed_index_and_exclude_unconfirmed_rows(tmp_path):
+    w=worker(tmp_path,[0,3])
+    try:
+        w.flush()
+        extra=V1RawValidator().classify(V1Record('test',0,9,b'k',b'{}',topic_identity='uuid'))
+        w.ledger.receive_batch([extra],'unconfirmed')
+        query='SELECT destination,count(*) FROM deliveries WHERE confirmed_hash IS NOT NULL GROUP BY destination'
+        expected=w.ledger.db.execute(query).fetchall()
+        assert [(r[0],r[1]) for r in expected]==[('QUARANTINE',2)]
+        plan=' '.join(str(tuple(r)) for r in w.ledger.db.execute('EXPLAIN QUERY PLAN '+query))
+        assert 'delivery_confirmed_destination' in plan
+        full_scan=query.replace('FROM deliveries','FROM deliveries NOT INDEXED')
+        assert [tuple(r) for r in expected]==[tuple(r) for r in w.ledger.db.execute(full_scan)]
+    finally:
+        w.ledger.close()
+
 @pytest.mark.parametrize("committed,low,old_uuid",[(0,0,"changed"),(0,5,"uuid"),(21,0,"uuid")])
 def test_startup_rejects_identity_retention_and_out_of_range(tmp_path,committed,low,old_uuid):
     w=worker(tmp_path,[])

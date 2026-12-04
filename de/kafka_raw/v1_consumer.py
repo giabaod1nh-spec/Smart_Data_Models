@@ -125,7 +125,7 @@ class V1RawKafkaConsumer:
             if old['committed_next_offset'] is not None and committed<old['committed_next_offset']:
                 raise IntegrityFault('broker commit regressed behind durable committed progress')
             if old:
-                rows=self.ledger.db.execute("""SELECT * FROM deliveries
+                rows=self.ledger.db.execute("""SELECT raw_ingestion_id,physical_record_hash,destination,state FROM deliveries
 WHERE topic=? AND partition_id=? AND offset_value<?""",(tp.topic,tp.partition,committed)).fetchall()
                 if committed>(initial['initial_offset'] if initial else 0) and not rows:
                     raise IntegrityFault('broker committed history has no local delivery evidence')
@@ -141,7 +141,12 @@ WHERE topic=? AND partition_id=? AND offset_value<?""",(tp.topic,tp.partition,co
                     raise IntegrityFault("broker commit ahead of persisted safe boundary")
                 verified.append((tp,committed,rows,broker_commit))
         for tp,committed,rows,broker_commit in verified:
-            self.ledger.transition([r['raw_ingestion_id'] for r in rows],'COMMITTED')
+            # Every historical row was verified above. Already acknowledged
+            # deliveries need no rewrite (or reread of their large row_json).
+            # Only a lost local acknowledgement needs the durable transition.
+            unacknowledged=[r['raw_ingestion_id'] for r in rows if r['state']!='COMMITTED']
+            if unacknowledged:
+                self.ledger.transition(unacknowledged,'COMMITTED')
             # Keep NULL until an actual broker commit has been observed. In
             # particular, an empty initialized topic can restart without a commit.
             self.ledger.db.execute('UPDATE partition_progress SET committed_next_offset=? WHERE topic=? AND partition_id=?',

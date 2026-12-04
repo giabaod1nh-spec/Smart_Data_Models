@@ -33,6 +33,8 @@ def test_exact_current_accepted_point_read_and_fail_closed(tmp_path):
         missing_lineage = False
         corrupt_duplicate = False
 
+        def close(self): pass
+
         def query(self, sql, parameters):
             if 'bronze_observations_v1' in sql:
                 assert parameters == dict(ns='live', eid=event['eventId'], rev=1)
@@ -47,9 +49,11 @@ def test_exact_current_accepted_point_read_and_fail_closed(tmp_path):
 
     client = repo._client = Client()
     valid = repo.read_valid_observation('live', event['eventId'], 1, state_path=state)
+    connection = repo._v1_point_db
     assert valid['event'] == event and valid['primary_delivery']['raw_id'] == 'primary'
     assert repo.read_valid_observation('live', event['eventId'], 2, state_path=state) is None
     assert repo.read_valid_observation('other', event['eventId'], 1, state_path=state) is None
+    assert repo._v1_point_db is connection and not connection.in_transaction
     client.missing_lineage = True
     with pytest.raises(RuntimeError, match='mirror'):
         repo.read_valid_observation('live', event['eventId'], 1, state_path=state)
@@ -59,6 +63,9 @@ def test_exact_current_accepted_point_read_and_fail_closed(tmp_path):
         repo.read_valid_observation('live', event['eventId'], 1, state_path=state)
     store.db.execute("UPDATE v1_identity SET state='CONFLICTED',revision=2 WHERE namespace='live'")
     assert repo.read_valid_observation('live', event['eventId'], 1, state_path=state) is None
+    assert repo._v1_point_db is connection and not connection.in_transaction
+    repo.close()
+    assert repo._v1_point_db is None
     store.close()
 
 
@@ -77,6 +84,8 @@ def test_point_read_rejects_transition_during_clickhouse_query(tmp_path):
                bronze_schema_version='v1', bronze_canonical_hash=digest)
 
     class RacingClient:
+        def close(self): pass
+
         def query(self, sql, parameters):
             store.db.execute("UPDATE v1_identity SET state='CONFLICTED',revision=2 "
                              "WHERE namespace='live' AND event_id=?", (event['eventId'],))
@@ -85,4 +94,5 @@ def test_point_read_rejects_transition_during_clickhouse_query(tmp_path):
     repo._client = RacingClient()
     repo.reconcile_v1_outputs = lambda _: []
     assert repo.read_valid_observation('live', event['eventId'], 1, state_path=state) is None
+    repo.close()
     store.close()

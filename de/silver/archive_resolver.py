@@ -67,6 +67,33 @@ class ArchiveResolver:
         self.root = Path(artifacts_root)
         self._last_catalog_digest: tuple[str, str] | None = None
 
+    def equivalent_catalog_serializations(self, first_hash: str, second_hash: str,
+                                          expected_digest: str) -> bool:
+        """Prove a byte-hash difference is serialization only using archived bytes.
+
+        A topology digest alone is insufficient: require both exact file hashes,
+        the complete parsed JSON content, and the expected V1 topology identity.
+        """
+        documents = {}
+        for path in (self.root / "runs").glob("*/network_topology_catalog.json"):
+            try:
+                raw = path.read_bytes()
+            except OSError:
+                continue
+            digest = hashlib.sha256(raw).hexdigest()
+            if digest not in {first_hash, second_hash}:
+                continue
+            try:
+                value = json.loads(raw)
+                if not isinstance(value, dict) or topology_digest(value) != expected_digest:
+                    return False
+            except (UnicodeError, ValueError, TypeError, KeyError):
+                return False
+            documents[digest] = value
+            if first_hash in documents and second_hash in documents:
+                return documents[first_hash] == documents[second_hash]
+        return False
+
     @staticmethod
     def _load(path: Path) -> tuple[dict, str]:
         try:

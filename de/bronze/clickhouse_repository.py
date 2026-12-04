@@ -50,6 +50,8 @@ class BronzeClickHouseRepository:
         self.settings = settings
         self.database = settings.clickhouse_database
         self._client: Any = None
+        self._v1_point_db = None
+        self._v1_point_identity = None
 
     def connect(self) -> None:
         self._client = clickhouse_connect.get_client(
@@ -65,6 +67,10 @@ class BronzeClickHouseRepository:
         )
 
     def close(self) -> None:
+        if self._v1_point_db is not None:
+            self._v1_point_db.close()
+            self._v1_point_db = None
+            self._v1_point_identity = None
         if self._client is not None:
             self._client.close()
             self._client = None
@@ -205,7 +211,74 @@ class BronzeClickHouseRepository:
         finally:
             db.close()
 
-    def read_valid_observation(self, namespace, event_id, expected_revision, *, state_path=None):
+    def read_valid_observation_batch(self, namespace, changes, *, state_path=None):
+        """Bounded fresh CH evidence, then the same per-event authority validator.
+
+        Evidence exists only for this call. A final batch read after Silver's
+        writes repeats both physical reads; no validated envelope is cached.
+        """
+        import sqlite3
+        from pathlib import Path
+        from types import SimpleNamespace
+        from de.feed_read_budget import evidence_query
+
+        if not 1 <= len(changes) <= 10:
+            raise ValueError('Bronze point batch must contain 1..10 changes')
+        keys = [(change['event_id'], int(change['revision'])) for change in changes]
+        if not namespace or any(not eid or revision < 1 for eid, revision in keys):
+            raise ValueError('namespace, event ID and positive revision required')
+        if len(set(keys)) != len(keys):
+            raise ValueError('duplicate Bronze point batch key')
+        path = Path(state_path or self.settings.checkpoint_path).resolve(strict=True)
+        db = sqlite3.connect(path.as_uri() + '?mode=ro', uri=True)
+        try:
+            db.execute('PRAGMA query_only=ON')
+            db.execute('BEGIN')
+            raw_ids = []
+            for eid, revision in keys:
+                row = db.execute('SELECT first_raw_id FROM v1_identity WHERE namespace=? AND event_id=? '
+                                 "AND state='ACCEPTED' AND revision=?", (namespace, eid, revision)).fetchone()
+                if row:
+                    raw_ids.append(row[0])
+        finally:
+            db.close()
+        observations = evidence_query(self.client,
+            f'SELECT * FROM {self.database}.bronze_observations_v1 WHERE namespace={{ns:String}} '
+            'AND (event_id,semantic_revision) IN {keys:Array(Tuple(String,UInt64))} LIMIT 1001',
+            parameters=dict(ns=namespace, keys=keys))
+        deliveries = evidence_query(self.client,
+            f'SELECT * FROM {self.database}.bronze_delivery_dispositions_v1 WHERE namespace={{ns:String}} '
+            'AND raw_ingestion_id IN {ids:Array(String)} LIMIT 1001',
+            parameters=dict(ns=namespace, ids=raw_ids)) if raw_ids else None
+        evidence = {}
+        if (len(observations.result_rows) > 1000 or
+                (deliveries is not None and len(deliveries.result_rows) > 1000)):
+            # Many exact physical retries must not turn a transport batch bound
+            # into a new semantic fault. The original per-key validator reads
+            # and checks the complete evidence for each requested event.
+            return [self.read_valid_observation(namespace, eid, revision, state_path=path)
+                    for eid, revision in keys]
+        def text(value):
+            return value.decode('ascii').rstrip('\0') if isinstance(value, bytes) else value
+        for table, result, requested, columns in (
+            ('bronze_observations_v1', observations, keys, ('event_id', 'semantic_revision')),
+            ('bronze_delivery_dispositions_v1', deliveries, [(rid,) for rid in raw_ids], ('raw_ingestion_id',)),
+        ):
+            if result is None:
+                continue
+            grouped = {key: [] for key in requested}
+            positions = [result.column_names.index(name) for name in columns]
+            for row in result.result_rows:
+                key = tuple(text(row[index]) for index in positions)
+                if key not in grouped:
+                    raise IntegrityFault('unexpected Bronze batch evidence key')
+                grouped[key].append(row)
+            for key, rows in grouped.items():
+                evidence[(table, *key)] = SimpleNamespace(column_names=result.column_names, result_rows=rows)
+        return [self.read_valid_observation(namespace, eid, revision, state_path=path, _evidence=evidence)
+                for eid, revision in keys]
+
+    def read_valid_observation(self, namespace, event_id, expected_revision, *, state_path=None, _evidence=None):
         """Read one current ACCEPTED event with its frozen Bronze output obligations.
 
         The SQLite transaction pins semantic identity while the ClickHouse mirror
@@ -221,9 +294,22 @@ class BronzeClickHouseRepository:
         if not namespace or not event_id or int(expected_revision) < 1:
             raise ValueError('namespace, event ID and positive revision required')
         authority_path = state_path or self.settings.checkpoint_path
-        db = sqlite3.connect(Path(authority_path).resolve().as_uri() + '?mode=ro', uri=True,
-                             isolation_level=None)
-        db.row_factory = sqlite3.Row
+        path = Path(authority_path).resolve(strict=True)
+        stat = path.stat()
+        file_identity = (str(path), stat.st_dev, stat.st_ino)
+        # Reuse only the connection/page cache, never an event or authority
+        # snapshot. Every call starts a fresh transaction and repeats all CH
+        # evidence/content checks and the post-read authority check below.
+        if self._v1_point_db is None or self._v1_point_identity != file_identity:
+            if self._v1_point_db is not None:
+                self._v1_point_db.close()
+            self._v1_point_db = sqlite3.connect(path.as_uri() + '?mode=ro', uri=True,
+                                               isolation_level=None)
+            self._v1_point_db.row_factory = sqlite3.Row
+            self._v1_point_db.execute('PRAGMA query_only=ON')
+            self._v1_point_db.execute('PRAGMA cache_size=-16384')
+            self._v1_point_identity = file_identity
+        db = self._v1_point_db
         try:
             db.execute('PRAGMA query_only=ON')
             db.execute('BEGIN')
@@ -239,10 +325,12 @@ class BronzeClickHouseRepository:
                 raise RuntimeError('accepted observation has no completed primary delivery')
             obligations = json.loads(primary['expected_json'])
             from de.feed_read_budget import evidence_query
-            query = evidence_query(self.client,
-                'SELECT * FROM ' + self.database + '.bronze_observations_v1 '
-                'WHERE namespace={ns:String} AND event_id={eid:String} AND semantic_revision={rev:UInt64}',
-                parameters=dict(ns=namespace, eid=event_id, rev=expected_revision))
+            query = (_evidence or {}).get(('bronze_observations_v1', event_id, expected_revision))
+            if query is None:
+                query = evidence_query(self.client,
+                    'SELECT * FROM ' + self.database + '.bronze_observations_v1 '
+                    'WHERE namespace={ns:String} AND event_id={eid:String} AND semantic_revision={rev:UInt64}',
+                    parameters=dict(ns=namespace, eid=event_id, rev=expected_revision))
             if not query.result_rows:
                 raise RuntimeError('accepted observation mirror or lineage missing')
             remaining = []
@@ -254,7 +342,18 @@ class BronzeClickHouseRepository:
                     self._verify_v1_output_content(table, row, query)
                 else:
                     remaining.append(obligation)
-            if remaining and self.reconcile_v1_outputs(remaining):
+            unresolved = []
+            for obligation in remaining:
+                table, expected = obligation['table'], obligation['row']
+                cached = ((_evidence or {}).get((table, expected.get('raw_ingestion_id')))
+                          if table == 'bronze_delivery_dispositions_v1' else None)
+                if cached is None:
+                    unresolved.append(obligation)
+                elif not cached.result_rows:
+                    raise RuntimeError('accepted observation mirror or lineage missing')
+                else:
+                    self._verify_v1_output_content(table, expected, cached)
+            if unresolved and self.reconcile_v1_outputs(unresolved):
                 raise RuntimeError('accepted observation mirror or lineage missing')
             event = None
             for values in query.result_rows:
@@ -292,7 +391,6 @@ class BronzeClickHouseRepository:
         finally:
             if db.in_transaction:
                 db.execute('ROLLBACK')
-            db.close()
 
     def verify_tables(self) -> bool:
         for table in (
