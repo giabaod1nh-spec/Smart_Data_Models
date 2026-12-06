@@ -33,8 +33,7 @@ def test_state_builder_dimensions():
     sb = StateBuilder(cfg)
     snap = {
         "phase": "NS_GREEN",
-        "phase_remaining": 20,
-        "green_duration": 42,
+        "phase_elapsed": 20,
         "directions": {
             d: {
                 "queue_length_vehicles": 5,
@@ -48,4 +47,7 @@ def test_state_builder_dimensions():
     assert local.shape == (17,)
     full = sb.full_observation("B", snap, [], cooperative=True)
     assert full.shape == (cfg.state_dim,)
-    assert np.all(full[-24:] == 0)  # padded neighbors when no messages
+    blocks = full[17:].reshape(cfg.max_neighbors, cfg.neighbor_block_dim)
+    assert blocks[0, 11] == 1  # known neighbor, missing data
+    assert blocks[0, 12] == 0
+    assert np.all(blocks[-1] == 0)  # no neighbor in this slot

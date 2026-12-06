@@ -68,8 +68,10 @@ class ScenarioDemandActuator:
     A source keeps its existing route even if it travels through other nodes.
     """
 
-    def __init__(self, seed: int = 42):
+    def __init__(self, seed: int = 42, *, stochastic: bool = False):
         self.seed = int(seed)
+        self.stochastic = bool(stochastic)
+        self._intensity = 1.0
         self.measurement_sink = None  # Passive opt-in lifecycle observer.
         self.profile_id: str = "normal"
         self.default_profile_id: str = "normal"
@@ -115,6 +117,20 @@ class ScenarioDemandActuator:
             "pending_total": 0,
             "scheduled_total": 0,
         }
+
+    @property
+    def intensity(self) -> float:
+        """Scale profile-minus-baseline demand; preserve baseline ownership."""
+        return self._intensity
+
+    @intensity.setter
+    def intensity(self, value: float) -> None:
+        value = float(value)
+        if not math.isfinite(value) or value < 0:
+            raise ValueError("Demand intensity must be finite and non-negative")
+        self._intensity = value
+        if self._buckets:
+            self._rebuild_buckets(active_profile=self.profile_id, scope=None)
 
     def set_profile(
         self,
@@ -203,7 +219,7 @@ class ScenarioDemandActuator:
                 raise ValueError(
                     f"Reject profile mix: {sid} target {tgt_f} < baseline {base}"
                 )
-            delta = tgt_f - base
+            delta = (tgt_f - base) * self.intensity
             interval = 3600.0 / delta if delta > 0 else 1e9
             bucket = SourceBucket(
                 source_id=sid,
@@ -295,11 +311,13 @@ class ScenarioDemandActuator:
                 if not public_delta and not self._baseline_owned:
                     continue
                 key = (sid, public_delta)
-                clock = self._clocks.setdefault(key, ArrivalClock(f"{self.seed}:{sid}:{public_delta}", policy.get("arrival_model", "uniform")))
+                clock = self._clocks.setdefault(key, ArrivalClock(f"{self.seed}:{sid}:{public_delta}", "poisson" if self.stochastic else policy.get("arrival_model", "uniform")))
                 profile = self._profiles.get(key)
                 od = self._od_by_source.get(sid, self._od)
                 if od is not None:
                     profile = od.rate_profile(sid, baseline, public_delta)
+                if profile and public_delta:
+                    profile = [(start, value * self.intensity) for start, value in profile]
                 due = clock.advance_profile(end, profile) if profile else clock.advance(end, rate)
                 for scheduled in due:
                     self._seq += 1
@@ -567,6 +585,8 @@ class ScenarioDemandActuator:
                 "inserted": b.inserted,
                 "failed": b.failed,
                 "pending": b.pending,
+                "overdue_seconds": round(max((self._clock - request.scheduled_departure
+                    for request in self._queues.get(sid, ()) if request.public_delta), default=0.0), 3),
             }
             for sid, b in self._buckets.items()
         }

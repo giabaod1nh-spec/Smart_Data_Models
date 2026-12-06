@@ -43,10 +43,16 @@ class SumoBackend:
         v1_publishing: bool = False,
         behavior_experiment: Optional[dict] = None,
         analytics_measurements: bool = False,
+        seed: Optional[int] = None,
+        demand_seed: Optional[int] = None,
+        stochastic_demand: bool = False,
+        trip_metrics: bool = False,
     ):
         if v1_publishing and not v1_observations:
             raise ValueError("V1 publishing requires V1 observation generation")
         self.sumo_config = cfg.SUMO_CONFIG if sumo_config is None else sumo_config
+        self.sumo_seed = cfg.SIM_SEED if seed is None else int(seed)
+        self.demand_seed = demand_seed
         self.use_gui = cfg.SUMO_GUI if use_gui is None else use_gui
         nodes = publish_nodes or cfg.PUBLISH_NODES
         for n in nodes:
@@ -61,7 +67,7 @@ class SumoBackend:
         self._runtime_state = SimulationRuntimeState.STOPPED
         self.command_registry = None
         self.commands = CommandQueue()
-        self.trips = TripCollector()
+        self.trips = TripCollector(detailed=trip_metrics)
         self.analytics_measurements = analytics_measurements
         self.analytics = None
 
@@ -131,11 +137,12 @@ class SumoBackend:
         self.run_manifest: Optional[dict] = None
         self.runtime = NetworkRuntimeController(
             self.publish_nodes,
+            demand_seed=demand_seed, stochastic_demand=stochastic_demand,
             **({"catalog": json.loads(self._v1_runtime_catalog_bytes)} if self._v1_runtime_catalog_bytes else {}),
         )
         self.control_mode = "FIXED"
         # Cooperative DQN controller (AI_Control_Traffic_Light) — lazy-loaded on
-        # first switch to ADAPTIVE because it pulls in TensorFlow.
+        # first switch to ADAPTIVE; fixed mode does not load model checkpoints.
         self._rl_controller = None
         self.runtime.set_control_mode("FIXED")
         for sig in self.signals.values():
@@ -271,11 +278,11 @@ class SumoBackend:
             artifacts_root=cfg.ARTIFACTS_DIR,
             simulation_run_id=self.simulation_run_id,
             scenario=self.runtime.state.demand_profile_id,
-            sumo_seed=cfg.SIM_SEED,
-            python_random_seed=cfg.SIM_SEED,
+            sumo_seed=self.sumo_seed,
+            python_random_seed=self.sumo_seed,
             allow_missing_manifest=allow_missing and not self.v1_publishing,
             network_hash_mismatch_mode=os.getenv("NETWORK_HASH_MODE", "compat"),
-            demand_seed=int(reg.insertion_policy().get("demand_seed", cfg.SIM_SEED)),
+            demand_seed=self.demand_seed if self.demand_seed is not None else int(reg.insertion_policy().get("demand_seed", cfg.SIM_SEED)),
             control_mode=self.control_mode,
             topology_hash=topo_hash,
             topology_digest=(self.v1_topology_context.topology_digest
@@ -322,7 +329,7 @@ class SumoBackend:
             reg.schema_version,
         )
 
-        sumo_cmd = [binary, "-c", config_path, "--start", "--seed", str(cfg.SIM_SEED)]
+        sumo_cmd = [binary, "-c", config_path, "--start", "--seed", str(self.sumo_seed)]
         from actuators.demand_inputs import runtime_route_files
         from configuration.vehicle_behavior import behavior_config
         experiment = self.behavior_experiment
@@ -342,7 +349,7 @@ class SumoBackend:
         self.runtime.demand._baseline_owned = True
         if not self.use_gui:
             sumo_cmd.append("--quit-on-end")
-        if os.getenv("SUMO_STEP_LENGTH"):
+        if os.getenv("SUMO_STEP_LENGTH") and "step_length" not in experiment:
             sumo_cmd.extend(["--step-length", str(cfg.SUMO_STEP_LENGTH)])
 
         if self.analytics_measurements:
@@ -1040,11 +1047,11 @@ class SumoBackend:
 
         if mode == "ADAPTIVE":
             controller = self._get_rl_controller()
+            # Validate/load checkpoints before publishing an ADAPTIVE state.
+            # An unavailable model must leave the current controller active.
+            controller.enable(self)
             self.runtime.set_control_mode(mode)
             self.control_mode = mode
-            # Agents hold phases via the manual-hold machinery and act each
-            # decision interval from backend.step().
-            controller.enable(self)
             self._invalidate_caches()
             self.request_publish_asap()
             return
@@ -1072,7 +1079,7 @@ class SumoBackend:
         self.request_publish_asap()
 
     def _get_rl_controller(self):
-        """Lazy import — TensorFlow only loads when ADAPTIVE is first enabled."""
+        """Load the NumPy DQN controller only when ADAPTIVE is first enabled."""
         if self._rl_controller is None:
             import sys
 

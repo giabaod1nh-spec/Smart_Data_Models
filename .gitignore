@@ -85,3 +85,7 @@ htmlcov/
 ###############################################################################
 .DS_Store
 Thumbs.db
+
+# RL experiment checkpoints and smoke evidence are local outputs.
+AI_Control_Traffic_Light/models/experiments/
+AI_Control_Traffic_Light/models/logs/

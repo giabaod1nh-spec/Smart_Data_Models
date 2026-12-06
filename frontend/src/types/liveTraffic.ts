@@ -111,5 +111,5 @@ export interface LiveGlobalMetrics {
   globalReward?: number
   spillbackPenalty?: number
   averageQueue?: number
-  averageWaitingTime?: number
+  averageWaitingVehicles?: number
 }
