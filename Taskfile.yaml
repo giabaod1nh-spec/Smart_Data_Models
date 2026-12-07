@@ -27,16 +27,11 @@ tasks:
       - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-shared-stack.ps1
 
   sumo:
-    desc: SUMO TraCI runner — Windows
-    dir: Visualize
-    env:
-      KAFKA_BOOTSTRAP_SERVERS: localhost:29092
-      KAFKA_OUTBOX_ENABLED: 'false'
-      KAFKA_PUBLISH_ENABLED: 'false'
+    desc: SUMO FIXED using the Docker stack's shared run authority — Windows
     interactive: true
     platforms: [ windows ]
     cmds:
-      - ./.venv/Scripts/python.exe -m app.traci_runner --gui --no-orion --v1-observations --v1-publish --tccs-measurements --realtime --max-sim-time 420 --log-level INFO
+      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-shared-sumo.ps1
 
   sumo-linux:
     desc: SUMO TraCI runner — Linux/WSL
@@ -63,6 +58,19 @@ tasks:
     interactive: true
     cmds:
       - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-shared-sumo.ps1 -ControlMode ADAPTIVE
+
+  experiment:check:
+    desc: Validate the official comparison configuration and trained checkpoints without running SUMO
+    platforms: [ windows ]
+    cmds:
+      - ./Visualize/.venv/Scripts/python.exe scripts/run_official_comparison.py --validate-only
+
+  experiment:pair:
+    desc: Run Fixed then Adaptive to 420 seconds and verify their published OFFICIAL comparison
+    platforms: [ windows ]
+    interactive: true
+    cmds:
+      - ./Visualize/.venv/Scripts/python.exe scripts/run_official_comparison.py
 
   fe:
     desc: React Dashboard — Vite dev server (http://localhost:5173)

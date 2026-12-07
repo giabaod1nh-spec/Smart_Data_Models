@@ -9,6 +9,7 @@ import { at, samePublication, text, type Purpose } from '@/types/research'
 import { DataNotice, PageHeader, Panel, PanelHeader } from '@/components/operations/OperationalUI'
 import { CohortEvidence, MetricSummary, MetricValue, PublicationNotice, PurposeBanner, RunEvidence, RunOptions } from '@/components/analytics/ResearchUI'
 import '@/styles/research.css'
+import { ResearchComparison } from '@/components/analytics/ResearchComparison'
 
 export function ResearchExperimentsPage() {
   const catalog = useResearchRuns()
@@ -81,16 +82,7 @@ export function ResearchExperimentsPage() {
     </div>
       {!fixed || !adaptive ? <DataNotice state="empty" title="A compatible pair is not available" description="Select an actual Fixed-Time and Adaptive run with complete official evaluation, matching demand, network, routes, seeds, measurement and cutoff policies. A single diagnostic run cannot establish an improvement." /> : comparison.isLoading ? <DataNotice state="loading" title="Checking experimental compatibility" description="The backend checks required evidence before comparing published values." /> : comparison.isError ? <DataNotice state="error" title="Comparison query unavailable" description="Refresh both runs and verify analytical publication readiness." /> : !comparisonCurrent ? <DataNotice state="warning" title="Comparison publication changed" description="Waiting for backend validation of the current revisions. Previous comparison values are hidden." /> : comparison.data && !comparison.data.compatible ? <div className="research-comparison-blocked"><h3>Official comparison is unavailable</h3><ul>{comparison.data.reasons.map((r, i) => <li key={i}>{r}</li>)}</ul></div> : comparison.data?.compatible && <>
         {comparison.data.warnings.map(w => <DataNotice key={w} state="warning" title="Interpretation requires care" description={w} />)}
-        <div className="research-cohort">{[['Fixed-Time', comparison.data.fixedCohort], ['Adaptive', comparison.data.adaptiveCohort]].map(([label, counts]) => <div key={String(label)}><strong>{String(label)}</strong><span>Requested {text(at(counts, 'requested_vehicles'))} · completed {text(at(counts, 'completed_trips'))} · unfinished {text(at(counts, 'unfinished_trips'))}</span></div>)}</div>
-        <div className="research-comparison-bars">{comparison.data.metrics.map(m => {
-          const max = Math.max(typeof m.fixed.value === 'number' ? m.fixed.value : 0, typeof m.adaptive.value === 'number' ? m.adaptive.value : 0, 1)
-          return <div key={m.metric}><h3>{LABELS[m.metric]}</h3><small>{m.unit}</small>
-            {[['Fixed-Time', m.fixed, 'fixed'], ['Adaptive', m.adaptive, 'adaptive']].map(([label, metric, style]) => {
-              const value = typeof metric === 'object' && metric !== null ? metric : m.fixed
-              return <div className="research-comparison-line" key={String(label)}><span>{String(label)}</span><div><i className={String(style)} style={{ width: `${typeof value.value === 'number' ? value.value / max * 100 : 0}%` }} /></div><MetricValue compact name={m.metric} metric={value} /></div>
-            })}<p>{m.improvementPct === null ? m.reason : `${m.improvementPct.toFixed(2)}% relative improvement`}</p>
-          </div>
-        })}</div>
+        <ResearchComparison comparison={comparison.data} />
       </>}
     </Panel>
     <Panel><PanelHeader title="Six-condition experiment readiness" description="Actual available strategy/condition combinations; no synthetic experiments" /><div className="research-condition-list">{CONDITIONS.map(c => {

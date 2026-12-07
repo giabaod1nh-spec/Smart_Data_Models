@@ -32,4 +32,8 @@ class ResearchAnalyticsControllerTest {
     @Test @WithMockUser(roles="ADMIN") void missingRouteIsNotAnInternalServerError() throws Exception {
         mvc.perform(get("/api/analytics/not-a-route")).andExpect(status().isNotFound());
     }
+    @Test @WithMockUser(roles="ADMIN") void exposesComparisonPolicyBeforeAnExpensiveRun() throws Exception {
+        mvc.perform(get("/api/analytics/comparison-policy")).andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.routeGenerationPolicy").value("deterministic-runtime-preparation-v1"));
+    }
 }

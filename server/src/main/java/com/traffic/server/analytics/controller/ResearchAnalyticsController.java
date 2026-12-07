@@ -12,6 +12,10 @@ import org.springframework.web.bind.annotation.*;
 public class ResearchAnalyticsController {
     private final ResearchAnalyticsService service;
     public ResearchAnalyticsController(ResearchAnalyticsService service) {this.service=service;}
+    @GetMapping("/comparison-policy")
+    public ApiResponse<java.util.Map<String,String>> comparisonPolicy() {
+        return ApiResponse.success(java.util.Map.of("routeGenerationPolicy",ResearchAnalyticsService.ROUTE_PROVENANCE_POLICY));
+    }
     @GetMapping("/runs")
     public ApiResponse<ResearchAnalyticsService.RunList> runs(@RequestParam(defaultValue="0") int page) {return ApiResponse.success(service.runs(page));}
     @GetMapping("/runs/{runId}")

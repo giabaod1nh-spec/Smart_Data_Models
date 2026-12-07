@@ -140,3 +140,98 @@ files were edited.
   (fixed/cooperative), but 33 versus 32 completed trips. Its 120-second duration,
   20-second warm-up, 0.1-second step and single seed do not establish superiority
   or represent an Official TCCS comparison. No longer runs or retraining occurred.
+
+## Full comparison preparation and route seed applicability
+
+`route_generation_seed` is not populated by this runtime because preparing its
+route files is deterministic: `actuators.demand_inputs.runtime_route_files` removes
+baseline-owned flows and applies configured vehicle behavior without random
+sampling. `ScenarioDemandActuator._pick_route_vtype` separately derives OD/type
+choices from its real `demand_seed`, source ID and request sequence; SUMO's own
+randomness uses `sumo_seed`. Assigning an arbitrary value to the unused route
+generation seed would misstate provenance.
+
+New manifests therefore retain the null seed and add `route_generation` evidence:
+the explicit deterministic method, NOT_APPLICABLE seed applicability, hashes of
+the actual runtime route bytes, route-preparer and demand-actuator implementation
+hashes, actual demand seed and stochastic-demand flag. Preparation occurs before
+the manifest identity is frozen. No old manifest or publication is rewritten.
+
+The comparison policy accepts a missing route seed only when both runs contain
+this complete, matching deterministic evidence. Two legacy nulls remain unknown;
+different prepared routes or demand identities remain incompatible. Full OFFICIAL
+intervals, matching cutoff, network, demand, composition and measurement settings
+are still required. A read-only `/api/analytics/comparison-policy` endpoint lets
+the launcher reject an outdated Spring process before starting expensive runs.
+
+`task experiment:check` performs preflight only. `task experiment:pair` runs a new
+420-second FIXED/ADAPTIVE pair, with common warm-up 120 s and step 0.01 s, saves
+checkpoint hashes and run IDs, waits for published OFFICIAL results, checks the
+comparison endpoint and prints a Dashboard URL selecting the exact new pair.
+`scripts/run_official_comparison.py --resume <evidence directory>` continues
+publication checks without repeating completed simulations. No traffic parameters
+or model weights are retuned. Restart Spring before using these commands.
+
+For this change the user requested code fixes and commands only. Validation used
+route-file preparation, manifest tests, launcher mocks and Spring tests; **no new
+SUMO simulation or 420-second pair was run**. End-to-end acceptance of the full pair
+remains pending the user's run. Existing short-run evidence above remains a
+separate integration check.
+
+## Recovery of a retained archive blocking the full pair
+
+The user's full Fixed run `f9a224d5-0218-41b1-9de3-807356f2ada1` completed 420 s
+and acknowledged all 2,103 messages. Silver was blocked earlier in the ordered
+journal by run `a4be88e3-1736-4943-b10d-e1b5d01cbdf4`, whose complete archive and
+generation-2 registry row existed only in the experiment's local artifact root.
+
+The complete historical run directory and a consistent SQLite backup of its
+original terminal registry were restored to the Docker-mounted archive. File
+hashes, immutable manifest identity, original generation/status and container-side
+archive resolution were verified before accepting recovery. The shared live
+registry, source offsets and frozen obligations were not rewritten. Recovery
+evidence is in `Visualize/artifacts/official-comparisons/20261207T084754Z/`.
+
+On Windows, `task sumo` now uses the same shared-authority launcher as
+`task sumo-shared`, preventing another checkout-local publisher from creating
+records whose archive is invisible to the shared consumers. Publication polling
+now prints a processor-progress heartbeat and retries temporary 429/502/503/504
+or connection failures without repeating a completed simulation. Authentication
+and other non-retryable HTTP failures still stop explicitly. Launcher regressions
+cover the heartbeat, temporary API failure and authentication behavior.
+
+Recovery verification: Bronze/Silver/Gold all reached journal position 34221,
+both processors became READY and backlog reached zero. Fixed run `f9a224d5...`
+published revision 123 with `official_evaluation_status=AVAILABLE`, actual cutoff
+420 s and matching OFFICIAL evaluation/network windows [120,420). Authenticated
+Spring requests returned 200 for both datasets. Waiting, travel, throughput and
+completion metrics are AVAILABLE; spatial queue retains its original PARTIAL
+quality (`QUEUE_ENVELOPE_CENSORED_OR_LOWER_BOUND`). Evidence is saved as
+`fixed-official-after-recovery.json` and `fixed-official-kpis-after-recovery.json`.
+The original comparison launcher had exited during recovery; it can continue the
+saved pair with `--resume` without repeating the completed Fixed run. No new SUMO
+simulation was started by the recovery work.
+
+## Long-run session recovery and completed pair
+
+Adaptive `ff7f76ef-8f49-4ac5-baed-692b80ee46d1` completed 420 s on the user's run,
+then the launcher received HTTP 401 when querying publication. A fresh session
+read its OFFICIAL result successfully. `SpringSession` now refreshes credentials
+once on a 401 GET within the configured `/api/` origin, then retries that read
+once. Bad login or a second 401 still fails. It never retries control mutations,
+sends credentials to other origins or changes server authentication policy.
+
+`--resume <saved pair> --results-only` requires both run manifests to be COMPLETE
+with their expected modes and cannot start a missing run. Collection was completed
+using this mode; no simulation was repeated. The saved comparison API response has
+`compatible=true`, empty incompatibility reasons, Fixed revision 123 and Adaptive
+revision 57. Both have OFFICIAL metrics for [120,420) s. Waiting, travel, throughput
+and completion are AVAILABLE; queue is PARTIAL for both, with the original quality
+warning retained. `comparison.json` and `dashboard-url.txt` are saved in
+`Visualize/artifacts/official-comparisons/20261207T084754Z/`.
+
+All 16 launcher tests passed, including bounded re-login, credential failure,
+second-401 termination, origin/mutation restrictions and results-only no-rerun
+behavior. Live authentication recovery was also verified against Spring using a
+session without cookies. This one scenario/seed pair supports a paired result,
+not general policy-superiority conclusions.

@@ -15,6 +15,7 @@ import static com.traffic.server.analytics.repository.ClickHouseResearchReposito
 @Service
 @ConditionalOnProperty(name="app.analytics.enabled",havingValue="true")
 public class ResearchAnalyticsService {
+    public static final String ROUTE_PROVENANCE_POLICY = "deterministic-runtime-preparation-v1";
     private final ClickHouseResearchRepository repo;
     public static final Set<String> PURPOSES=Set.of("OFFICIAL","DIAGNOSTIC","OPERATIONAL_60","OPERATIONAL_300");
     private static final Set<String> DATASETS=Set.of("evaluation","network","intersections","directions","lanes","movements");
@@ -112,7 +113,7 @@ public class ResearchAnalyticsService {
             {"manifest","actual_network_hash"},{"manifest","route_hash"},
             {"manifest","measurement","traffic_condition"},{"manifest","measurement","demand_profile_identity"},
             {"manifest","measurement","vehicle_composition_identity"},{"manifest","sumo_seed"},
-            {"manifest","demand_seed"},{"manifest","python_random_seed"},{"manifest","route_generation_seed"},
+            {"manifest","demand_seed"},{"manifest","python_random_seed"},
             {"manifest","measurement","measurement_profile"},{"manifest","measurement","observation_interval_sec"},
             {"manifest","measurement","simulation_step_length"},{"manifest","measurement","warmup_duration"},
             {"manifest","measurement","evaluation_start"},{"manifest","measurement","evaluation_end"},
@@ -124,7 +125,29 @@ public class ResearchAnalyticsService {
             if(unknown(a)||unknown(b))reasons.add("Unknown comparison requirement: "+label);
             else if(!a.equals(b))reasons.add("Incompatible comparison requirement: "+label);
         }
+        Object routeSeedA=path(fixed.metadata(),"manifest","route_generation_seed");
+        Object routeSeedB=path(adaptive.metadata(),"manifest","route_generation_seed");
+        if(!unknown(routeSeedA)||!unknown(routeSeedB)) {
+            if(unknown(routeSeedA)||unknown(routeSeedB))reasons.add("Unknown comparison requirement: manifest.route_generation_seed");
+            else if(!routeSeedA.equals(routeSeedB))reasons.add("Incompatible comparison requirement: manifest.route_generation_seed");
+        } else if(!deterministicRoutes(fixed)||!deterministicRoutes(adaptive)) {
+            reasons.add("Unknown comparison requirement: manifest.route_generation_seed; explicit deterministic route provenance is required when no separate seed applies. Run a new matched pair.");
+        } else if(!path(fixed.metadata(),"manifest","route_generation").equals(path(adaptive.metadata(),"manifest","route_generation"))) {
+            reasons.add("Incompatible comparison requirement: manifest.route_generation");
+        }
         return reasons;
+    }
+    private static boolean deterministicRoutes(Run run) {
+        Map<String,Object> p=objectValue(path(run.metadata(),"manifest","route_generation"));
+        return ROUTE_PROVENANCE_POLICY.equals(p.get("method"))
+            && "NOT_APPLICABLE".equals(p.get("seed_applicability"))
+            && p.get("generator_sha256") instanceof String generator && generator.matches("[a-f0-9]{64}")
+            && p.get("demand_actuator_sha256") instanceof String actuator && actuator.matches("[a-f0-9]{64}")
+            && p.get("runtime_route_hashes") instanceof List<?> hashes && !hashes.isEmpty()
+            && hashes.stream().allMatch(h->h instanceof String s&&s.matches("[a-f0-9]{64}"))
+            && p.get("demand_seed") instanceof Number
+            && p.get("demand_seed").equals(path(run.metadata(),"manifest","demand_seed"))
+            && p.get("stochastic_demand") instanceof Boolean;
     }
     private static boolean unknown(Object v) {return v==null||(v instanceof String s&&s.isBlank())||(v instanceof Map<?,?> m&&(m.isEmpty()||m.values().stream().anyMatch(ResearchAnalyticsService::unknown)));}
     public static Object path(Map<String,Object> root,String... keys) {Object value=root;for(String k:keys)value=objectValue(value).get(k);return value;}

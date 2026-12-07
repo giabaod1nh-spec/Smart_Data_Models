@@ -63,6 +63,46 @@ class ResearchAnalyticsServiceTest {
         fixed.metadata().put("official_evaluation_status","NOT_APPLICABLE");
         assertFalse(ResearchAnalyticsService.compatibility(fixed,adaptive).isEmpty());
     }
+    static Map<String,Object> deterministicRoutes(Run run) {
+        Map<String,Object> manifest=ClickHouseResearchRepository.objectValue(run.metadata().get("manifest"));
+        manifest.remove("route_generation_seed");
+        Map<String,Object> provenance=new HashMap<>(Map.of("method","deterministic-runtime-preparation-v1",
+            "seed_applicability","NOT_APPLICABLE","generator_sha256","a".repeat(64),
+            "demand_actuator_sha256","b".repeat(64),"runtime_route_hashes",List.of("c".repeat(64)),
+            "demand_seed",42,"stochastic_demand",false));
+        manifest.put("route_generation",provenance);
+        return provenance;
+    }
+    @Test void explicitDeterministicRoutesDoNotNeedAnInventedSeed() {
+        Run fixed=run("f","FIXED"),adaptive=run("a","ADAPTIVE");
+        deterministicRoutes(fixed);deterministicRoutes(adaptive);
+        assertTrue(ResearchAnalyticsService.compatibility(fixed,adaptive).isEmpty());
+    }
+    @Test void twoUnknownSeedsAloneDoNotProveReproducibility() {
+        Run fixed=run("f","FIXED"),adaptive=run("a","ADAPTIVE");
+        ClickHouseResearchRepository.objectValue(fixed.metadata().get("manifest")).remove("route_generation_seed");
+        ClickHouseResearchRepository.objectValue(adaptive.metadata().get("manifest")).remove("route_generation_seed");
+        assertTrue(ResearchAnalyticsService.compatibility(fixed,adaptive).stream().anyMatch(r->r.contains("explicit deterministic route provenance")));
+    }
+    @Test void differentPreparedRoutesAreRejected() {
+        Run fixed=run("f","FIXED"),adaptive=run("a","ADAPTIVE");
+        deterministicRoutes(fixed);deterministicRoutes(adaptive).put("runtime_route_hashes",List.of("d".repeat(64)));
+        assertTrue(ResearchAnalyticsService.compatibility(fixed,adaptive).stream().anyMatch(r->r.contains("manifest.route_generation")));
+    }
+    @Test void unrelatedDemandSeedCannotProveRouteProvenance() {
+        Run fixed=run("f","FIXED"),adaptive=run("a","ADAPTIVE");
+        deterministicRoutes(fixed);deterministicRoutes(adaptive).put("demand_seed",43);
+        assertFalse(ResearchAnalyticsService.compatibility(fixed,adaptive).isEmpty());
+    }
+    @Test void matchingDeterministicRoutesStillRequireFullOfficialIntervals() {
+        Run fixed=run("f","FIXED"),adaptive=run("a","ADAPTIVE");
+        deterministicRoutes(fixed);deterministicRoutes(adaptive);
+        adaptive.metadata().put("official_evaluation_status","NOT_APPLICABLE");
+        adaptive.metadata().put("actual_cutoff",30);
+        var reasons=ResearchAnalyticsService.compatibility(fixed,adaptive);
+        assertTrue(reasons.stream().anyMatch(r->r.contains("complete official")));
+        assertTrue(reasons.stream().anyMatch(r->r.contains("actual_cutoff")));
+    }
     @Test void provisionalPrefixCannotBeComparedAsFinalOfficialResult() {
         Run fixed=run("f","FIXED"),adaptive=run("a","ADAPTIVE");
         fixed.metadata().put("provisional",true);

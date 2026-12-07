@@ -197,6 +197,18 @@ class SumoBackend:
         run_dir = cfg.ARTIFACTS_DIR / "runs" / self.simulation_run_id
         run_dir.mkdir(parents=True, exist_ok=True)
         self.run_manifest_path = run_dir / "run_manifest.json"
+        # Prepare and hash the exact SUMO route files before freezing run identity.
+        from actuators.demand_inputs import runtime_route_files, route_generation_provenance
+        from configuration.vehicle_behavior import behavior_config
+        experiment = self.behavior_experiment
+        behavior_profile = experiment.get("profile", behavior_config()["active_profile"])
+        resolution = experiment.get("lateral_resolution", .4 if behavior_profile in ("lateral", "integrated") else None)
+        routes = runtime_route_files(config_path, run_dir, reg.boundary_sources(),
+                                     behavior_profile=behavior_profile,
+                                     behavior_overrides=experiment.get("overrides"),
+                                     sublane=resolution != -1)
+        route_provenance = route_generation_provenance(routes,
+            demand_seed=self.runtime.demand.seed, stochastic=self.runtime.demand.stochastic)
         if not self.v1_observations_enabled and cat_path.is_file():
             dest_cat = run_dir / "network_topology_catalog.json"
             shutil.copy2(cat_path, dest_cat)
@@ -286,6 +298,7 @@ class SumoBackend:
             network_hash_mismatch_mode=os.getenv("NETWORK_HASH_MODE", "compat"),
             demand_seed=self.demand_seed if self.demand_seed is not None else int(reg.insertion_policy().get("demand_seed", cfg.SIM_SEED)),
             control_mode=control_mode or self.control_mode,
+            route_generation_metadata=route_provenance,
             topology_hash=topo_hash,
             topology_digest=(self.v1_topology_context.topology_digest
                              if self.v1_topology_context and self.v1_topology_context.archive_ready else None),
@@ -332,15 +345,6 @@ class SumoBackend:
         )
 
         sumo_cmd = [binary, "-c", config_path, "--start", "--seed", str(self.sumo_seed)]
-        from actuators.demand_inputs import runtime_route_files
-        from configuration.vehicle_behavior import behavior_config
-        experiment = self.behavior_experiment
-        behavior_profile = experiment.get("profile", behavior_config()["active_profile"])
-        resolution = experiment.get("lateral_resolution", .4 if behavior_profile in ("lateral", "integrated") else None)
-        routes = runtime_route_files(config_path, run_dir, reg.boundary_sources(),
-                                     behavior_profile=behavior_profile,
-                                     behavior_overrides=experiment.get("overrides"),
-                                     sublane=resolution != -1)
         sumo_cmd.extend(["--route-files", routes])
         if behavior_profile != "legacy":
             sumo_cmd.extend(["--collision.check-junctions", "true"])

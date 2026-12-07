@@ -3,7 +3,8 @@ param(
     [double]$MaxSimTime = 420,
     [switch]$Headless,
     [switch]$Fast,
-    [string]$ModelsDir = $env:RL_MODELS_DIR
+    [string]$ModelsDir = $env:RL_MODELS_DIR,
+    [string]$RunId
 )
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path $PSScriptRoot -Parent
@@ -51,6 +52,7 @@ foreach ($key in $settings.Keys) {
 }
 $runnerArgs = @('-m', 'app.traci_runner', '--no-orion', '--v1-observations', '--v1-publish',
     '--tccs-measurements', '--max-sim-time', "$MaxSimTime", '--control-mode', $ControlMode, '--log-level', 'INFO')
+if ($RunId) { $runnerArgs += @('--simulation-run-id', $RunId) }
 if ($Headless) { $runnerArgs += '--no-gui' } else { $runnerArgs += '--gui' }
 if (!$Fast) { $runnerArgs += '--realtime' }
 Write-Host "Using shared run authority: $sharedRuns"
