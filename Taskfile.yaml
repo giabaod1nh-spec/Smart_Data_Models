@@ -20,6 +20,12 @@ tasks:
     cmds:
       - cmd /c mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=local,analytics" "-Dspring-boot.run.arguments=--server.port=8085"
 
+  stack-shared:
+    desc: Apply this experiment's archive reader to existing Silver/Gold containers
+    platforms: [ windows ]
+    cmds:
+      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-shared-stack.ps1
+
   sumo:
     desc: SUMO TraCI runner — Windows
     dir: Visualize
@@ -43,6 +49,20 @@ tasks:
     platforms: [ linux ]
     cmds:
       - ./.venv/bin/python -m app.traci_runner --gui --no-orion --v1-observations --v1-publish --tccs-measurements --realtime --max-sim-time 420 --log-level INFO
+
+  sumo-shared:
+    desc: SUMO FIXED using the existing Docker stack's run artifacts
+    platforms: [ windows ]
+    interactive: true
+    cmds:
+      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-shared-sumo.ps1
+
+  sumo-ai:
+    desc: SUMO ADAPTIVE with trained RL v2 checkpoints and the existing Docker stack
+    platforms: [ windows ]
+    interactive: true
+    cmds:
+      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-shared-sumo.ps1 -ControlMode ADAPTIVE
 
   fe:
     desc: React Dashboard — Vite dev server (http://localhost:5173)

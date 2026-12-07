@@ -87,10 +87,10 @@ Có thể dùng npm.cmd install nếu không dùng pnpm. frontend/.env.local đ�
 
 ## 5. Chạy toàn bộ luồng V1
 
-Chạy từ `D:\DO_AN_TTTN_v0`. Mỗi lệnh `task spring`, `task sumo`, `task fe` dùng một terminal riêng.
+Chạy từ repository root (thư mục chứa `Taskfile.yaml`). Mỗi lệnh `task spring`, `task sumo`, `task fe` dùng một terminal riêng.
 
 ~~~powershell
-Set-Location D:\DO_AN_TTTN_v0
+Set-Location D:\DO_AN_TTTN_v1\Smart_Data_Models
 task stack
 ~~~
 
@@ -142,6 +142,29 @@ Dashboard: **http://localhost:5173**. Task dùng `npm.cmd` để tránh PowerShe
 Có thể chạy trực tiếp trong frontend: `npm.cmd run dev`. Để trống `VITE_API_BASE_URL`
 để dùng Vite proxy và session cookie. Tài khoản seed chỉ được tạo khi chưa tồn tại;
 không ghi đè mật khẩu người dùng hiện có.
+
+### Experiment checkout using an existing Docker stack
+
+When the original checkout's Docker stack is already running, skip `task stack`
+in this checkout: fixed container names and ports are shared. Stop the original
+Spring, SUMO and frontend processes, then run `task spring`, `task sumo-shared`
+and `task fe` from this checkout in separate terminals.
+
+`task sumo-shared` discovers the existing Projector/Silver/Gold run mounts and
+requires all three to use the same host directory. It sets `SUMO_ARTIFACT_ROOT`
+for the child runtime, so manifests, the active-run registry and measurement
+artifacts are visible to the existing consumers. This shares runtime data;
+Docker processors still execute their existing images.
+`task stack-shared` reapplies this experiment's archive-reader mount to the
+existing Silver/Gold containers if they have been recreated from the original
+Compose file; it preserves their other mounts, images and persistent state.
+
+To start directly with trained AI control, use `task sumo-ai` instead of
+`task sumo-shared`. The default checkpoint directory is
+`AI_Control_Traffic_Light/models`; set `RL_MODELS_DIR` to select another directory.
+Each of A/B/C/D/M needs `.npz` and `.meta.json` with 73 inputs, two actions and
+`observation_version=rl-v2-link-pcu`. Local checkpoint files are ignored by Git.
+See [AI integration and validation](docs/shared/AI_V2_INTEGRATION.md).
 
 ## 6. Quyền ClickHouse của Gold
 

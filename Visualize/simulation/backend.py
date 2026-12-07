@@ -148,7 +148,9 @@ class SumoBackend:
         for sig in self.signals.values():
             sig.preemption_enabled = False
 
-    def start(self) -> None:
+    def start(self, *, control_mode: Optional[str] = None) -> None:
+        if control_mode is not None and control_mode not in ("FIXED", "PREEMPTION_ENABLED", "MANUAL", "ADAPTIVE"):
+            raise ValueError("Unknown initial control mode")
         self._runtime_state = SimulationRuntimeState.STARTING
         cfg.ensure_sumo_tools_on_path()
         if not os.environ.get("SUMO_HOME", "").strip():
@@ -283,7 +285,7 @@ class SumoBackend:
             allow_missing_manifest=allow_missing and not self.v1_publishing,
             network_hash_mismatch_mode=os.getenv("NETWORK_HASH_MODE", "compat"),
             demand_seed=self.demand_seed if self.demand_seed is not None else int(reg.insertion_policy().get("demand_seed", cfg.SIM_SEED)),
-            control_mode=self.control_mode,
+            control_mode=control_mode or self.control_mode,
             topology_hash=topo_hash,
             topology_digest=(self.v1_topology_context.topology_digest
                              if self.v1_topology_context and self.v1_topology_context.archive_ready else None),
@@ -297,7 +299,7 @@ class SumoBackend:
                 "traffic_condition": self.runtime.demand._condition_name or (
                     "NORMAL" if self.runtime.state.demand_profile_id == "normal" else None),
                 "supported_conditions": sorted(cfg.RESEARCH_TRAFFIC_CONDITIONS),
-                "controller_identity": {"strategy": self.control_mode, "git_commit_reference": "git_commit",
+                "controller_identity": {"strategy": control_mode or self.control_mode, "git_commit_reference": "git_commit",
                                         "model_checkpoint": None, "controller_seed": None},
                 "network_identity_reference": "assets.net_file.sha256",
                 "demand_profile_identity": {"profile": self.runtime.state.demand_profile_id,
@@ -390,6 +392,11 @@ class SumoBackend:
             for signal in self.signals.values():
                 signal.initialize(traci)
             self.runtime.on_start(traci)
+            # Apply the requested policy only after TraCI and signals exist, but
+            # before activating the run registry or publishing observations.
+            self._started = True
+            if control_mode is not None:
+                self.set_control_mode(control_mode)
             if self.analytics is not None:
                 from runtime.run_manifest import _sha256_file
                 self.analytics.start(traci, self.simulation_time_sec)

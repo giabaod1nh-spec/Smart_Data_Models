@@ -71,3 +71,72 @@ python -m pytest AI_Control_Traffic_Light/tests/test_sumo_v2_integration.py AI_C
 
 Full model training and evaluation are separate, as requested. Follow the AI README;
 short smoke checkpoints demonstrate compatibility only and are not production policies.
+
+## Experiment runtime repair (2026-12-07)
+
+The experiment checkout now includes the Research analytics controller, DTOs,
+repository and service that previously existed only as untracked files in the
+original checkout. These restore `/api/analytics/runs` and its dataset routes.
+Missing static/API routes return 404 rather than the catch-all 500. Missing DQN
+checkpoint files return 409 with the model-directory explanation; failed
+activation retains the previous control mode.
+
+Use `task sumo-shared` with an already running Docker stack, or `task sumo-ai`
+to start ADAPTIVE directly. The shared launcher checks the existing run bind
+mounts and directs the runtime's artifact root there. It does not recreate
+containers, reset offsets or remove persistent state. Starting a second runtime
+while another runtime owns the shared registry is rejected by its existing fence.
+`--control-mode ADAPTIVE` now applies after TraCI/signal initialization and before
+registry activation; the initial mode is recorded in the immutable run manifest.
+
+The local policy was copied byte-for-byte from
+`C:\Users\ADMIN\Downloads\models-20261206T124431Z-1-001\models` into
+`AI_Control_Traffic_Light/models`. All five metadata files identify
+`rl-v2-link-pcu`, 73 inputs, two actions, 14,400 training decisions and hidden
+layers 128/64/32. No random validation weights were installed and no retraining
+was performed. Checkpoints are local files and must be supplied in another clone.
+
+Runtime evidence and the paired seed-101 normal-demand evaluation are saved in
+`Visualize/artifacts/ai-acceptance/`. The short comparison used 120 simulated
+seconds, a 20-second common fixed warm-up and 0.1-second simulation steps, with
+the trained cooperative policy loaded for inference. This is a small diagnostic
+sample, not an Official TCCS experiment or a policy-superiority claim. The normal
+live runtime retains its configured step and 120-second warm-up defaults.
+
+The initial incorrectly isolated run `817bdb05-9418-41a6-b3f2-c34c89e02459`
+was retained as INCOMPLETE. Its generation 1 belongs to the experiment's original
+registry, not the shared live selector. Its final artifacts and a consistent
+`terminal_registry.sqlite3` snapshot were archived together. The archive reader
+accepts this fallback only when the primary registry has no row for that run,
+the archived row is terminal, and its original generation and immutable manifest
+identity match. It never changes the live selection or renumbers history.
+
+`docker-compose.shared-ai.yml` mounts only this reader file into the existing
+Silver/Gold containers. Existing images, checkpoints and data mounts are retained.
+`task stack-shared` reapplies the override using the existing Projector's Compose
+project labels; use it if those processors are later recreated from the original
+Compose file. Recreating them without the override would lose the terminal
+archive reader needed for the initial orphan run. No original-checkout source
+files were edited.
+
+### Verified repair results
+
+- 25 focused Python tests passed (AI/runtime lifecycle, missing-model API and
+  terminal archive authority); 10 Spring controller/service tests passed.
+- Authenticated requests through Vite/Spring returned 200 for the run catalog,
+  the originally failing historical network endpoint and control-mode changes.
+- The trained live run `becd79d0-c2b8-43b8-878e-3a22e69a9866` started directly in
+  ADAPTIVE and completed 30 simulated seconds at the normal runtime step of 0.01 s.
+  All five agents produced finite Q-values; FIXED/ADAPTIVE switches returned 200.
+  Runtime logs show phase switches completing through yellow transitions.
+- SUMO and Projector selected the same run. Its final manifest is COMPLETE with
+  zero failed cycles; all 153 durable outbox messages are ACKED.
+- Its DIAGNOSTIC network rows reached PUBLISHED (observed revision 26) and were
+  read through `localhost:5173/api/analytics/runs/{runId}/network`. This short run
+  does not have an Official post-warm-up evaluation. Evidence is in
+  `live-acceptance.json`, `published-analytics.json`, `checkpoint-hashes.json` and
+  `adaptive-startup.log` under `Visualize/artifacts/ai-acceptance/`.
+- The seed-101 diagnostic pair had 3186.2 versus 2586.5 vehicle-seconds of waiting
+  (fixed/cooperative), but 33 versus 32 completed trips. Its 120-second duration,
+  20-second warm-up, 0.1-second step and single seed do not establish superiority
+  or represent an Official TCCS comparison. No longer runs or retraining occurred.
