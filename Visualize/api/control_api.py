@@ -392,6 +392,8 @@ def set_control_mode(req: ControlModeRequest):
     eng = _require_engine()
     try:
         _enqueue_wait(eng, "set_control_mode", mode=req.mode)
+    except FileNotFoundError as e:
+        raise HTTPException(409, str(e)) from e
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
     except RuntimeError as e:

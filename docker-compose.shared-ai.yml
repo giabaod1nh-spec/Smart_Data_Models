@@ -1,0 +1,16 @@
+# Apply alongside the ORIGINAL checkout's Compose file and project name.
+# Preserve existing images, volumes, service configuration and offsets; only
+# add the terminal archive registry resolver from this experiment checkout.
+services:
+  de-silver-processor:
+    volumes:
+      - type: bind
+        source: ${AI_EXPERIMENT_ROOT:?Set AI_EXPERIMENT_ROOT}/de/silver/archive_resolver.py
+        target: /app/de/silver/archive_resolver.py
+        read_only: true
+  de-gold-runtime:
+    volumes:
+      - type: bind
+        source: ${AI_EXPERIMENT_ROOT:?Set AI_EXPERIMENT_ROOT}/de/silver/archive_resolver.py
+        target: /app/de/silver/archive_resolver.py
+        read_only: true

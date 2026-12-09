@@ -19,7 +19,7 @@ class MultiAgentController:
     def __init__(self, config: Optional[RLConfig] = None) -> None:
         self.config = config or load_rl_config()
         self.manager = AgentManager(self.config, cooperative=True, trainable=False)
-        self.action_exec = ActionExecutor()
+        self.action_exec = ActionExecutor(self.config)
         self._last_decision_t = -1e9
         self._enabled = False
         self._models_loaded = False
@@ -28,6 +28,7 @@ class MultiAgentController:
         if not self._models_loaded:
             self.manager.load_models()
             self._models_loaded = True
+        self.manager.reset_episode()
         self.action_exec.enter_adaptive_mode(backend.signals, backend._traci)
         self._enabled = True
         self._last_decision_t = backend.simulation_time_sec

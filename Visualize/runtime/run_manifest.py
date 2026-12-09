@@ -100,6 +100,7 @@ def build_and_write_manifest(
     run_generation: Optional[int] = None,
     run_status: Optional[str] = None,
     measurement_metadata: Optional[dict] = None,
+    route_generation_metadata: Optional[dict] = None,
 ) -> Dict[str, Any]:
     run_id = simulation_run_id or str(uuid.uuid4())
     net = registry.export_effective_config().get("network") or {}
@@ -170,6 +171,8 @@ def build_and_write_manifest(
         "topology_hash": topology_hash,
         "demand_profile_id": scenario,
     }
+    if route_generation_metadata is not None:
+        manifest["route_generation"] = route_generation_metadata
     if topology_digest is not None:
         manifest.update({
             "simulationRunId": run_id,

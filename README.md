@@ -87,10 +87,10 @@ Có thể dùng npm.cmd install nếu không dùng pnpm. frontend/.env.local đ�
 
 ## 5. Chạy toàn bộ luồng V1
 
-Chạy từ `D:\DO_AN_TTTN_v0`. Mỗi lệnh `task spring`, `task sumo`, `task fe` dùng một terminal riêng.
+Chạy từ repository root (thư mục chứa `Taskfile.yaml`). Mỗi lệnh `task spring`, `task sumo`, `task fe` dùng một terminal riêng.
 
 ~~~powershell
-Set-Location D:\DO_AN_TTTN_v0
+Set-Location D:\DO_AN_TTTN_v1\Smart_Data_Models
 task stack
 ~~~
 
@@ -142,6 +142,76 @@ Dashboard: **http://localhost:5173**. Task dùng `npm.cmd` để tránh PowerShe
 Có thể chạy trực tiếp trong frontend: `npm.cmd run dev`. Để trống `VITE_API_BASE_URL`
 để dùng Vite proxy và session cookie. Tài khoản seed chỉ được tạo khi chưa tồn tại;
 không ghi đè mật khẩu người dùng hiện có.
+
+### Experiment checkout using an existing Docker stack
+
+When the original checkout's Docker stack is already running, skip `task stack`
+in this checkout: fixed container names and ports are shared. Stop the original
+Spring, SUMO and frontend processes, then run `task spring`, `task sumo-shared`
+and `task fe` from this checkout in separate terminals.
+
+`task sumo-shared` discovers the existing Projector/Silver/Gold run mounts and
+requires all three to use the same host directory. It sets `SUMO_ARTIFACT_ROOT`
+for the child runtime, so manifests, the active-run registry and measurement
+artifacts are visible to the existing consumers. This shares runtime data;
+Docker processors still execute their existing images.
+On Windows, `task sumo` uses this same shared-authority launcher. This prevents a
+checkout-local producer from publishing records whose manifests are invisible to
+the Docker consumers. `task sumo-shared` remains an explicit equivalent command.
+`task stack-shared` reapplies this experiment's archive-reader mount to the
+existing Silver/Gold containers if they have been recreated from the original
+Compose file; it preserves their other mounts, images and persistent state.
+
+To start directly with trained AI control, use `task sumo-ai` instead of
+`task sumo-shared`. The default checkpoint directory is
+`AI_Control_Traffic_Light/models`; set `RL_MODELS_DIR` to select another directory.
+Each of A/B/C/D/M needs `.npz` and `.meta.json` with 73 inputs, two actions and
+`observation_version=rl-v2-link-pcu`. Local checkpoint files are ignored by Git.
+See [AI integration and validation](docs/shared/AI_V2_INTEGRATION.md).
+
+### Full Fixed-Time / Adaptive comparison
+
+Restart Spring (`task spring`) after updating the comparison code. Keep the
+existing Docker stack and frontend running, and finish any other SUMO run first.
+
+```powershell
+Set-Location D:\DO_AN_TTTN_v1\Smart_Data_Models
+task experiment:check
+task experiment:pair
+```
+
+The first task validates configuration and checkpoints without starting SUMO.
+The second runs **FIXED then ADAPTIVE**, each to **420 simulated seconds**, with
+**120-second warm-up**, **0.01-second steps**, SUMO seed **42** and the same demand
+configuration. Both run headless without realtime pacing. Do not change control
+mode, demand or overlays through the UI during the pair.
+
+The launcher refuses an outdated Spring comparison policy before starting either
+simulation, saves the two run IDs and checkpoint hashes, waits for each OFFICIAL
+publication, checks the comparison API and prints the exact Dashboard URL.
+Evidence is under `Visualize/artifacts/official-comparisons/<timestamp>/`.
+If publication waiting was interrupted, continue the saved pair with:
+
+```powershell
+.\Visualize\.venv\Scripts\python.exe scripts/run_official_comparison.py --resume Visualize/artifacts/official-comparisons/<timestamp>
+```
+
+Resume retains completed runs and starts only a not-yet-created member of that
+pair. Interrupted runs are not overwritten or relabeled as complete. The pair can
+take 20–45 minutes on this machine, plus publication time; actual time varies.
+For a GUI Adaptive demonstration alone, use `task sumo-ai`.
+
+After both simulations have completed, collect results without permitting any
+new simulation with:
+
+```powershell
+.\Visualize\.venv\Scripts\python.exe scripts/run_official_comparison.py --resume Visualize/artifacts/official-comparisons/<timestamp> --results-only
+```
+
+The launcher signs in again once if an analytics GET returns 401 after a long
+simulation. Failed credentials still stop explicitly; control mutations are never
+automatically replayed. Set `TRAFFIC_USERNAME`/`TRAFFIC_PASSWORD` when the local
+account differs from the demo defaults. Credentials are not saved in evidence.
 
 ## 6. Quyền ClickHouse của Gold
 

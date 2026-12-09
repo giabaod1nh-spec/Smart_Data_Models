@@ -252,7 +252,8 @@ def test_actual_sumo_fixture_has_valid_complete_cycle():
     assert snapshot["simulationStep"] >= 6000 and snapshot["cycleSequence"] >= 60
     assert snapshot["simulationTimeSeconds"] >= 60
     assert sum(d["vehicle_count"] or 0 for e in fixture["observations"] for d in e["payload"]["directions"].values()) > 0
-    assert snapshot["topologyDigest"] == topology_digest(json.loads((VIS / "generated/network_topology_catalog.json").read_text(encoding="utf-8")))
+    archived_catalog = json.loads((ROOT / "phase-2/fixtures/current-sumo-cycle.catalog.json").read_text(encoding="utf-8"))
+    assert snapshot["topologyDigest"] == topology_digest(archived_catalog)
     for event in fixture["observations"]:
         validate_observation(event)
     rebuilt = CanonicalCycleSnapshot(
