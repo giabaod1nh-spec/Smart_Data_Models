@@ -9,7 +9,7 @@ tasks:
   stack:
     desc: V1 infrastructure, ingestion, Projector and automatic Gold publication
     cmds:
-      - docker compose --profile v1-raw --profile v1-bronze --profile v1-silver --profile v1-gold up -d --build
+      - docker compose --profile v1-raw --profile v1-bronze --profile v1-silver --profile v1-gold up -d --build --wait
 
   spring:
     desc: Spring Server — profiles local,analytics, port 8085
@@ -18,7 +18,10 @@ tasks:
       PROJECTOR_BASE_URL: http://localhost:8094
     interactive: true
     cmds:
-      - cmd /c mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=local,analytics" "-Dspring-boot.run.arguments=--server.port=8085"
+      - cmd: cmd /c mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=local,analytics" "-Dspring-boot.run.arguments=--server.port=8085"
+        platforms: [windows]
+      - cmd: ../task spring {{.CLI_ARGS}}
+        platforms: [linux]
 
   stack-shared:
     desc: Apply this experiment's archive reader to existing Silver/Gold containers
@@ -27,23 +30,20 @@ tasks:
       - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-shared-stack.ps1
 
   sumo:
-    desc: SUMO FIXED using the Docker stack's shared run authority — Windows
+    desc: SUMO TraCI runner — Windows/Linux
     interactive: true
-    platforms: [ windows ]
     cmds:
-      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-shared-sumo.ps1
+      - cmd: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-shared-sumo.ps1
+        platforms: [windows]
+      - cmd: ./task sumo {{.CLI_ARGS}}
+        platforms: [linux]
 
   sumo-linux:
     desc: SUMO TraCI runner — Linux/WSL
-    dir: Visualize
-    env:
-      KAFKA_BOOTSTRAP_SERVERS: localhost:29092
-      KAFKA_OUTBOX_ENABLED: 'false'
-      KAFKA_PUBLISH_ENABLED: 'false'
     interactive: true
     platforms: [ linux ]
     cmds:
-      - ./.venv/bin/python -m app.traci_runner --gui --no-orion --v1-observations --v1-publish --tccs-measurements --realtime --max-sim-time 420 --log-level INFO
+      - task: sumo
 
   sumo-shared:
     desc: SUMO FIXED using the existing Docker stack's run artifacts
@@ -77,7 +77,10 @@ tasks:
     dir: frontend
     interactive: true
     cmds:
-      - cmd /c npm.cmd run dev
+      - cmd: cmd /c npm.cmd run dev
+        platforms: [windows]
+      - cmd: ../task fe {{.CLI_ARGS}}
+        platforms: [linux]
 
   check:
     desc: Runtime health — Orion, ClickHouse, Raw/Projector/Gold ready, Spring

@@ -1,0 +1,153 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd -- "$(dirname -- "$0")"
+
+usage() {
+    echo 'Dùng ./task demo [--no-gui] để chạy Docker realtime, SUMO, Spring và Vite.'
+    echo '  ./task demo --offline [--no-gui]   Chạy thử không cần Docker.'
+    echo 'Hoặc ./task {spring [--demo] | sumo [--demo] [--no-gui] | fe | stack}'
+    echo '  --demo   Spring dùng H2 trong RAM, SUMO không gửi dữ liệu lên Kafka.'
+    echo '  stack    Khởi động hạ tầng Docker V1 cho chế độ đầy đủ.'
+}
+
+start_realtime() {
+    local url
+    if ! docker info >/dev/null 2>&1; then
+        case "$(docker context show)" in
+            desktop-linux) docker desktop start --timeout 120 ;;
+            default)
+                if docker context inspect desktop-linux >/dev/null 2>&1; then
+                    docker desktop start --timeout 120
+                else
+                    systemctl start docker
+                fi
+                ;;
+        esac
+        docker info >/dev/null
+    fi
+
+    # Kafka and the host-side SUMO writer must own their bind mounts before Compose starts.
+    mkdir -p data/kafka Visualize/artifacts/runs
+    echo 'Đang khởi động MongoDB, Orion, Context Provider, Kafka và Projector V1...'
+    docker compose up -d --build --wait --wait-timeout 180 context-server orion-projector-v1
+    # Orion and the context server have no Compose health checks.
+    for url in http://localhost:1026/version http://localhost:3004/datamodels.context-ngsi.jsonld; do
+        curl -fsS --retry 20 --retry-connrefused --retry-delay 1 --max-time 3 -o /dev/null "$url"
+    done
+    export SUMO_ARTIFACT_ROOT="$PWD/Visualize/artifacts"
+    export KAFKA_BOOTSTRAP_SERVERS=localhost:29092
+    echo 'Hạ tầng realtime đã sẵn sàng. Các container Docker sẽ tiếp tục chạy khi dừng demo.'
+}
+
+dashboard_running() {
+    # Both the Spring port and Vite's proxy must serve this project's health API.
+    local port
+    for port in 8085 5173; do
+        curl -fs --max-time 5 "http://127.0.0.1:$port/api/system/health" | grep -q '"contextProvider"' || return 1
+    done
+}
+
+service=${1:-help}
+if (( $# )); then shift; fi
+
+case "$service" in
+    demo)
+        if command -v ss >/dev/null && [[ -n $(ss -Hltn 'sport = :9090') ]]; then
+            echo 'Cổng 9090 đang bận. Hãy dừng phiên SUMO cũ bằng Ctrl+C trước.' >&2
+            exit 1
+        fi
+        sumo_options=()
+        if [[ ${1:-} == --offline ]]; then
+            shift
+            sumo_options+=(--demo)
+        else
+            start_realtime
+        fi
+        # Maven and npm start child processes. Stop their entire groups on exit.
+        sumo_pid='' spring_pid='' fe_pid=''
+        stop_demo() {
+            if [[ -n $sumo_pid ]]; then kill -TERM "$sumo_pid" 2>/dev/null || true; fi
+            if [[ -n $spring_pid ]]; then kill -TERM -- "-$spring_pid" 2>/dev/null || true; fi
+            if [[ -n $fe_pid ]]; then kill -TERM -- "-$fe_pid" 2>/dev/null || true; fi
+            wait
+        }
+        trap stop_demo EXIT
+        trap 'exit 130' INT TERM HUP
+        if dashboard_running; then
+            echo 'Đang dùng lại Spring và Vite đã mở. Ctrl+C chỉ dừng SUMO.'
+        elif command -v ss >/dev/null && [[ -n $(ss -Hltn 'sport = :5173 or sport = :8085') ]]; then
+            echo 'Cổng 5173 hoặc 8085 đang bận. Hãy dừng phiên Spring hoặc Vite cũ trước.' >&2
+            exit 1
+        else
+            setsid ./task spring --demo &
+            spring_pid=$!
+            setsid ./task fe &
+            fe_pid=$!
+        fi
+        echo 'Khi Spring đã khởi động, mở http://localhost:5173. Nhấn Ctrl+C để dừng demo.'
+        setsid ./task sumo "${sumo_options[@]}" "$@" &
+        sumo_pid=$!
+        wait -n
+        ;;
+    spring)
+        cd server
+        for jdk in "$PWD/.jdk-21" /usr/lib/jvm/java-21-openjdk-*; do
+            if [[ -x "$jdk/bin/javac" ]]; then
+                export JAVA_HOME="$jdk"
+                break
+            fi
+        done
+        if [[ ! -x "${JAVA_HOME:-}/bin/javac" ]] && ! command -v javac >/dev/null; then
+            echo 'Cần JDK 21. Chạy sudo apt install openjdk-21-jdk hoặc đặt JAVA_HOME.' >&2
+            exit 1
+        fi
+        export ORION_CONTEXT_URL="${ORION_CONTEXT_URL:-http://context-provider/datamodels.context-ngsi.jsonld}"
+        export PROJECTOR_BASE_URL="${PROJECTOR_BASE_URL:-http://localhost:8094}"
+        options=()
+        if [[ ${1:-} == --demo ]]; then
+            shift
+            export SERVER_ADDRESS=127.0.0.1
+            export SPRING_DATASOURCE_URL='jdbc:h2:mem:traffic;DB_CLOSE_DELAY=-1'
+            export SPRING_DATASOURCE_DRIVER_CLASS_NAME=org.h2.Driver
+            export SPRING_DATASOURCE_USERNAME=sa SPRING_DATASOURCE_PASSWORD=''
+            options+=(-Dspring-boot.run.useTestClasspath=true)
+        fi
+        exec ./mvnw spring-boot:run -Dspring-boot.run.profiles=local,analytics \
+            -Dspring-boot.run.arguments=--server.port=8085 "${options[@]}" "$@"
+        ;;
+    sumo)
+        cd Visualize
+        if [[ ! -x .venv/bin/python ]]; then
+            echo 'Thiếu Visualize/.venv. Xem mục 3 trong README.ubuntu.md.' >&2
+            exit 1
+        fi
+        export SUMO_HOME="${SUMO_HOME:-/usr/share/sumo}"
+        export SUMO_QUIT_ON_END="${SUMO_QUIT_ON_END:-true}"
+        export KAFKA_BOOTSTRAP_SERVERS="${KAFKA_BOOTSTRAP_SERVERS:-localhost:29092}"
+        export KAFKA_OUTBOX_ENABLED=false KAFKA_PUBLISH_ENABLED=false
+        options=(--v1-publish)
+        if [[ ${1:-} == --demo ]]; then
+            shift
+            export V1_PUBLISH_ENABLED=false
+            options=()
+        fi
+        exec .venv/bin/python traci_runner.py --no-orion --v1-observations \
+            --tccs-measurements --realtime --max-sim-time 420 --log-level INFO \
+            "${options[@]}" "$@"
+        ;;
+    fe)
+        cd frontend
+        if [[ ! -x node_modules/.bin/vite ]]; then
+            echo 'Thiếu Vite. Chạy npm ci --prefix frontend từ thư mục gốc.' >&2
+            exit 1
+        fi
+        exec npm run dev -- "$@"
+        ;;
+    stack)
+        mkdir -p Visualize/artifacts/runs data/kafka
+        exec docker compose --profile v1-raw --profile v1-bronze \
+            --profile v1-silver --profile v1-gold up -d --build --wait "$@"
+        ;;
+    help|-h|--help|--list) usage ;;
+    *) usage >&2; exit 2 ;;
+esac

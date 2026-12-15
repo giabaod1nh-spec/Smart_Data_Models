@@ -1,16 +1,43 @@
 # Smart Traffic System — Local demo (Ubuntu)
 
-Tài liệu này mô tả cách chạy toàn bộ demo trên Ubuntu/Linux:
+## Chạy nhanh
 
-~~~text
-SUMO/TraCI → Python snapshot + durable outbox → Kafka
-  → Orion Projector → FIWARE Orion → Spring Server → React Dashboard
+Sau khi cài Docker với Compose, JDK 21, SUMO và các thư viện ở mục 3–4, chạy từ thư mục gốc của repo.
+Gõ đủ `./task` để dùng script của dự án. Trên Ubuntu, lệnh `task` có thể mở Taskwarrior và báo `No matches.`
 
-Kafka → Raw v2 → Bronze → Silver → Gold marts
-  → Spring Analytics API → React Dashboard
+~~~bash
+./task demo
 ~~~
 
-Dashboard chỉ gọi Spring Server. SUMO không gửi command vào Kafka; Kafka chỉ là telemetry/event backbone. Projector giữ current state trong Orion, còn lịch sử được xử lý ở nhánh Raw/Bronze/Silver/Gold.
+Lệnh khởi động Docker nếu cần, dùng lại container đang chạy và chờ MongoDB, Orion-LD,
+Context Provider, Kafka và Projector V1 sẵn sàng. Lần đầu Docker cần tải image và
+build Projector. Sau đó SUMO phát dữ liệu lên topic `traffic.observations.v1`.
+Projector cập nhật Orion để Spring trả dữ liệu cho dashboard.
+
+Mở http://localhost:5173 khi Spring khởi động xong. Trong **Intersections**, kiểm tra
+thời gian mô phỏng có tăng. Trang **System** chỉ báo sức khỏe dịch vụ. Để kiểm tra
+trực tiếp dữ liệu Projector, chạy `curl -fsS http://localhost:8094/current-run`.
+
+- `./task demo --no-gui` chạy realtime mà không mở cửa sổ SUMO.
+- `./task demo --offline` chạy thử không cần Docker, không gửi dữ liệu Kafka.
+- Dừng phiên SUMO cũ trước khi chạy. Nếu Spring và Vite đang phục vụ dashboard,
+  demo dùng lại hai tiến trình đó. Ctrl+C hoặc hết 420 giây mô phỏng chỉ dừng
+  các tiến trình mà lệnh vừa mở. Các container Docker vẫn chạy để dùng chung.
+  Nếu chỉ dùng cho demo, dừng chúng bằng
+  `docker compose stop orion-projector-v1 kafka orion context-server mongo-db`.
+
+Spring dùng H2 trong RAM cho đăng nhập, dữ liệu H2 mất khi dừng. Vite chuyển
+`/api` tới Spring (8085) và `/live`, `/ws` tới SUMO (9090). Demo realtime không
+khởi động ClickHouse và các bộ xử lý lịch sử cho **Traffic Analytics**.
+
+Để chạy đầy đủ với PostgreSQL và Docker, chuẩn bị database ở mục 2 rồi chạy
+`./task stack` trước. Mở ba terminal tại thư mục gốc, mỗi terminal chạy một lệnh.
+
+~~~bash
+./task spring
+./task sumo
+./task fe
+~~~
 
 ## 1. Cần cài trước
 
@@ -22,13 +49,13 @@ Dashboard chỉ gọi Spring Server. SUMO không gửi command vào Kafka; Kafka
 | PostgreSQL | database của Spring Server (traffic) | psql --version |
 | Python 3.10+ | SUMO runner | python3 --version |
 | Eclipse SUMO | mô phỏng và TraCI | kiểm tra SUMO_HOME |
-| Node.js 20+ và pnpm (hoặc npm) | React/Vite Dashboard | node --version, pnpm --version |
+| Node.js 20.19+ (nhánh 20) hoặc 22.12+ và npm | React/Vite Dashboard | node --version, npm --version |
 
 Cài nhanh các package cơ bản trên Ubuntu:
 
 ~~~bash
 sudo apt update
-sudo apt install -y git openjdk-21-jdk postgresql postgresql-client python3 python3-venv python3-pip
+sudo apt install -y git curl openjdk-21-jdk postgresql postgresql-client python3 python3-venv python3-pip
 # SUMO (từ PPA chính thức để có bản mới):
 sudo add-apt-repository ppa:sumo/stable
 sudo apt update
@@ -44,24 +71,20 @@ git clone <repository-url>
 cd Smart_Data_Models
 ~~~
 
-docker-compose.yml hiện không tạo PostgreSQL. Spring mặc định kết nối:
-
-~~~text
-host=localhost
-port=5432
-database=traffic
-user=erp_user
-password=123456
-~~~
-
-Tạo database/user bằng psql (nếu đã tồn tại thì giữ nguyên):
+Chế độ đầy đủ dùng PostgreSQL trên `localhost:5432` với database `traffic`.
+Docker Compose của dự án không tạo database này. Dùng tài khoản có quyền tạo bảng
+trong database đó. Nếu thông tin đăng nhập khác cấu hình ở
+`server/src/main/resources/application.properties`, đặt các biến sau trong terminal
+chạy Spring. Lệnh `read -s` ẩn mật khẩu khi nhập.
 
 ~~~bash
-sudo -u postgres psql -c "CREATE USER erp_user WITH PASSWORD '123456';"
-sudo -u postgres psql -c "CREATE DATABASE traffic OWNER erp_user;"
+read -rp 'Tài khoản PostgreSQL: ' SPRING_DATASOURCE_USERNAME
+read -rsp 'Mật khẩu PostgreSQL: ' SPRING_DATASOURCE_PASSWORD
+echo
+export SPRING_DATASOURCE_USERNAME SPRING_DATASOURCE_PASSWORD
 ~~~
 
-Nếu PostgreSQL chạy bằng profile hoặc port khác, sửa biến môi trường/config local của Spring trước khi khởi động; không sửa docker-compose.yml để che lỗi kết nối.
+Có thể đặt thêm `SPRING_DATASOURCE_URL` nếu dùng địa chỉ database khác.
 
 ## 3. Cài Python và SUMO
 
@@ -90,36 +113,53 @@ Nếu muốn dùng đúng Python 3.12, thay `python3` bằng `python3.12` (cài 
 ## 4. Cài Dashboard
 
 ~~~bash
-cd frontend
-corepack enable
-pnpm install
-cd ..
+npm ci --prefix frontend
 ~~~
 
-Có thể dùng `npm install` nếu không dùng pnpm. `frontend/.env.local` để trống VITE_API_BASE_URL là đúng cho local: Vite proxy /api tới http://localhost:8081 và giữ session cookie.
+Để trống `VITE_API_BASE_URL` trong `frontend/.env.local` để dùng proxy của Vite.
 
 ## 5. Khởi động hạ tầng Docker
 
 Từ root repository:
 
 ~~~bash
-docker compose up -d --build
+./task stack
 docker compose ps
 ~~~
 
-Lần đầu có thể cần vài chục giây vì Kafka có start_period 40 giây. Chờ tới khi kafka và clickhouse là healthy, de-migrate đã exited (0), sau đó Raw/Bronze/Silver/Gold/Projector mới được khởi động theo dependency.
+Lệnh bật các profile `v1-raw`, `v1-bronze`, `v1-silver`, `v1-gold`. Bronze chờ Raw
+khởi tạo sổ theo dõi SQLite và báo sẵn sàng. Nếu Kafka còn nhiều sự kiện, lượt
+xử lý đầu tiên của Bronze có thể mất vài phút. Silver chờ Bronze, Gold chờ Silver.
+Các container migration và `kafka-init` kết thúc với `Exited (0)` là bình thường.
+
+ClickHouse dùng tối đa 2 CPU và 800 MiB RAM. Mỗi truy vấn dùng tối đa 2 luồng
+và 256 MiB bộ nhớ được ClickHouse theo dõi. Bronze, Silver và Gold mỗi dịch vụ
+dùng tối đa 0,75 CPU. Khi có nhiều dữ liệu tồn, phần phân tích có thể chậm hơn
+luồng realtime. Spring dùng profile `local` chờ tối đa 15 giây giữa các lần đọc
+phản hồi Orion. Khởi động lại Spring để nhận thay đổi này.
+
+Khi nâng cấp từ bản dùng thư mục trên máy, dừng các worker trước khi chạy
+`./task stack` lần đầu bằng `docker compose --profile v1-gold stop -t 180 de-gold-runtime de-silver-processor de-bronze-v1 de-kafka-raw-v1`.
+Migration nhập sổ Raw cũ từ `de/artifacts/kafka_raw_v1` vào volume
+`v1-raw-ledger` khi volume trống và kiểm tra tính toàn vẹn trước khi sử dụng.
+Sau đó bản trên máy chỉ là bản cũ. Bronze đọc volume ở chế độ chỉ đọc.
+Giữ nguyên checkpoint Bronze trên máy vì Silver xác minh cả inode của tệp.
 
 Kiểm tra nhanh:
 
 ~~~bash
-docker compose config --services
+docker compose --profile v1-raw --profile v1-bronze --profile v1-silver --profile v1-gold config --services
 docker compose ps
 curl -fsS http://localhost:8123/ping
+curl -fsS http://localhost:8097/ready  # Raw
+curl -fsS http://localhost:8098/ready  # Bronze
+curl -fsS http://localhost:8095/ready  # Silver
+curl -fsS http://localhost:8096/ready  # Gold
 docker compose logs --no-color --tail 80 kafka
 docker compose logs --no-color --tail 80 clickhouse
 ~~~
 
-Default runtime gồm Kafka, Orion, MongoDB, Context server, ClickHouse, de-migrate, Raw consumer, Bronze, Silver, Gold và Orion Projector. Webhook không được tạo trong default runtime.
+Chạy `docker compose ps -a` để kiểm tra cả các container migration đã thoát.
 
 ## 6. Lỗi ClickHouse hiện tại và cách xử lý
 
@@ -157,9 +197,10 @@ Nếu dữ liệu trong volume là dữ liệu cần giữ, đây là nhánh ph�
 Chỉ dùng khi dữ liệu ClickHouse hiện tại có thể tái tạo từ Kafka và bạn chấp nhận mất toàn bộ Raw/Bronze/Silver/Gold trong volume. Trước hết dừng stack và xác nhận đúng project/volume:
 
 ~~~bash
-docker compose down
+docker compose --profile v1-gold stop
 docker compose ls
 docker volume inspect smart_data_models_clickhouse-data
+docker volume inspect smart_data_models_v1-raw-ledger
 ~~~
 
 Backup state file trước khi reset (đường dẫn đích nằm trong repo):
@@ -168,6 +209,8 @@ Backup state file trước khi reset (đường dẫn đích nằm trong repo):
 stamp=$(date +%Y%m%d-%H%M%S)
 backup="$(pwd)/artifacts/demo-backup-$stamp"
 mkdir -p "$backup"
+docker compose --profile v1-gold cp de-kafka-raw-v1:/app/de/artifacts/kafka_raw_v1 "$backup/raw-volume" || exit 1
+docker compose --profile v1-gold down
 [ -d de/artifacts ] && mv de/artifacts "$backup/de-artifacts"
 [ -d Visualize/artifacts ] && mv Visualize/artifacts "$backup/visualize-artifacts"
 [ -d data/kafka ] && mv data/kafka "$backup/kafka"
@@ -177,8 +220,8 @@ mkdir -p de/artifacts Visualize/artifacts data/kafka
 Sau khi kiểm tra backup, xóa đúng volume của project này rồi khởi động lại:
 
 ~~~bash
-docker volume rm smart_data_models_clickhouse-data
-docker compose up -d --build
+docker volume rm smart_data_models_clickhouse-data smart_data_models_v1-raw-ledger
+./task stack
 docker compose ps
 ~~~
 
@@ -186,61 +229,39 @@ Không dùng `docker compose down -v`: lệnh đó có thể xóa cả MongoDB v
 
 ## 7. Chạy SUMO và phát telemetry Kafka
 
-Mở Terminal A, từ root repository:
-
-~~~bash
-cd Visualize
-export ORION_PUBLISH_ENABLED="false"
-export ORION_SYNC_PUBLISH="false"
-export KAFKA_OUTBOX_ENABLED="true"
-export KAFKA_PUBLISH_ENABLED="false"
-export KAFKA_BOOTSTRAP_SERVERS="localhost:29092"
-export PYTHONUNBUFFERED="1"
-.venv/bin/python -m app.traci_runner --gui --no-orion --nodes A,B,C,D,M --realtime --log-level INFO
-~~~
-
-Các biến trên buộc đường realtime dùng durable outbox → Kafka và không bật publish trực tiếp vào Orion. Giữ Terminal A chạy trong lúc xem demo; nhấn Ctrl+C để kết thúc run. Nếu không mở GUI, dùng --no-gui thay cho --gui.
+Chạy `./task sumo` từ thư mục gốc. Lệnh bật `--v1-observations --v1-publish --tccs-measurements`
+và dùng Kafka ở `localhost:29092`. Thêm `--no-gui` để ẩn cửa sổ mô phỏng.
+Để chạy riêng SUMO khi chưa có Kafka, dùng `./task sumo --demo`.
 
 ## 8. Chạy Spring Server
 
-Mở Terminal B:
+Chạy `./task spring` từ thư mục gốc. Lệnh dùng profile `local,analytics`, Projector
+ở cổng 8094 và URL context nội bộ của Docker. Có thể chạy `./task spring --demo`
+để dùng H2 mà không cần PostgreSQL.
 
-~~~bash
-cd server
-export JAVA_HOME="/usr/lib/jvm/java-21-openjdk-amd64"
-export SPRING_PROFILES_ACTIVE="local,analytics"
-# Trên Ubuntu/Linux: Orion (trong Docker) phải tải được JSON-LD context qua tên service nội bộ.
-# host.docker.internal (mặc định trong application-local.properties cho Windows) thường timeout → Orion 503.
-export ORION_CONTEXT_URL="http://context-provider/datamodels.context-ngsi.jsonld"
-./mvnw spring-boot:run -Dspring-boot.run.profiles=local,analytics -Dspring-boot.run.arguments=--server.port=8081
-~~~
-
-Nếu không chắc đường dẫn JDK 21, kiểm tra bằng `sudo update-alternatives --list java` hoặc `ls /usr/lib/jvm/`.
+Script tìm JDK 21 tại `server/.jdk-21` hoặc `/usr/lib/jvm/java-21-openjdk-*`,
+sau đó dùng `JAVA_HOME` hoặc Java trên PATH.
 
 Hoặc build JAR rồi chạy:
 
 ~~~bash
+cd server
 ./mvnw -DskipTests package
 export ORION_CONTEXT_URL="http://context-provider/datamodels.context-ngsi.jsonld"
-java -jar target/server-0.0.1-SNAPSHOT.jar --spring.profiles.active=local,analytics --server.port=8081
+java -jar target/server-0.0.1-SNAPSHOT.jar --spring.profiles.active=local,analytics --server.port=8085
 ~~~
 
 Kiểm tra:
 
 ~~~bash
-curl -fsS http://localhost:8081/api/system/health
+curl -fsS http://localhost:8085/api/system/health
 ~~~
 
 Spring dùng PostgreSQL cho authentication/control và ClickHouse read-only cho Analytics; Analytics không làm realtime hoặc control phụ thuộc ClickHouse.
 
 ## 9. Chạy Dashboard
 
-Mở Terminal C:
-
-~~~bash
-cd frontend
-npm dev
-~~~
+Chạy `./task fe` từ thư mục gốc hoặc `npm run dev` trong `frontend/`.
 
 Mở http://localhost:5173, đăng nhập local:
 
@@ -249,7 +270,7 @@ username: admin
 password: admin123
 ~~~
 
-Vite proxy /api tới Spring ở port 8081. Không trỏ Dashboard trực tiếp tới Kafka, Orion, ClickHouse hoặc Python.
+Vite dùng cùng origin cho API và cookie phiên đăng nhập.
 
 ## 10. Xác nhận luồng từ SUMO tới Dashboard
 
@@ -259,12 +280,12 @@ Vite proxy /api tới Spring ở port 8081. Không trỏ Dashboard trực tiếp
 urls=(
   "http://localhost:1026/version"
   "http://localhost:8123/ping"
-  "http://localhost:8091/ready"
-  "http://localhost:8092/ready"
-  "http://localhost:8093/ready"
+  "http://localhost:8097/ready"
+  "http://localhost:8098/ready"
+  "http://localhost:8094/ready"
   "http://localhost:8095/ready"
   "http://localhost:8096/ready"
-  "http://localhost:8081/api/system/health"
+  "http://localhost:8085/api/system/health"
 )
 for url in "${urls[@]}"; do
   code=$(curl -s -o /dev/null -w "%{http_code}" "$url") \
@@ -303,13 +324,13 @@ curl -fsS http://localhost:8096/ready | jq .
 Normal restart không reset offset:
 
 ~~~bash
-docker compose up -d
+./task stack
 ~~~
 
 Projector dùng group cố định và SQLite ledger; không tạo group mới, không dùng --reset-offsets --to-latest, không xóa ledger để né backlog. Khi cần dừng:
 
 ~~~bash
-docker compose stop
+docker compose --profile v1-raw --profile v1-bronze --profile v1-silver --profile v1-gold stop
 docker compose ps
 ~~~
 
@@ -322,7 +343,7 @@ docker compose ps
 | smart-traffic-kafka Waiting lâu | docker compose logs kafka --tail 100; Kafka có healthcheck 40 giây. Chờ tới healthy. |
 | de-clickhouse dependency clickhouse failed | Đọc log ClickHouse; nếu thấy broken MergeTree parts như mục 6 thì chọn phục hồi hoặc reset demo có backup. |
 | Raw/Bronze/Silver/Gold không tăng | Kiểm tra /ready từng service, Kafka topic và log processor; không tự đặt lại offset/checkpoint. |
-| Frontend không có dữ liệu | Xác nhận Spring :8081, frontend :5173, frontend/.env.local có VITE_API_BASE_URL= rỗng và đã đăng nhập. |
+| Frontend không có dữ liệu | Xác nhận Spring :8085, frontend :5173, frontend/.env.local có VITE_API_BASE_URL= rỗng và đã đăng nhập. |
 | Dashboard báo Orion error 503 dù SUMO GUI vẫn chạy | SUMO GUI và Dashboard là hai luồng khác nhau. Dashboard đọc Orion qua Spring với JSON-LD context; trên Ubuntu cần export ORION_CONTEXT_URL=http://context-provider/datamodels.context-ngsi.jsonld trước khi khởi động Spring, rồi restart Spring. |
 | release version 21 not supported | Đặt JAVA_HOME tới JDK 21 (export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64) rồi mở terminal mới. |
 | SUMO không chạy | Kiểm tra SUMO_HOME, sumo --version, venv và Visualize/requirements.txt. |
@@ -335,82 +356,7 @@ docker compose ps
 | Daemon báo cannot stop container: permission denied | Profile AppArmor mồ côi sau khi nâng cấp Docker. Chạy sudo aa-remove-unknown rồi docker rm -f container kẹt. Lưu ý: aa-remove-unknown có thể gỡ nhầm profile của snap; nếu sau đó snap Docker không khởi động được (log báo missing profile snap.docker.dockerd) thì chạy sudo systemctl restart snapd.apparmor.service rồi khởi động lại Docker. |
 | Container cùng mạng không kết nối được nhau (connect timeout) dù healthcheck pass | Kiểm tra có nhiều bản Docker chạy song song không: ps aux \| grep dockerd. Nếu thấy cả dockerd của snap lẫn /usr/bin/dockerd (docker-ce), hai daemon sẽ ghi đè iptables của nhau làm đứt mạng bridge. Tắt bản không dùng (ví dụ sudo systemctl disable --now docker.service docker.socket nếu container nằm trên snap) rồi restart daemon còn lại. Về lâu dài chỉ nên giữ một bản Docker. |
 
-## 13. Tóm tắt lệnh theo thứ tự
+## 13. Lệnh thường dùng
 
-~~~bash
-# Terminal 1 — hạ tầng
-docker compose up -d --build
-
-# Terminal 2 — SUMO → Kafka
-cd Visualize
-export ORION_PUBLISH_ENABLED="false"
-export ORION_SYNC_PUBLISH="false"
-export KAFKA_OUTBOX_ENABLED="true"
-export KAFKA_PUBLISH_ENABLED="false"
-export KAFKA_BOOTSTRAP_SERVERS="localhost:29092"
-.venv/bin/python -m app.traci_runner --gui --no-orion --nodes A,B,C,D,M --realtime
-
-# Terminal 3 — Spring Server :8081
-cd server
-export JAVA_HOME="/usr/lib/jvm/java-21-openjdk-amd64"
-export ORION_CONTEXT_URL="http://context-provider/datamodels.context-ngsi.jsonld"
-./mvnw spring-boot:run -Dspring-boot.run.profiles=local,analytics -Dspring-boot.run.arguments=--server.port=8081
-
-# Terminal 4 — Dashboard :5173
-cd frontend
-pnpm dev
-~~~
-
-Khi bốn terminal đang chạy, đường kiểm chứng là:
-
-~~~text
-SUMO → Kafka → Projector → Orion → Spring → Dashboard
-             └→ Raw → Bronze → Silver → Gold → Spring Analytics → Dashboard
-~~~
-
-## Phụ lục — Lệnh nhanh (tương đương phần cuối README gốc)
-
-~~~bash
-cd Smart_Data_Models
-
-docker compose up -d
-docker compose ps
-docker compose stop
-~~~
-
-~~~bash
-export JAVA_HOME="/usr/lib/jvm/java-21-openjdk-amd64"
-export PATH="$JAVA_HOME/bin:$PATH"
-export SPRING_PROFILES_ACTIVE="local,analytics"
-export SERVER_PORT="8081"
-export ORION_CONTEXT_URL="http://context-provider/datamodels.context-ngsi.jsonld"
-export MAVEN_OPTS="-Xmx384m -XX:MaxMetaspaceSize=192m"
-
-cd server
-./mvnw spring-boot:run
-~~~
-
-~~~bash
-cd Visualize
-
-export SUMO_HOME="/usr/share/sumo"
-export ORION_PUBLISH_ENABLED="false"
-export ORION_SYNC_PUBLISH="false"
-export KAFKA_OUTBOX_ENABLED="true"
-export KAFKA_PUBLISH_ENABLED="false"
-export KAFKA_BOOTSTRAP_SERVERS="localhost:29092"
-
-.venv/bin/python -m app.traci_runner \
-  --gui \
-  --no-orion \
-  --nodes A,B,C,D,M \
-  --realtime \
-  --publish-interval 5 \
-  --log-level INFO
-~~~
-
-~~~bash
-cd frontend
-
-npm run dev
-~~~
+Chạy `./task --help` để xem các lệnh. Khi các container realtime đã chạy,
+có thể mở ba terminal riêng cho `./task spring --demo`, `./task sumo` và `./task fe`.

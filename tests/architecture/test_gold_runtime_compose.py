@@ -17,7 +17,12 @@ def test_compose_defines_de_gold_runtime_contract():
     assert "8096:8096" in text
     gold = text.split("  de-gold-runtime:", 1)[1].split("  kafka:", 1)[0]
     assert 'profiles: ["v1-gold"]' in gold
-    assert 'restart: "no"' in gold
+    # The migration exits once. The long-running service waits for its success.
+    migration = text.split("  de-migrate-v1-gold:", 1)[1].split("  de-migrate-v1:", 1)[0]
+    assert 'restart: "no"' in migration
+    assert '"--v1-gold"' in migration and '"--provision-gold-accounts"' in migration
+    assert 'restart: unless-stopped' in gold
+    assert 'de-migrate-v1-gold:\n        condition: service_completed_successfully' in gold
     assert "GOLD_CHECKPOINT_PATH: /app/de/artifacts/gold_v1/checkpoint.sqlite3" in gold
     assert "GOLD_INSTANCE_LOCK_PATH: /app/de/artifacts/gold_v1/instance.lock" in gold
     assert "GOLD_SOURCE_CLICKHOUSE_USER" in gold

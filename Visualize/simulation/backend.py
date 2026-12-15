@@ -353,7 +353,7 @@ class SumoBackend:
         if "step_length" in experiment:
             sumo_cmd.extend(["--step-length", str(experiment["step_length"])])
         self.runtime.demand._baseline_owned = True
-        if not self.use_gui:
+        if not self.use_gui or os.getenv("SUMO_QUIT_ON_END", "").lower() in ("1", "true", "yes"):
             sumo_cmd.append("--quit-on-end")
         if os.getenv("SUMO_STEP_LENGTH") and "step_length" not in experiment:
             sumo_cmd.extend(["--step-length", str(cfg.SUMO_STEP_LENGTH)])

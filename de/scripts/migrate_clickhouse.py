@@ -77,6 +77,8 @@ def main() -> int:
     mode.add_argument("--v1-silver", action="store_true", help="Apply additive V1 Silver migrations 008/009")
     mode.add_argument('--v1-gold', action='store_true', help='Apply ordered V1 analytical migrations 008/009/010')
     p.add_argument('--provision-gold-accounts', action='store_true', help='Provision scoped local Gold source/writer/serving users')
+    p.add_argument("--seed-raw-ledger", action="store_true",
+                   help="Import a stopped local V1 Raw ledger into an empty Docker volume")
     mode.add_argument("--v1-raw", action="store_true", help="Apply additive V1 Raw migration 006 only")
     mode.add_argument(
         "--all",
@@ -97,6 +99,11 @@ def main() -> int:
         help="Apply the explicit Gold M1 chain: 002, 003, 004, and 005 when present",
     )
     args = p.parse_args()
+    if args.seed_raw_ledger:
+        if not args.v1_raw:
+            p.error("--seed-raw-ledger requires --v1-raw")
+        from de.scripts.seed_raw_ledger import seed_ledger
+        seed_ledger(Path("/legacy-raw"), Path("/raw"))
     settings = get_settings()
     migrations_dir = _REPO / "de" / "migrations"
     files = select_migrations(

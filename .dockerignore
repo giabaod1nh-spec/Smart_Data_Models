@@ -10,6 +10,9 @@
 **/.pytest_cache/
 .pytest_cache/
 .venv/
+Visualize/.venv/
+server/.jdk-21/
+frontend/node_modules/
 venv/
 env/
 
