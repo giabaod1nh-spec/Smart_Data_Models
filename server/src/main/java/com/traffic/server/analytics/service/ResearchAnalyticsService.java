@@ -4,6 +4,7 @@ import com.traffic.server.analytics.dto.research.ResearchAnalytics.*;
 import com.traffic.server.analytics.exception.AnalyticsUnavailableException;
 import com.traffic.server.analytics.exception.InvalidAnalyticsQueryException;
 import com.traffic.server.analytics.repository.ClickHouseResearchRepository;
+import com.traffic.server.analytics.repository.ClickHouseResearchRepository.ComparisonEvidence;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 
@@ -60,17 +61,43 @@ public class ResearchAnalyticsService {
         throw new AnalyticsUnavailableException("Gold publication changed during the response; refresh and retry");
     }
 
-    private record Evidence(Run run,List<Row> evaluation,List<Row> network) {}
-    private Evidence evidence(String id) {
-        validateId(id);
-        return consistent(id,p->new Evidence(repo.catalog(p),p.status().equals("PUBLISHED")?
-                repo.rows(p,"evaluation","OFFICIAL",null,null,null,null,0):List.of(),
-                p.status().equals("PUBLISHED")?repo.rows(p,"network","OFFICIAL",null,null,null,null,0):List.of()));
-    }
+    private record Pair(Publication fixed, Publication adaptive) {}
+    // Only reuse successful comparisons after checking both live Gold signatures and revisions.
+    private final Map<Pair,Comparison> comparisons = Collections.synchronizedMap(new LinkedHashMap<>(16,0.75f,true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<Pair,Comparison> entry) { return size()>32; }
+    });
+
     public Comparison compare(String fixedId,String adaptiveId) {
-        Evidence fixed=evidence(fixedId), adaptive=evidence(adaptiveId);
+        validateId(fixedId);
+        validateId(adaptiveId);
+        var before = repo.comparisonStatuses(fixedId,adaptiveId);
+        for (int attempt=0; attempt<2; attempt++) {
+            var key = new Pair(before.get(fixedId),before.get(adaptiveId));
+            var cached = comparisons.get(key);
+            if (cached!=null) return cached;
+            Comparison result;
+            try {
+                var evidence = repo.comparisonEvidence(before);
+                result = compareEvidence(evidence.get(fixedId),evidence.get(adaptiveId));
+            } catch (AnalyticsUnavailableException e) {
+                var after = repo.comparisonStatuses(fixedId,adaptiveId);
+                if (before.equals(after)) throw e;
+                before = after;
+                continue;
+            }
+            var after = repo.comparisonStatuses(fixedId,adaptiveId);
+            if (before.equals(after)) {
+                if (result.compatible()) comparisons.put(key,result);
+                return result;
+            }
+            before = after;
+        }
+        throw new AnalyticsUnavailableException("A compared publication changed; refresh both runs");
+    }
+
+    private Comparison compareEvidence(ComparisonEvidence fixed,ComparisonEvidence adaptive) {
         List<String> reasons=new ArrayList<>(compatibility(fixed.run(),adaptive.run()));
-        if (fixedId.equals(adaptiveId)) reasons.add("Select two different runs");
+        if (fixed.run().publication().runId().equals(adaptive.run().publication().runId())) reasons.add("Select two different runs");
         for(var evidence:List.of(fixed,adaptive)) {
             if (evidence.evaluation().size()!=1||evidence.network().size()!=1) reasons.add("A complete OFFICIAL run evaluation and matching network window are required for "+evidence.run().publication().runId());
             else {
@@ -92,9 +119,6 @@ public class ResearchAnalyticsService {
         if(value(completion.adaptive())<value(completion.fixed()) && deltas.stream().filter(d->d.metric().contains("waiting")||d.metric().contains("travel")).anyMatch(d->value(d.adaptive())<value(d.fixed())))
             warnings.add("Lower completed-trip waiting/travel time accompanies a lower completion ratio. Inspect unfinished trips; this does not establish superiority.");
         if(deltas.stream().anyMatch(d->d.fixed().status().equals("PARTIAL")||d.adaptive().status().equals("PARTIAL")))warnings.add("PARTIAL measurement quality is retained in this comparison.");
-        // Recheck both authorities after assembling the pair; never serve mixed revisions.
-        if(!fixed.run().publication().equals(repo.status(fixedId))||!adaptive.run().publication().equals(repo.status(adaptiveId)))
-            throw new AnalyticsUnavailableException("A compared publication changed; refresh both runs");
         return new Comparison(true,List.of(),fixed.run(),adaptive.run(),deltas,warnings,
                 objectValue(fixed.evaluation().getFirst().details().get("counts")),objectValue(adaptive.evaluation().getFirst().details().get("counts")));
     }

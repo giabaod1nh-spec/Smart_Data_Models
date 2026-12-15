@@ -10,9 +10,6 @@ _REPO = Path(__file__).resolve().parents[2]
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 
-from de.kafka_raw.clickhouse_repository import run_migration_file  # noqa: E402
-from de.kafka_raw.config import get_settings  # noqa: E402
-
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("de.migrate")
 
@@ -32,7 +29,8 @@ def select_migrations(
     """Resolve the migration set without connecting to ClickHouse."""
     if v1_gold:
         return [migrations_dir / name for name in ('008_create_silver_v1.sql',
-            '009_create_silver_analytics_v1.sql', '010_create_gold_analytics_v1.sql')]
+            '009_create_silver_analytics_v1.sql', '010_create_gold_analytics_v1.sql',
+            '011_bound_gold_signature_memory.sql')]
     if v1_silver:
         return [migrations_dir / "008_create_silver_v1.sql", migrations_dir / "009_create_silver_analytics_v1.sql"]
     if v1_bronze:
@@ -70,6 +68,9 @@ def select_migrations(
 
 
 def main() -> int:
+    from de.kafka_raw.clickhouse_repository import run_migration_file
+    from de.kafka_raw.config import get_settings
+
     p = argparse.ArgumentParser()
     p.add_argument("--migration", default=None, help="Path to SQL migration file")
     mode = p.add_mutually_exclusive_group()

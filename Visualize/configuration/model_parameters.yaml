@@ -707,9 +707,9 @@ traffic_conditions:
   rain:
     # Only speedFactor is informed by FHWA's international wet-arterial range.
     modifiers: {SpeedFactor: 0.85, Accel: 0.85, Decel: 0.85, Tau: 1.20, MinGap: 1.15, MaxSpeedLat: 0.80}
-  accident: {start_s: 120, duration_s: 300, lane_id: null, position_ratio: 0.70}
+  accident: {start_s: 60, duration_s: 300, lane_id: null, position_ratio: 0.70}
   construction:
-    start_s: 120
+    start_s: 60
     duration_s: 900
     lane_id: null
     work_speed_factor: 0.70

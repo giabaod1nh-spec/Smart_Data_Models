@@ -153,6 +153,7 @@ services:
   clickhouse:
     image: clickhouse/clickhouse-server:24.3
     container_name: de-clickhouse
+    mem_limit: 4g
     restart: always
     ports:
       - "8123:8123"
@@ -160,6 +161,8 @@ services:
     volumes:
       - clickhouse-data:/var/lib/clickhouse
       - ./de/clickhouse/users.d/allow-docker-network.xml:/etc/clickhouse-server/users.d/allow-docker-network.xml:ro
+      - ./de/clickhouse/config.d/memory-limits.xml:/etc/clickhouse-server/config.d/memory-limits.xml:ro
+      - ./de/clickhouse/users.d/query-memory-limits.xml:/etc/clickhouse-server/users.d/query-memory-limits.xml:ro
     ulimits:
       nofile:
         soft: 262144

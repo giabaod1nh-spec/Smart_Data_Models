@@ -87,6 +87,43 @@ def assignment_broker(committed, low=0, high=20):
         committed=lambda *a,**k:[SimpleNamespace(offset=committed)],
         assign=lambda p:None)
 
+
+@pytest.mark.parametrize("failures", [1, 4])
+def test_metadata_retry_never_commits_or_records_integrity_fault(tmp_path, monkeypatch, failures):
+    from confluent_kafka import KafkaError, KafkaException
+    from de.kafka_raw.v1_consumer import AssignmentUnavailable
+    monkeypatch.setattr("de.kafka_raw.v1_consumer.time.sleep", lambda _: None)
+    w=worker(tmp_path,[])
+    w.identity="uuid"
+    broker=assignment_broker(-1)
+    calls=[]
+    def watermarks(*args,**kwargs):
+        calls.append(1)
+        if len(calls)<=failures:
+            raise KafkaException(KafkaError(KafkaError._UNKNOWN_PARTITION))
+        return 0,20
+    broker.get_watermark_offsets=watermarks
+    tp=SimpleNamespace(topic="test", partition=0)
+    if failures==1:
+        w.on_assign(broker,[tp])
+        assert w.state=="READY" and len(calls)==2
+    else:
+        with pytest.raises(AssignmentUnavailable):
+            w.on_assign(broker,[tp])
+        assert len(calls)==4 and not w.assigned
+        assert not w.ledger.db.execute("SELECT * FROM partition_progress").fetchall()
+    assert not w.consumer.commits
+
+
+def test_existing_fault_does_not_multiply_on_restart(tmp_path):
+    w=worker(tmp_path,[])
+    w.repo.verify_tables=lambda:True
+    w.consumer.close=lambda:None
+    w.ledger.db.execute("INSERT INTO integrity_faults VALUES('partition-fault','original','now')")
+    w.run()
+    assert w.state=="FAULTED"
+    assert [r[0] for r in w.ledger.db.execute("SELECT detail FROM integrity_faults")]==["original"]
+
 def test_broker_commit_success_before_ledger_ack_recovers(tmp_path):
     w=worker(tmp_path,[0,3])
     w.identity="uuid"

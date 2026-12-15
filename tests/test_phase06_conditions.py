@@ -122,6 +122,44 @@ def test_incident_safety_defer_idempotency_and_owned_clearance():
     assert r._condition_states["A"]["phase"]=="RECOVERY"
 
 
+def test_incident_markers_follow_car_instead_of_stop_line():
+    r,t=NetworkRuntimeController(["A"]),fake()
+    polygons={}
+    t.lane.getShape=lambda _: [(0,0),(100,0)]
+    t.lane.getWidth=lambda _: 3.2
+    t.polygon=SimpleNamespace(getIDList=lambda: list(polygons), remove=polygons.pop,
+        add=lambda name,shape,**kwargs: polygons.update({name:shape}))
+    for pos in (35,70,96):
+        vid,=r.incident.stage_safe(t,"A","408246393#6_1",pos,300)
+        front=t.vehicle.getLanePosition(vid)
+        rear=front-t.vehicle.getLength(vid)
+        zone=[x for x,y in polygons["incident_zone_A"]]
+        sign=[x for x,y in polygons["incident_sign_border_A"]]
+        assert 0 <= min(zone) < min(sign) < max(sign) < rear < front < max(zone) <= 100
+        assert max(zone)-min(zone)==pytest.approx(25)
+        if pos<90:
+            assert (min(zone)+max(zone))/2==pytest.approx((front+rear)/2)
+        r.incident.clear(t,"A")
+        assert not polygons
+
+
+def test_marker_uses_lane_distance_along_bends_and_clips_short_lanes():
+    from actuators.incident import _lane_zone_shape, _sign_anchor
+    t=fake()
+    t.lane.getShape=lambda _: [(0,0),(10,0),(10,10)]
+    t.lane.getWidth=lambda _: 3
+    t.lane.getLength=lambda _: 40
+    # Lane positions 15..35 cross the bend at 20 on a 20 m polyline.
+    band=_lane_zone_shape(t,"lane",20,25)
+    midpoints=[((a+c)/2,(b+d)/2) for (a,b),(c,d) in zip(band[:len(band)//2],reversed(band))]
+    assert midpoints==[(7.5,0),(10,0),(10,7.5)]
+    assert _sign_anchor(t,"lane",30)==pytest.approx((10,5,90))
+    t.lane.getLength=lambda _: 20
+    band=_lane_zone_shape(t,"lane",25,3)
+    assert band[0][0]==band[-1][0]==0
+    assert band[2][1]==band[3][1]==10
+
+
 def test_construction_waits_for_empty_lane_and_restores_restricted_permissions():
     r,t=runtime(),fake();lane="408246393#6_1"
     t.permissions[lane]=(["motorcycle","passenger"],[])

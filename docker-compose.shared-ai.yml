@@ -1,7 +1,34 @@
 # Apply alongside the ORIGINAL checkout's Compose file and project name.
 # Preserve existing images, volumes, service configuration and offsets; only
-# add the terminal archive registry resolver from this experiment checkout.
+# mount runtime fixes and bound ClickHouse memory without replacing its data volume.
 services:
+  clickhouse:
+    mem_limit: 4g
+    volumes:
+      - type: bind
+        source: ${AI_EXPERIMENT_ROOT:?Set AI_EXPERIMENT_ROOT}/de/clickhouse/config.d/memory-limits.xml
+        target: /etc/clickhouse-server/config.d/memory-limits.xml
+        read_only: true
+      - type: bind
+        source: ${AI_EXPERIMENT_ROOT:?Set AI_EXPERIMENT_ROOT}/de/clickhouse/users.d/query-memory-limits.xml
+        target: /etc/clickhouse-server/users.d/query-memory-limits.xml
+        read_only: true
+  de-migrate-v1-gold:
+    volumes:
+      - type: bind
+        source: ${AI_EXPERIMENT_ROOT:?Set AI_EXPERIMENT_ROOT}/de/migrations/011_bound_gold_signature_memory.sql
+        target: /app/de/migrations/011_bound_gold_signature_memory.sql
+        read_only: true
+    command:
+      - sh
+      - -c
+      - python -m de.scripts.migrate_clickhouse --v1-gold --provision-gold-accounts && python -m de.scripts.migrate_clickhouse --migration /app/de/migrations/011_bound_gold_signature_memory.sql
+  de-kafka-raw-v1:
+    volumes:
+      - type: bind
+        source: ${AI_EXPERIMENT_ROOT:?Set AI_EXPERIMENT_ROOT}/de/kafka_raw/v1_consumer.py
+        target: /app/de/kafka_raw/v1_consumer.py
+        read_only: true
   de-silver-processor:
     volumes:
       - type: bind

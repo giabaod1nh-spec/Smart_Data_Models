@@ -4,12 +4,62 @@ import com.traffic.server.analytics.dto.research.ResearchAnalytics.*;
 import com.traffic.server.analytics.exception.AnalyticsUnavailableException;
 import com.traffic.server.analytics.exception.InvalidAnalyticsQueryException;
 import com.traffic.server.analytics.repository.ClickHouseResearchRepository;
+import com.traffic.server.analytics.repository.ClickHouseResearchRepository.ComparisonEvidence;
 import org.junit.jupiter.api.Test;
 import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class ResearchAnalyticsServiceTest {
+    private static ComparisonEvidence official(Run run) {
+        var metrics = Map.of("average_waiting_time_sec",metric(10),"average_travel_time_sec",metric(15),
+                "throughput_veh_per_hour",metric(80),"completion_ratio_pct",metric(95));
+        Publication p = run.publication();
+        Row trips = new Row("run","","OFFICIAL",300,3600,"","",p.resultId(),p.revision(),metrics,Map.of());
+        Row queue = new Row("network","","OFFICIAL",300,3600,"","",p.resultId(),p.revision(),
+                Map.of("average_queue_spatial_length_m",metric(8)),Map.of());
+        return new ComparisonEvidence(run,List.of(trips),List.of(queue));
+    }
+
+    @Test void cachedPairRequiresCurrentPublishedRevisionsAndPreservesWarnings() {
+        var repo = mock(ClickHouseResearchRepository.class);
+        var service = new ResearchAnalyticsService(repo);
+        Run f=run("f","FIXED"), a=run("a","ADAPTIVE");
+        var live=Map.of("f",f.publication(),"a",a.publication());
+        var invalid=new Publication("a","a",1,"INVALIDATED","source changed");
+        var revoked=Map.of("f",f.publication(),"a",invalid);
+        when(repo.comparisonStatuses("f","a")).thenReturn(live,live,live,revoked,revoked);
+        when(repo.comparisonEvidence(live)).thenReturn(Map.of("f",official(f),"a",official(a)));
+        when(repo.comparisonEvidence(revoked)).thenReturn(Map.of("f",official(f),
+                "a",new ComparisonEvidence(new Run(invalid,a.metadata()),List.of(),List.of())));
+        var first=service.compare("f","a");
+        assertTrue(first.compatible());
+        assertEquals(5,first.metrics().size());
+        assertFalse(first.warnings().isEmpty());
+        assertEquals(first,service.compare("f","a"));
+        assertFalse(service.compare("f","a").compatible());
+        verify(repo,times(1)).comparisonEvidence(live);
+    }
+
+    @Test void revisionChangeDuringComparisonDiscardsOldResultAndRejectsDuplicateWindows() {
+        var repo = mock(ClickHouseResearchRepository.class);
+        var service = new ResearchAnalyticsService(repo);
+        Run f=run("f","FIXED"), a=run("a","ADAPTIVE");
+        Run revised=new Run(new Publication("a","a",2,"PUBLISHED",""),a.metadata());
+        var before=Map.of("f",f.publication(),"a",a.publication());
+        var after=Map.of("f",f.publication(),"a",revised.publication());
+        var rows=official(revised);
+        var duplicate=new ComparisonEvidence(revised,rows.evaluation(),
+                List.of(rows.network().getFirst(),rows.network().getFirst()));
+        when(repo.comparisonStatuses("f","a")).thenReturn(before,after,after);
+        when(repo.comparisonEvidence(before)).thenReturn(Map.of("f",official(f),"a",official(a)));
+        when(repo.comparisonEvidence(after)).thenReturn(Map.of("f",official(f),"a",duplicate));
+        var result=service.compare("f","a");
+        assertFalse(result.compatible());
+        assertEquals(2,result.adaptive().publication().revision());
+        assertTrue(result.metrics().isEmpty());
+    }
+
     @Test void unpublishedStatusDoesNotReadOldRows() {
         var repo=mock(ClickHouseResearchRepository.class);var service=new ResearchAnalyticsService(repo);
         var p=new Publication("r","",9,"REVOKED","source changed");when(repo.status("r")).thenReturn(p);

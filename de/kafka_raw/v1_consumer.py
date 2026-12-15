@@ -3,13 +3,38 @@ import logging
 import time
 import uuid
 from collections import defaultdict
-from confluent_kafka import Consumer, TopicPartition, TopicCollection, KafkaException
+from confluent_kafka import Consumer, TopicPartition, TopicCollection, KafkaException, KafkaError
 from confluent_kafka.admin import AdminClient
 from de.kafka_raw.v1_models import V1Record
 from de.kafka_raw.v1_validator import V1RawValidator
 from de.kafka_raw.v1_ledger_store import IntegrityFault
 
 log=logging.getLogger(__name__)
+
+class AssignmentUnavailable(RuntimeError):
+    """Stop without creating a permanent data fault when Kafka cannot be queried."""
+
+
+def _read_position(consumer, tp):
+    # Only retry read-only requests. Never repeat assign, persistence or commit.
+    for attempt in range(4):
+        try:
+            low, high = consumer.get_watermark_offsets(tp, timeout=5, cached=False)
+            result = consumer.committed([tp], timeout=5)[0]
+            if getattr(result, "error", None) is not None:
+                raise KafkaException(result.error)
+            return low, high, result.offset
+        except KafkaException as exc:
+            error = exc.args[0]
+            retry = error.retriable() or error.code() in (
+                KafkaError._UNKNOWN_PARTITION, KafkaError._TIMED_OUT, KafkaError._TRANSPORT,
+                KafkaError.UNKNOWN_TOPIC_OR_PART, KafkaError.REQUEST_TIMED_OUT,
+            )
+            if not retry or attempt == 3:
+                raise AssignmentUnavailable(f"Kafka position unavailable for {tp}: {exc}") from exc
+            log.warning("Retrying Kafka position for %s (%s/3): %s", tp, attempt + 1, exc)
+            time.sleep(0.5 * 2**attempt)
+
 
 class V1RawKafkaConsumer:
     def __init__(self, settings, repo, ledger):
@@ -62,6 +87,9 @@ class V1RawKafkaConsumer:
     def on_assign(self, consumer, partitions):
         try:
             self._assign_verified(consumer,partitions)
+        except AssignmentUnavailable:
+            self.assigned.clear()
+            raise
         except Exception as exc:
             self.assigned.clear()
             raise IntegrityFault("startup assignment reconciliation failed: "+str(exc)) from exc
@@ -72,8 +100,7 @@ class V1RawKafkaConsumer:
             raise IntegrityFault('unresolved durable integrity fault requires operator reconciliation')
         positions=[]
         for tp in partitions:
-            low,high=consumer.get_watermark_offsets(tp,timeout=10,cached=False)
-            committed=consumer.committed([tp],timeout=10)[0].offset
+            low,high,committed=_read_position(consumer,tp)
             old=self.ledger.db.execute("SELECT * FROM partition_progress WHERE topic=? AND partition_id=?",
                                       (tp.topic,tp.partition)).fetchone()
             if low<0 or high<low:
@@ -259,7 +286,7 @@ WHERE topic=? AND partition_id=? AND offset_value<?""",(tp.topic,tp.partition,co
                     if message is None: continue
                     self._handle_msg(message)
                     self.state="PROCESSING"
-                except IntegrityFault:
+                except (IntegrityFault, AssignmentUnavailable):
                     raise
                 except Exception as exc:
                     self.state="DEGRADED"
@@ -275,7 +302,10 @@ WHERE topic=? AND partition_id=? AND offset_value<?""",(tp.topic,tp.partition,co
             self.failure_reason=str(exc)
             if isinstance(exc,IntegrityFault):
                 try:
-                    self.ledger.db.execute("INSERT INTO integrity_faults VALUES(?,?,?)",("partition-fault",str(exc),self.ledger.now()))
+                    self.ledger.db.execute(
+                        "INSERT INTO integrity_faults SELECT ?,?,? WHERE NOT EXISTS "
+                        "(SELECT 1 FROM integrity_faults)",
+                        ("partition-fault",str(exc),self.ledger.now()))
                 except Exception:
                     log.exception("could not persist integrity fault")
             log.exception("V1 worker fault")
