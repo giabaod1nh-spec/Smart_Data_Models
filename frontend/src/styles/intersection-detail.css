@@ -46,6 +46,37 @@
 .id-approach-table tbody tr:last-child :is(th, td) { border-bottom: 0; }
 .id-approach-table tbody th small { display: block; color: var(--text-muted); font-size: 9px; margin-top: 3px; font-weight: 400; }
 .id-approach-table .id-number { font-family: var(--font-mono); }
+.road-monitor {container-type:inline-size}
+.road-focus {display:grid;grid-template-columns:minmax(0, 42%) 1fr;align-items:center;gap:24px;margin:16px 0}
+.road-focus .map-stage {background:#09121b;border-radius:8px}
+.road-focus .map-stage svg {display:block;width:100%;height:214px}
+.road-summary h3 {font-size:20px;font-weight:600;margin:6px 0 3px}
+.road-summary p,.road-meta,.road-summary dt,.road-summary small {color:var(--text-secondary);font-size:12px;line-height:1.5;font-weight:400}
+.road-meta {color:var(--cyan)}
+.road-summary dl {display:grid;grid-template-columns:1fr 1fr;margin:14px 0;gap:12px}
+.road-summary dd {margin:3px 0 0;font-size:23px;font-weight:600;font-variant-numeric:tabular-nums}
+.road-monitor .id-approach-table {font-variant-numeric:tabular-nums}
+.road-monitor .id-approach-table thead th:first-child {width:25%}
+.road-monitor .id-approach-table thead th:last-child {width:13%}
+.road-monitor .id-approach-table tbody th small {font-size:11px;line-height:1.4}
+.road-monitor tbody a {display:block;color:inherit;text-decoration:none}
+.road-monitor tbody a:hover,.road-monitor tbody a[aria-current] {color:var(--cyan)}
+.road-monitor tbody tr[data-selected=true] {background:#53cfff0e;box-shadow:inset 3px 0 #67dcff}
+.road-monitor td:nth-child(2),.road-monitor td:nth-child(3) {font-weight:600;font-size:14px}
+.road-monitor .id-footnote {font-size:11px}
+@container (max-width:760px) {
+  .road-monitor .id-approach-table,.road-monitor tbody {display:block}
+  .road-monitor thead {position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}
+  .road-monitor tbody tr {display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));padding:10px;border-bottom:1px solid var(--border)}
+  .road-monitor .id-approach-table tbody :is(th,td) {display:block;padding:6px;border:0}
+  .road-monitor tbody th {grid-column:1/-1}
+  .road-monitor td::before {content:attr(data-label);display:block;color:var(--text-muted);font-size:10px;font-weight:400;margin-bottom:3px}
+}
+@container (max-width:590px) {
+  .road-focus {grid-template-columns:1fr;gap:14px}
+  .road-focus .map-stage svg {height:180px}
+  .road-summary dd {font-size:20px}
+}
 .id-signal-list { display: flex; flex-wrap: wrap; gap: 5px; }
 .id-signal { display: inline-flex; align-items: center; gap: 5px; font-size: 10px; color: var(--text-secondary); overflow-wrap: anywhere; }
 .id-signal i { flex-shrink: 0; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }

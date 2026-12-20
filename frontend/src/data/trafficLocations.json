@@ -1,0 +1,264 @@
+{
+  "version": "osm-reference-2026-12-19",
+  "source": "Tham_dinh_giao_thong/5-nut-giao.csv; Tham_dinh_giao_thong/17-vung-do.csv",
+  "referenceDate": "2026-12-19",
+  "intersections": [
+    {
+      "id": "A",
+      "tls": "411926415",
+      "name": "Trần Quốc Thảo – Điện Biên Phủ",
+      "latitude": 10.781247,
+      "longitude": 106.6884593,
+      "osmVersion": 8
+    },
+    {
+      "id": "B",
+      "tls": "5778300421",
+      "name": "Ngô Thời Nhiệm – Trương Định",
+      "latitude": 10.7790217,
+      "longitude": 106.6883806,
+      "osmVersion": 6
+    },
+    {
+      "id": "C",
+      "tls": "411926497",
+      "name": "Ngô Thời Nhiệm – Lê Quý Đôn",
+      "latitude": 10.7814148,
+      "longitude": 106.6907356,
+      "osmVersion": 6
+    },
+    {
+      "id": "D",
+      "tls": "411925926",
+      "name": "Nguyễn Đình Chiểu – Trần Quốc Thảo",
+      "latitude": 10.7791401,
+      "longitude": 106.6907263,
+      "osmVersion": 8
+    },
+    {
+      "id": "M",
+      "tls": "411918581",
+      "name": "Ngô Thời Nhiệm – Trần Quốc Thảo",
+      "latitude": 10.7802045,
+      "longitude": 106.6895751,
+      "osmVersion": 6
+    }
+  ],
+  "approaches": [
+    {
+      "intersectionId": "A",
+      "key": "East",
+      "street": "Trần Quốc Thảo",
+      "sensingEdges": [
+        "-694973742#0"
+      ],
+      "parallelLanes": 1,
+      "laneMetres": 71.97,
+      "osmWay": "694973742",
+      "osmVersion": 12
+    },
+    {
+      "intersectionId": "A",
+      "key": "South",
+      "street": "Điện Biên Phủ",
+      "sensingEdges": [
+        "408246393#6"
+      ],
+      "parallelLanes": 3,
+      "laneMetres": 82.92,
+      "osmWay": "408246393",
+      "osmVersion": 30
+    },
+    {
+      "intersectionId": "A",
+      "key": "West",
+      "street": "Trần Quốc Thảo",
+      "sensingEdges": [
+        "35114553#3"
+      ],
+      "parallelLanes": 1,
+      "laneMetres": 49.82,
+      "osmWay": "35114553",
+      "osmVersion": 32
+    },
+    {
+      "intersectionId": "B",
+      "key": "North",
+      "street": "Ngô Thời Nhiệm",
+      "sensingEdges": [
+        "35113721#14",
+        "35113721#15"
+      ],
+      "parallelLanes": 1,
+      "laneMetres": 76.59,
+      "osmWay": "35113721",
+      "osmVersion": 42
+    },
+    {
+      "intersectionId": "B",
+      "key": "South",
+      "street": "Ngô Thời Nhiệm",
+      "sensingEdges": [
+        "-1179966753#1",
+        "-1179966753#0"
+      ],
+      "parallelLanes": 1,
+      "laneMetres": 153.91,
+      "osmWay": "1179966753",
+      "osmVersion": 17
+    },
+    {
+      "intersectionId": "B",
+      "key": "East",
+      "street": "Trương Định",
+      "sensingEdges": [
+        "654858471#7",
+        "654858471#8"
+      ],
+      "parallelLanes": 3,
+      "laneMetres": 128.4,
+      "osmWay": "654858471",
+      "osmVersion": 22
+    },
+    {
+      "intersectionId": "C",
+      "key": "North",
+      "street": "Ngô Thời Nhiệm",
+      "sensingEdges": [
+        "35113721#3",
+        "35113721#4"
+      ],
+      "parallelLanes": 1,
+      "laneMetres": 44.05,
+      "osmWay": "35113721",
+      "osmVersion": 42
+    },
+    {
+      "intersectionId": "C",
+      "key": "East",
+      "street": "Lê Quý Đôn",
+      "sensingEdges": [
+        "658328100#1",
+        "658328100#2"
+      ],
+      "parallelLanes": 1,
+      "laneMetres": 63.37,
+      "osmWay": "658328100",
+      "osmVersion": 13
+    },
+    {
+      "intersectionId": "C",
+      "key": "South",
+      "street": "Ngô Thời Nhiệm",
+      "sensingEdges": [
+        "-35113721#6",
+        "-35113721#5"
+      ],
+      "parallelLanes": 1,
+      "laneMetres": 37.95,
+      "osmWay": "35113721",
+      "osmVersion": 42
+    },
+    {
+      "intersectionId": "C",
+      "key": "West",
+      "street": "Lê Quý Đôn",
+      "sensingEdges": [
+        "-658328100#4",
+        "-658328100#3"
+      ],
+      "parallelLanes": 1,
+      "laneMetres": 71.9,
+      "osmWay": "658328100",
+      "osmVersion": 13
+    },
+    {
+      "intersectionId": "D",
+      "key": "North",
+      "street": "Nguyễn Đình Chiểu",
+      "sensingEdges": [
+        "1267138238#1"
+      ],
+      "parallelLanes": 3,
+      "laneMetres": 346.95,
+      "osmWay": "1267138238",
+      "osmVersion": 7
+    },
+    {
+      "intersectionId": "D",
+      "key": "East",
+      "street": "Trần Quốc Thảo",
+      "sensingEdges": [
+        "-694942823"
+      ],
+      "parallelLanes": 1,
+      "laneMetres": 137.76,
+      "osmWay": "694942823",
+      "osmVersion": 13
+    },
+    {
+      "intersectionId": "D",
+      "key": "West",
+      "street": "Trần Quốc Thảo",
+      "sensingEdges": [
+        "694973742#5"
+      ],
+      "parallelLanes": 1,
+      "laneMetres": 97.68,
+      "osmWay": "694973742",
+      "osmVersion": 12
+    },
+    {
+      "intersectionId": "M",
+      "key": "North",
+      "street": "Ngô Thời Nhiệm",
+      "sensingEdges": [
+        "35113721#9",
+        "35113721#10"
+      ],
+      "parallelLanes": 1,
+      "laneMetres": 77.21,
+      "osmWay": "35113721",
+      "osmVersion": 42
+    },
+    {
+      "intersectionId": "M",
+      "key": "East",
+      "street": "Trần Quốc Thảo",
+      "sensingEdges": [
+        "-694973742#4",
+        "-694973742#3"
+      ],
+      "parallelLanes": 1,
+      "laneMetres": 49.26,
+      "osmWay": "694973742",
+      "osmVersion": 12
+    },
+    {
+      "intersectionId": "M",
+      "key": "South",
+      "street": "Ngô Thời Nhiệm",
+      "sensingEdges": [
+        "-35113721#12",
+        "-35113721#11"
+      ],
+      "parallelLanes": 1,
+      "laneMetres": 56.65,
+      "osmWay": "35113721",
+      "osmVersion": 42
+    },
+    {
+      "intersectionId": "M",
+      "key": "West",
+      "street": "Trần Quốc Thảo",
+      "sensingEdges": [
+        "694973742#1",
+        "694973742#2"
+      ],
+      "parallelLanes": 1,
+      "laneMetres": 64.94,
+      "osmWay": "694973742",
+      "osmVersion": 12
+    }
+  ]
+}

@@ -5,7 +5,7 @@
  * state for connection status + lightweight statistics HUD.
  */
 import { useCurrentRun } from './useCurrentRun'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { MutableRefObject } from 'react'
 import type {
   LiveFrame,
@@ -50,6 +50,7 @@ export interface UseLiveVehicleStreamResult {
   /** Latest frame (also mirrored in frameRef for canvas). */
   frame: LiveFrame | null
   frameRef: MutableRefObject<LiveFrame | null>
+  subscribeFrames?: (receive: (frame: LiveFrame) => void) => () => void
   network: LiveNetworkGeometry | null
   stats: LiveStatistics | null
   simulationTime: number | null
@@ -58,7 +59,9 @@ export interface UseLiveVehicleStreamResult {
 export function useLiveVehicleStream(enabled = true): UseLiveVehicleStreamResult {
   const current = useCurrentRun()
   const activeRunRef = useRef<string | null>(null)
-  activeRunRef.current = current.data?.simulationRunId ?? null
+  const runId = current.data?.simulationRunId ?? null
+  const generation = current.data?.runGeneration
+  const [scope, setScope] = useState({ runId, generation, enabled })
   const [status, setStatus] = useState<LiveWsStatus>('disconnected')
   const [frame, setFrame] = useState<LiveFrame | null>(null)
   const [network, setNetwork] = useState<LiveNetworkGeometry | null>(() => getBundledNetwork())
@@ -66,6 +69,11 @@ export function useLiveVehicleStream(enabled = true): UseLiveVehicleStreamResult
   const [simulationTime, setSimulationTime] = useState<number | null>(null)
 
   const frameRef = useRef<LiveFrame | null>(null)
+  const listeners = useRef(new Set<(frame: LiveFrame) => void>())
+  const subscribeFrames = useCallback((receive: (frame: LiveFrame) => void) => {
+    listeners.current.add(receive)
+    return () => { listeners.current.delete(receive) }
+  }, [])
   const wsRef = useRef<WebSocket | null>(null)
   const attemptRef = useRef(0)
   const urlIndexRef = useRef(0)
@@ -73,17 +81,20 @@ export function useLiveVehicleStream(enabled = true): UseLiveVehicleStreamResult
   // Throttle React state updates so hundreds of vehicles do not re-render the page at 10Hz
   const lastHudAt = useRef(0)
 
-  useEffect(() => {
-    frameRef.current = null
+  // Invalidate the HUD and the map together, even on a new generation with the same ID.
+  if (scope.runId !== runId || scope.generation !== generation || scope.enabled !== enabled) {
+    setScope({ runId, generation, enabled })
     setFrame(null); setStats(null); setSimulationTime(null)
+    if (!enabled) setStatus('disconnected')
+  }
+  useLayoutEffect(() => {
+    activeRunRef.current = runId
+    frameRef.current = null
     lastHudAt.current = 0
-  }, [current.data?.simulationRunId, current.data?.runGeneration])
+  }, [runId, generation, enabled])
 
   useEffect(() => {
-    if (!enabled) {
-      setStatus('disconnected')
-      return
-    }
+    if (!enabled) return
 
     let disposed = false
     urlIndexRef.current = 0
@@ -155,6 +166,7 @@ export function useLiveVehicleStream(enabled = true): UseLiveVehicleStreamResult
             const previous = frameRef.current
             if (previous && previous.simulationRunId === next.simulationRunId && next.seq <= previous.seq) return
             frameRef.current = next
+            listeners.current.forEach(receive => receive(next))
             const now = performance.now()
             // HUD / React state at ~4 Hz; canvas reads frameRef every rAF
             if (now - lastHudAt.current >= 250) {
@@ -272,6 +284,6 @@ export function useLiveVehicleStream(enabled = true): UseLiveVehicleStreamResult
   }, [enabled])
 
   const sameRun = !current.data || frame?.simulationRunId === current.data.simulationRunId
-  return { status, frame: sameRun ? frame : null, frameRef, network,
+  return { status, frame: sameRun ? frame : null, frameRef, network, subscribeFrames,
     stats: sameRun ? stats : null, simulationTime: sameRun ? simulationTime : null }
 }

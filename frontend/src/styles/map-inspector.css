@@ -1,0 +1,42 @@
+.map-stage{position:relative;min-width:0;isolation:isolate}
+.map-stage svg a{cursor:pointer}
+.map-stage svg a[data-inspected] circle{stroke:#fff;stroke-width:3px}
+.map-stage .map-hit{stroke:transparent;stroke-width:16px;vector-effect:non-scaling-stroke;fill:none;pointer-events:stroke}
+.map-stage .map-hit:hover{stroke:transparent}
+.map-stage .map-trace{pointer-events:none}
+.map-inspector{position:absolute;z-index:3;width:min(262px,calc(100% - 12px));display:grid;gap:4px;padding:12px 14px;background:#0d1a26;border:1px solid #527189;border-radius:9px;box-shadow:0 6px 16px #02080e66;pointer-events:none;color:#d4e3ee;font-size:13px;line-height:1.4;font-variant-numeric:tabular-nums}
+.map-inspector strong{font-size:15px;color:#fff}
+.map-inspector>span{color:#a8cce2}
+.map-inspector>div{display:flex;flex-wrap:wrap;gap:3px 12px;border-top:1px solid #2c4151;padding-top:7px;margin-top:3px}
+.map-stage .map-inspector small{color:#a8bbca;font-size:11px}
+.map-inspector.is-pinned{position:relative;pointer-events:auto;width:100%;margin-top:8px;padding-right:44px;box-shadow:none}
+.map-stage .map-inspector button{position:absolute;top:4px;right:4px;padding:10px;background:none;border:0;color:#d4e3ee}
+.map-stage .map-inspector button svg{background:none;width:16px;height:16px}
+.map-inspector a{color:#7bd9ff;padding-top:6px}
+.traffic-map-panel .map-stage{background:#09121b;border-radius:8px}
+.traffic-map-panel .map-stage>svg{display:block;width:100%;height:min(63vh,600px);min-height:360px}
+.traffic-map-panel .road-names{font-size:16px;font-weight:500;fill:#dce6ed;stroke:#09121b;stroke-width:4px;paint-order:stroke;text-anchor:middle;pointer-events:none}
+.traffic-map-panel .map-legend{display:flex;flex-wrap:wrap;gap:6px 20px;justify-content:center;font-size:12px;margin-top:10px}
+.traffic-map-source{color:var(--text-secondary);font-size:12px}
+.traffic-map-panel .map-stage a:focus-visible{outline:2px solid var(--cyan)}
+.map-node-picker,.map-player,.map-caption,.map-focus{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.map-node-picker{margin-bottom:12px;gap:6px}
+@media(min-width:721px){.map-node-picker{display:grid;grid-template-columns:auto repeat(5,minmax(0,1fr))}
+.map-node-picker button{justify-content:center;height:100%;line-height:1.45}}
+.map-node-picker button,.map-player button{display:flex;align-items:center;gap:6px;background:#121f2c;color:#d0dbe5;cursor:pointer;border:1px solid #304558;border-radius:6px;padding:7px 10px;font-size:12px}
+.map-node-picker button:is(:hover,[aria-pressed=true]),.map-player button:hover{color:#8fe4ff;background:#123345;border-color:#337a93}
+.map-player{margin:12px 0;font-variant-numeric:tabular-nums}
+.map-player input{min-width:80px;flex:1;accent-color:#59cbee;cursor:pointer}
+.map-player output{min-width:60px;text-align:right;font-size:13px}
+.map-caption{justify-content:space-between;font-size:12px;color:#a7bacc}
+.map-caption b,.map-focus a{color:#75d9ff;font-weight:500}
+.map-caption em{color:#ffba53;font-style:normal}
+.map-focus{margin-top:12px;font-size:12px}
+.traffic-map-source[data-live=true]{color:#55ddab}
+@media(max-width:720px){
+  .map-node-picker{flex-wrap:nowrap;overflow-x:auto;padding-bottom:6px}
+  .map-node-picker button{white-space:nowrap;min-height:40px}
+  .traffic-map-panel .map-stage>svg{height:auto;min-height:0}
+  .traffic-map-panel .road-names{font-size:18px}
+}
+

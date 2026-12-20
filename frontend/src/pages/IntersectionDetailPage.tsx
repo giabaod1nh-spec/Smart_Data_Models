@@ -15,7 +15,7 @@ import { IntersectionScenarioPanel } from '@/components/intersection/Intersectio
 import { IntersectionTrends } from '@/components/intersection/IntersectionTrends'
 import { arrivalFlowPcuPerHour, avgSpeed, formatScenarioLabel, formatSimSec } from '@/transforms/realtimeTransforms'
 import { buildApproachRows, detailScope, finiteNumber, snapshotCaptureAge, spatialQueueTotal } from '@/utils/intersectionDetail'
-import { getIntersectionDisplayName } from '@/utils/intersectionDisplayName'
+import { intersectionName } from '@/utils/trafficPresentation'
 import { setStoredSelectedIntersectionId } from '@/utils/navigation'
 import { apiErrorMessage, classifyApiError } from '@/utils/apiErrors'
 import '@/styles/intersection-detail.css'
@@ -44,13 +44,14 @@ export function IntersectionDetailPage() {
 
   if (!intersectionId) return <DataNotice state="error" title="Intersection ID missing" description="Choose an intersection from the inventory." />
   return <IntersectionDashboard key={scope} scope={scope} intersectionId={intersectionId} query={query}
-    onBack={() => navigate(`/analytics${params.toString() ? `?${params.toString()}` : ''}`)} />
+    onBack={() => navigate(params.get('from')==='operations' ? '/operations' : `/analytics${params.toString() ? `?${params.toString()}` : ''}`)} />
 }
 
 function IntersectionDashboard({ intersectionId, query, scope, onBack }: {
   intersectionId: string; query: RealtimeQuery; scope: string; onBack: () => void
 }) {
   const { data, isLoading, isError, error, dataUpdatedAt, requestMetricsRefresh } = query
+  const [params] = useSearchParams()
   const run = query.currentRun.data
   const intersection = data?.intersection
   const metadata = data?.metadata
@@ -90,9 +91,9 @@ function IntersectionDashboard({ intersectionId, query, scope, onBack }: {
 
   return <div className="intersection-detail">
     <header className="id-header">
-      <div className="id-breadcrumb"><button className="id-back" onClick={onBack} id="detail-back-btn"><ArrowLeft size={14} /> Back to analytics</button><span>Intersection monitoring</span></div>
-      <div className="id-title-row"><div><p className="id-eyebrow">Intersection {node}</p><h1>{getIntersectionDisplayName(intersectionId, intersection?.name)}</h1>
-        <p className="id-description">Approach traffic, signal state and local conditions.</p></div>
+      <div className="id-breadcrumb"><button className="id-back" onClick={onBack} id="detail-back-btn"><ArrowLeft size={14} /> {params.get('from')==='operations'?'Về bản đồ':'Back to analytics'}</button><span>Intersection monitoring</span></div>
+      <div className="id-title-row"><div><p className="id-eyebrow">Giao lộ {node}</p><h1>{intersectionName(intersectionId, intersection?.name)}</h1>
+        <p className="id-description">Các chỉ số tổng quan áp dụng cho toàn giao lộ. Chọn hướng vào để xem từng đoạn đường.</p></div>
         <div className="id-header-actions"><StatusPill tone={terminal ? 'neutral' : data ? 'info' : 'neutral'}>{status}</StatusPill>
           <button className="id-button" onClick={() => void query.refetch()} disabled={query.isFetching} aria-label="Refresh intersection data"><RefreshCw size={13} className={query.isFetching ? 'animate-spin' : ''} /> Refresh</button></div>
       </div>
@@ -122,7 +123,7 @@ function IntersectionDashboard({ intersectionId, query, scope, onBack }: {
         <p>{metric.note}</p></div>)}
     </section>
 
-    <ApproachMonitoringTable rows={rows} loading={isLoading} />
+    <ApproachMonitoringTable node={node} rows={rows} loading={isLoading} time={metadata?.simulationTime} />
     <div className="id-monitoring-grid"><IntersectionSignalPanel intersectionId={intersectionId} lights={lights} phase={phase}
       mode={!controls.isError && controls.data ? controls.data.health.control_mode : null} controlsReady={controlsReady} controlMessage={controlMessage} onAccepted={onAccepted}
       snapshotUpdatedAt={dataUpdatedAt} controlUpdatedAt={controls.dataUpdatedAt} />

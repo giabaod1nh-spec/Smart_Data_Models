@@ -1,3 +1,5 @@
+import {useOperationsLos} from '@/hooks/useOperationsLos'
+import {TrafficMap} from '@/components/operations/TrafficMap'
 import { useNavigate } from 'react-router-dom'
 import { Car, Clock3, Gauge } from 'lucide-react'
 import { useIntersectionList } from '@/hooks/useIntersectionList'
@@ -32,6 +34,7 @@ function formatLifecycleLabel(
 export function OperationsPage() {
   const navigate = useNavigate()
   const current = useCurrentRun()
+  const los = useOperationsLos(current.data?.simulationRunId ?? undefined)
   const inventory = useIntersectionList()
   const live = useLiveVehicleStream(true)
   const rl = useRlAgentStatus(true)
@@ -49,6 +52,7 @@ export function OperationsPage() {
       { label: 'Average speed', value: stats ? stats.averageSpeed.toFixed(2) : '—', unit: 'km/h', icon: <Gauge size={17} />, meta: 'Mean over readable vehicles · TraCI frame', unavailable: !stats },
       { label: 'Stopped vehicles', value: stats ? stats.waitingVehicles.toLocaleString() : '—', unit: 'veh', icon: <Clock3 size={17} />, meta: 'Readable vehicles · speed < 0.1 m/s', unavailable: !stats },
     ]} />
+    <TrafficMap report={los} live={live} runId={current.data?.simulationRunId} generation={current.data?.runGeneration} />
     <Panel><PanelHeader title="Current intersections · ranked by reported vehicle count (veh)" description="Independent observation cycles; no synchronized network total. Select an intersection for current signal and sensor state." />
       {current.isError ? <DataNotice state="error" title="Current-run context unavailable" description={apiErrorMessage(current.error, 'Projector or backend unavailable')} /> : current.isLoading ? <DataNotice state="loading" title="Resolving active run" description="Reading Projector V1 selection." /> : !current.data ? <DataNotice state="empty" title="No active simulation registered" description="Historical Gold results remain available below." /> : inventory.isError ? <DataNotice state="error" title="Orion intersection inventory unavailable" description={inventory.statusMessage} /> : <>
         {Object.entries(progress).filter(([, p]) => p.projectionStatus !== 'APPLIED').map(([id, p]) => <p key={id}>{id}: {p.projectionStatus}</p>)}
