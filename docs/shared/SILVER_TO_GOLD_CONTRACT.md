@@ -1,5 +1,7 @@
 # Silver-to-Gold analytical contract
 
+> Documentation scope reviewed 2026-12-17. Historical Gold M1 contract. Its source table allowlist, direction vocabulary and fixed-window rules belong to the retained M1 lineage. Current V1 source measurements, progressive windows and publication rules are described in [V1_INTEGRATION_COMPLETION.md](V1_INTEGRATION_COMPLETION.md).
+
 ## Dual path and ownership
 
 The realtime path is `SUMO → Kafka → Orion → realtime service → realtime dashboard`.

@@ -1,5 +1,7 @@
 # Bronze → Silver Contract
 
+> Documentation scope reviewed 2026-12-17. Historical Bronze-to-Silver contract for the retained legacy entity/window lineage. Current V1 semantic journals and measurement-source boundaries are described in [V1_INTEGRATION_COMPLETION.md](V1_INTEGRATION_COMPLETION.md) and [SILVER_RUNBOOK.md](SILVER_RUNBOOK.md). Legacy names and formulas below are preserved for their original interface.
+
 **Document ID:** `BRONZE_TO_SILVER_CONTRACT.md`  
 **Migration version:** `k9-silver-v1`  
 **Normative companions:**  

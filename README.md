@@ -1,16 +1,18 @@
 # Smart Traffic System — Local demo
 
-Tài liệu này mô tả cách chạy toàn bộ demo trên Windows:
+Tài liệu này mô tả cách chạy demo V1 trên Windows, đối chiếu working tree ngày 2026-12-17.
+
+Mục lục hiện hành nằm ở [docs/shared/README.md](docs/shared/README.md). Xem [kiến trúc V1](docs/shared/SYSTEM_ARCHITECTURE.md), [đặc tả AI](AI_Control_Traffic_Light/TRAINING_OVERVIEW.md), [OpenAPI Research](contracts/analytics-api-v1.openapi.yaml) và [hợp đồng tích hợp](docs/shared/V1_INTEGRATION_COMPLETION.md).
 
 ~~~text
 SUMO/TraCI → Python snapshot + durable outbox → Kafka
   → Orion Projector → FIWARE Orion → Spring Server → React Dashboard
 
-Kafka → Raw v2 → Bronze → Silver → Gold marts
+Kafka traffic.observations.v1 → Raw V1 → Bronze V1 → Silver → Gold publications
   → Spring Analytics API → React Dashboard
 ~~~
 
-Dashboard chỉ gọi Spring Server. SUMO không gửi command vào Kafka; Kafka chỉ là telemetry/event backbone. Projector giữ current state trong Orion, còn lịch sử được xử lý ở nhánh Raw/Bronze/Silver/Gold.
+Dashboard gọi Spring cho API ứng dụng, analytics và control mutations. Vite development còn proxy `/live`, `/ws` và `/rl` tới Python 9090 cho live telemetry và trạng thái agent. Kafka vận chuyển observations, còn control đi qua Spring/Python về TraCI. Projector giữ current state trong Orion và lịch sử được xử lý qua Raw/Bronze/Silver/Gold.
 
 ## 1. Cần cài trước
 
@@ -95,7 +97,7 @@ task stack
 ~~~
 
 `task stack` dùng các profile hiện có `v1-raw,v1-bronze,v1-silver,v1-gold`.
-Migration được chạy theo thứ tự 006/007 → 008/009 → 010, sau đó mới chạy Gold.
+Migration được chạy theo thứ tự 006/007 → 008/009 → 010/011 cùng bước provision tài khoản Gold, sau đó mới chạy Gold.
 Các bảng lịch sử, Kafka offset và checkpoint hiện có được giữ lại.
 
 ~~~powershell
@@ -236,8 +238,7 @@ Realtime: SUMO → V1 Outbox → Kafka → Projector → Orion → Spring → Da
 Luồng TraCI WebSocket cung cấp telemetry trực tiếp có run ID. Không chờ warm-up hay Gold.
 
 Analytics: Kafka → Raw → Bronze → Silver → Gold cùng owner runtime → publication → Spring.
-Gold tự phát hiện run, chờ lifecycle COMPLETE **và** Silver terminal completeness,
-materialize bằng thuật toán hiện có rồi công bố qua publication barrier. Không cần
+Gold tự phát hiện run, có thể công bố acknowledged operational prefix trong khi run chưa hoàn tất. OFFICIAL cần điều kiện final lifecycle và Silver terminal completeness cùng khoảng đánh giá đã khai báo. Kết quả được materialize rồi công bố qua publication barrier. Không cần
 chạy CLI `--materialize-run` trong workflow bình thường. Official/Diagnostic/Operational
 được chọn riêng; run ngắn không được dùng Diagnostic thay Official một cách ngầm định.
 
@@ -258,4 +259,8 @@ Silver 8095; Gold 8096; Orion 1026; ClickHouse 8123; Spring 8085; frontend 5173.
 
 Hợp đồng API, nguồn từng field, trạng thái job, audit legacy và **20 tình huống
 xác minh thủ công**: [V1 integration completion](docs/shared/V1_INTEGRATION_COMPLETION.md).
-Các thay đổi integration này chưa được chạy test/build/migration/simulation trong phiên triển khai.
+Các kết quả kiểm tra đã có được ghi theo từng mốc trong [AI integration evidence](docs/shared/AI_V2_INTEGRATION.md) và [Gold memory runbook](de/clickhouse/README.memory.md). Lần cập nhật tài liệu ngày 2026-12-17 chỉ đối chiếu nguồn, spec và liên kết, không thực thi test/build/migration/simulation mới.
+
+## 9. Phạm vi bàn giao hiện tại
+
+Working tree được rà soát còn có file untracked cần được đưa vào cùng bản bàn giao, gồm migration 011, XML giới hạn RAM ClickHouse, `ResearchGoldSql.java` và acceptance helpers. Tài liệu này không tự stage/commit những file đó. Checkpoint `.npz`/`.meta.json` được cấp riêng theo observation `rl-v2-link-pcu`, 73 đầu vào và 2 hành động. Lưu hashes và source revision để tái lập thực nghiệm. Một cặp OFFICIAL tương thích không đủ để kết luận policy vượt trội trên mọi seed/scenario.

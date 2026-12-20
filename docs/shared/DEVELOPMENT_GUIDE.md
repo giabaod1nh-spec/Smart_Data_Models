@@ -1,81 +1,45 @@
-# Development guide
+# Development guide for the V1 stack
 
-## Shared development contract
+Start with [the documentation index](README.md) and [the project README](../../README.md). Review date is 2026-12-17.
 
-All teams develop against the same boundaries:
+## Source boundaries
 
-- Realtime produces Event Contract 2.0.0 through the durable outbox to Kafka.
-- Projector is the only writer of Production Orion traffic entities.
-- DE Raw Consumer reads Kafka and writes Raw v2 or quarantine.
-- DE Bronze Processor reads Raw v2 and quarantine.
-- Server reads Production Orion and exposes APIs.
-- Dashboard reads Server APIs.
+The active transport is `traffic.observations.v1`. Projector writes Orion current state. Raw V1 persists transport lineage before commit. Bronze resolves semantic events. Silver validates measurement sources. Gold computes and publishes historical metrics. Spring serves application data and commands. React displays API evidence and development live telemetry.
 
-## Local prerequisites
+Use the current [ports](SERVICE_PORTS.md), [runtime manifest](FINAL_RUNTIME_MANIFEST.md) and [AI specification](../../AI_Control_Traffic_Light/TRAINING_OVERVIEW.md). Phase documents and V2/Gold M1 contracts retain historical scope.
 
-| Area | Requirement |
-|---|---|
-| Containerized runtime | Docker Desktop and Compose v2 |
-| SUMO producer | Python 3.10+, Eclipse SUMO, `Visualize/requirements.txt` |
-| Server | Java 21, Maven wrapper, PostgreSQL |
-| Dashboard | Maintained in its owning repository |
-
-## Start order
-
-1. From repository root, run `docker compose up -d`.
-2. Wait for Raw, Bronze and Projector readiness endpoints.
-3. Start SUMO with the command in [README.md](README.md).
-4. Start Server with the command in [README.md](README.md).
-5. Start Dashboard from its owning repository when available.
-
-## Team workflows
-
-### Realtime
-
-- Update machine schemas and golden examples before changing an event or entity wire field.
-- Keep direct Orion publishing disabled in the canonical runtime.
-- Preserve deterministic `eventId` and `entityPayloadHash` behavior.
-
-### Data Engineering
-
-- Treat `(topic, partition, offset)` as historical lineage.
-- Classify every consumed record exactly once as Raw v2 or quarantine.
-- Keep Bronze checkpoint advancement atomic with durable Bronze output.
-
-### Server
-
-- Read current state from Production Orion only.
-- Keep Orion and Control API URLs profile-driven.
-- Expose UI-facing data through Server endpoints rather than leaking infrastructure endpoints.
-
-### Dashboard
-
-- Read only Server APIs.
-- Do not query Orion, Kafka or ClickHouse directly.
-- Publish the Dashboard startup command, port and health URL in this directory when the Dashboard repository is connected.
-
-## Contract change workflow
-
-1. Change the machine-readable schema under `contracts/`.
-2. Update golden examples and compatibility rules.
-3. Update producer and affected consumers.
-4. Run contract, unit and architecture tests.
-5. Update the corresponding file in `docs/shared/` in the same change.
-
-## Quick checks
+## Local workflow
 
 ```powershell
-docker compose config --services
-docker compose ps
-Invoke-WebRequest http://localhost:1026/version
-Invoke-WebRequest http://localhost:8091/ready
-Invoke-WebRequest http://localhost:8092/ready
-Invoke-WebRequest http://localhost:8093/ready
-Invoke-WebRequest http://localhost:8081/api/system/health
+Set-Location D:\DO_AN_TTTN_v1\Smart_Data_Models
+task stack
 ```
 
-The default service render must not contain `de-webhook`.
+Then use separate terminals for `task spring`, `task sumo` or `task sumo-ai`, and `task fe`. PostgreSQL and compatible model files are separate prerequisites. When Docker is already owned by another checkout, use the shared-artifact workflow from the project README rather than starting conflicting fixed-name containers.
 
-## Rollback Assets
+## Contract changes
 
-Webhook, Orion subscription, Raw v1 and non-default migration configuration are Rollback Assets. Team feature development must not depend on them.
+1. Identify the source definition, units, run identity and affected consumers.
+2. Update the appropriate schema, builder, consumers and fixtures together.
+3. Preserve retry bytes and event identity unless a versioned change explicitly requires otherwise.
+4. Verify both realtime projection and analytical semantics at their own boundaries.
+5. Update current documentation and label retained historical material.
+
+## Verification layers
+
+| Layer | Existing entrypoints | Boundary |
+|---|---|---|
+| Python DE | `python -m pytest de/tests -q` | Default `pytest.ini` test path |
+| AI and runtime | `python -m pytest AI_Control_Traffic_Light/tests tests/test_ai_final_integration.py tests/test_runtime_lifecycle_compatibility.py -q` | Explicit collection |
+| Contracts | `python -m pytest contracts/tests -q` | Schema and identity checks |
+| Architecture | `python -m pytest tests/architecture -q` | Explicit collection |
+| Spring | `server/mvnw.cmd test` from `server/` | Java 21, live-tagged checks excluded by default |
+| Frontend | `npm.cmd test` and `npm.cmd run build` from `frontend/` | Component/unit checks and TypeScript/Vite build |
+| Runtime health | `task check` | Dependency and service readiness |
+| Research API concurrency | `python scripts/verify_analytics_concurrency.py` and `python scripts/verify_comparison_concurrency.py` | Existing authenticated local Vite/Spring/ClickHouse |
+
+Each command has dependency and environment requirements. The local acceptance scripts use existing selected run IDs and save evidence in the workspace. Their success is specific to that dataset. Real-SUMO opt-in tests, training and `task experiment:pair` can be expensive. Estimate workload before running them. No test, service startup or simulation was run as part of this documentation-only update.
+
+## Handover
+
+Keep required code, migrations, XML configuration and tests in the same reviewed revision. Checkpoints may be distributed separately with compatible metadata and hashes. Record the source revision and artifact identities used in an experiment. Preserve local dirty work and persistent runtime data.

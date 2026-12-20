@@ -1,5 +1,7 @@
 # Phase 1 boundary and delivery status
 
+> Documentation scope reviewed 2026-12-17. Historical Phase 1 boundary snapshot. Its migration-pending statements describe the pre-cutover implementation. The current V1 path is documented in [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md) and [V1_INTEGRATION_COMPLETION.md](V1_INTEGRATION_COMPLETION.md).
+
 ## Active production path
 
 ```text

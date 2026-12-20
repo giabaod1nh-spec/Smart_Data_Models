@@ -59,7 +59,7 @@ def main():
 
     @app.on_event("shutdown")
     def shutdown():
-        worker.running=False
+        worker.request_shutdown()
         thread.join(15)
         if not thread.is_alive():
             ledger.close()

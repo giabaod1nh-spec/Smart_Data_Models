@@ -1,5 +1,7 @@
 # V1 domain metric contract
 
+This document specifies source observation metric units. The initial Phase 2 capture wording is retained as design provenance. Current V1 tasks use canonical capture and may include declared analytics batches. Gold pooled spatial queue, all-sample monitored speed and trip-cohort metrics have separate definitions in [the current V1 integration specification](../../docs/shared/V1_INTEGRATION_COMPLETION.md). Source sensor values and Gold aggregate values must keep their own units and scopes.
+
 The unit and source columns describe the current `SumoSnapshotProvider` and
 post-step context. Phase 2 must capture these values from one immutable
 sampling snapshot. `R` means required key in every direction; `O` means the

@@ -1,5 +1,6 @@
 """Single-owner V1 worker. Kafka commits follow confirmed transport persistence."""
 import logging
+import threading
 import time
 import uuid
 from collections import defaultdict
@@ -12,7 +13,19 @@ from de.kafka_raw.v1_ledger_store import IntegrityFault
 log=logging.getLogger(__name__)
 
 class AssignmentUnavailable(RuntimeError):
-    """Stop without creating a permanent data fault when Kafka cannot be queried."""
+    """Rejoin through durable assignment verification after transient metadata loss."""
+
+
+def _retryable_kafka(exc):
+    if isinstance(exc, AssignmentUnavailable):
+        return True
+    if not isinstance(exc, KafkaException) or not exc.args:
+        return False
+    error = exc.args[0]
+    return isinstance(error, KafkaError) and (error.retriable() or error.code() in (
+        KafkaError._UNKNOWN_PARTITION, KafkaError._TIMED_OUT, KafkaError._TRANSPORT,
+        KafkaError.UNKNOWN_TOPIC_OR_PART, KafkaError.REQUEST_TIMED_OUT,
+    ))
 
 
 def _read_position(consumer, tp):
@@ -25,12 +38,9 @@ def _read_position(consumer, tp):
                 raise KafkaException(result.error)
             return low, high, result.offset
         except KafkaException as exc:
-            error = exc.args[0]
-            retry = error.retriable() or error.code() in (
-                KafkaError._UNKNOWN_PARTITION, KafkaError._TIMED_OUT, KafkaError._TRANSPORT,
-                KafkaError.UNKNOWN_TOPIC_OR_PART, KafkaError.REQUEST_TIMED_OUT,
-            )
-            if not retry or attempt == 3:
+            if not _retryable_kafka(exc):
+                raise
+            if attempt == 3:
                 raise AssignmentUnavailable(f"Kafka position unavailable for {tp}: {exc}") from exc
             log.warning("Retrying Kafka position for %s (%s/3): %s", tp, attempt + 1, exc)
             time.sleep(0.5 * 2**attempt)
@@ -45,6 +55,7 @@ class V1RawKafkaConsumer:
         self.state="STARTING"
         self.failure_reason=None
         self.running=True
+        self._retry_stop=threading.Event()
         self.last_flush=time.monotonic()
         self.identity=None
         self.offset_snapshot=[]
@@ -54,8 +65,11 @@ class V1RawKafkaConsumer:
         self.counts=dict(received=0,persisted=0,retries=0)
         self.last_persistence=None
         self.last_commit=None
-        self.consumer=Consumer({"bootstrap.servers":settings.bootstrap_servers,
-            "group.id":settings.group_id,"group.instance.id":"v1-raw-local-single-owner",
+        self.consumer=self._new_consumer()
+
+    def _new_consumer(self):
+        return Consumer({"bootstrap.servers":self.settings.bootstrap_servers,
+            "group.id":self.settings.group_id,"group.instance.id":"v1-raw-local-single-owner",
             "enable.auto.commit":False,"enable.auto.offset.store":False,
             "auto.offset.reset":"error","isolation.level":"read_committed",
             "partition.assignment.strategy":"range","session.timeout.ms":45000,
@@ -68,21 +82,17 @@ class V1RawKafkaConsumer:
         if self.ledger.db.execute("SELECT count(*) FROM integrity_faults").fetchone()[0]:
             raise IntegrityFault("unresolved durable integrity fault requires operator reconciliation")
         self.admin=AdminClient({"bootstrap.servers":self.settings.bootstrap_servers})
-        for attempt in range(10):
-            try:
-                description=self.admin.describe_topics(TopicCollection([self.settings.topic]),
+        # The session supervisor retries transient failures with interruptible
+        # backoff, including an outage longer than the old ten-attempt startup.
+        description=self.admin.describe_topics(TopicCollection([self.settings.topic]),
                                               request_timeout=5)[self.settings.topic].result()
-                break
-            except KafkaException:
-                if attempt==9:
-                    raise
-                time.sleep(.5)
         self.identity=str(description.topic_id)
         if not self.identity or self.identity=="AAAAAAAAAAAAAAAAAAAAAA":
             raise IntegrityFault("actual topic UUID unavailable; refuse identity-space reuse")
         self.consumer.subscribe([self.settings.topic],on_assign=self.on_assign,
                                 on_revoke=self.on_revoke,on_lost=self.on_lost)
         self.broker_ok=True
+        self.last_identity_check=time.monotonic()
 
     def on_assign(self, consumer, partitions):
         try:
@@ -182,10 +192,12 @@ WHERE topic=? AND partition_id=? AND offset_value<?""",(tp.topic,tp.partition,co
         consumer.assign(partitions)
         self.assigned.update((tp.topic,tp.partition) for tp in partitions)
         self.state="READY"
+        self.failure_reason=None
 
     def on_revoke(self,consumer,partitions):
         try:
-            self.flush()
+            if self.state not in ("RETRYING", "FAULTED"):
+                self.flush()
         finally:
             self.assigned.difference_update((p.topic,p.partition) for p in partitions)
             self.pending=[c for c in self.pending if (c.row["topic"],c.row["partition"]) in self.assigned]
@@ -253,7 +265,40 @@ WHERE topic=? AND partition_id=? AND offset_value<?""",(tp.topic,tp.partition,co
         self.pending.append(self.validator.classify(record))
         self.counts["received"]+=1
 
+    def request_shutdown(self):
+        self.running=False
+        self._retry_stop.set()
+
     def run(self):
+        attempts=0
+        while self.running:
+            self._retry_session=False
+            self._run_session()
+            if not self._retry_session or not self.running:
+                break
+            attempts+=1
+            self.counts["retries"]+=1
+            delay=min(30, 2**min(attempts-1, 5))
+            log.warning("Retrying V1 Kafka session in %ss: %s", delay, self.failure_reason)
+            if self._retry_stop.wait(delay) or not self.running:
+                break
+            # Closing the previous consumer revoked its ownership. Uncommitted
+            # in-memory records are replayed from the broker's verified commit;
+            # durable deliveries/obligations are reconciled by _assign_verified.
+            self.pending.clear()
+            self.offset_snapshot=[]
+            self.last_sample=0.0
+            try:
+                self.consumer=self._new_consumer()
+            except Exception as exc:
+                self.state="FAULTED"
+                self.failure_reason=str(exc)
+                log.exception("Could not construct V1 Kafka consumer")
+                break
+        if not self.running and self.state != "FAULTED":
+            self.state="STOPPED"
+
+    def _run_session(self):
         try:
             self.start()
             while self.running:
@@ -298,7 +343,9 @@ WHERE topic=? AND partition_id=? AND offset_value<?""",(tp.topic,tp.partition,co
                     if queued is not None and not queued.error():
                         self._handle_msg(queued)
         except Exception as exc:
-            self.state="FAULTED"
+            self._retry_session=_retryable_kafka(exc)
+            self.state="RETRYING" if self._retry_session else "FAULTED"
+            self.broker_ok=False
             self.failure_reason=str(exc)
             if isinstance(exc,IntegrityFault):
                 try:
@@ -308,15 +355,24 @@ WHERE topic=? AND partition_id=? AND offset_value<?""",(tp.topic,tp.partition,co
                         ("partition-fault",str(exc),self.ledger.now()))
                 except Exception:
                     log.exception("could not persist integrity fault")
-            log.exception("V1 worker fault")
+            if not self._retry_session:
+                log.exception("V1 worker fault")
         finally:
-            if self.state!="FAULTED":
+            if self.state not in ("FAULTED", "RETRYING"):
                 try:
                     self.flush()
                 except Exception:
                     log.exception("shutdown retains unresolved deliveries without committing")
             self.assigned.clear()
-            self.consumer.close()
+            try:
+                self.consumer.close()
+            except Exception as exc:
+                # Never let a failing close hide the original integrity fault
+                # or escape the supervisor while the HTTP process remains alive.
+                self._retry_session=False
+                self.state="FAULTED"
+                self.failure_reason=f"{self.failure_reason or ''}; consumer close failed: {exc}"
+                log.exception("V1 consumer close failed")
 
     def health(self):
         try:

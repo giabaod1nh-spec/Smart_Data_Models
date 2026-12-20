@@ -1,6 +1,8 @@
-# Cooperative Multi-Agent DQN — điều khiển đèn tín hiệu
+# Cooperative Multi-Agent Masked Double DQN — RL v2
 
-Hệ thống 5 DQN agent (A, B, C, D, M) với Communication Bus in-memory, tích hợp SUMO/TraCI qua `Visualize/simulation/backend.py`.
+Đặc tả implementation hiện hành nằm ở [TRAINING_OVERVIEW.md](TRAINING_OVERVIEW.md), đối chiếu ngày 2026-12-17.
+
+Hệ thống 5 Masked Double DQN agent (A, B, C, D, M) với Communication Bus in-memory, tích hợp SUMO/TraCI qua `Visualize/simulation/backend.py`.
 
 ## Cài đặt
 
@@ -17,7 +19,7 @@ pip install -r Visualize/requirements.txt
 python -m AI_Control_Traffic_Light.training.train_multi_agent \
   --mode cooperative \
   --episodes 100 \
-  --scenario heavy_traffic \
+  --scenario peak \
   --seed 42
 ```
 
@@ -38,9 +40,7 @@ Nếu dùng Git, chọn commit đã chứa các sửa đổi Colab; notebook s�
 trước khi chạy. Không dùng các cell `%%writefile` từ notebook cũ vì chúng có thể
 ghi đè các bản sửa backend/path hiện tại.
 
-Notebook cài SUMO/TraCI cùng phiên bản, chạy headless, kiểm tra catalog và train
-thử 30 giây trước khi train dài. Mặc định chạy 5 episode × 120 giây mô phỏng;
-tăng dần `EPISODE_SECONDS` và `NUM_EPISODES` sau khi smoke test đạt.
+Notebook có thể ghi đè cấu hình trong cell. Kiểm tra các biến thời lượng và số episode của notebook trước khi chạy. CLI/YAML hiện tại dùng episode 420 giây, warm-up 120 giây, step train 0.1 giây và 1000 episode nếu không ghi đè số episode. Bắt đầu với bài kiểm tra ngắn phù hợp trước khi chạy dài.
 `USE_DRIVE=True` lưu checkpoint sau từng episode; mỗi experiment có thư mục riêng.
 Nếu dùng ổ đĩa Colab tạm, tải ZIP kết quả trước khi runtime kết thúc.
 
@@ -61,8 +61,8 @@ python -m AI_Control_Traffic_Light.training.evaluate \
 
 ## Runtime (Live simulation)
 
-1. Khởi động SUMO + Control API như bình thường (`traci_runner.py`)
-2. Bật chế độ ADAPTIVE qua API hoặc UI:
+1. Từ repo root, dùng `task sumo-ai` để khởi tạo ADAPTIVE với shared archive và checkpoint đã chọn.
+2. Trong Dashboard, control mutations đi qua Spring `/api/control/**`. Ví dụ bên dưới là API Python trực tiếp dành cho chẩn đoán local:
 
 ```bash
 curl -X POST http://localhost:9090/control-mode -H "Content-Type: application/json" \

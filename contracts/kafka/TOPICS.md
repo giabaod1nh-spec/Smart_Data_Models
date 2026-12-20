@@ -1,45 +1,31 @@
-# Kafka topics (Event Delivery Contract 2.0.0)
+# Kafka topics for the current V1 local stack
 
-## Local compose (K-1)
+Reviewed against `docker/kafka-init.sh` and `docker-compose.yml` on 2026-12-17.
 
-| Item | Value |
-|------|--------|
-| Image | `apache/kafka:3.8.1` (pinned — never `latest`) |
-| Mode | KRaft, 1 broker |
-| Internal bootstrap | `kafka:9092` (containers) |
-| External bootstrap | `localhost:29092` (Windows/host producers) |
-| Data volume | `./data/kafka` → `/var/lib/kafka/data` |
-| Init | `kafka-init` waits `service_healthy`, then create-or-verify |
+| Item | Current local value |
+|---|---|
+| Image | `apache/kafka:3.8.1` |
+| Mode | KRaft with one broker/controller |
+| Host bootstrap | `localhost:29092` |
+| Container bootstrap | `kafka:9092` |
+| Data mount | `./data/kafka` to `/var/lib/kafka/data` |
+| Init | Create missing topics and verify existing partition count/RF |
 
-**Local thesis:** RF=1 — **not** production HA. Do not claim multi-broker durability from this stack.
+The active V1 workflow publishes IntersectionObservation to `traffic.observations.v1`. [The observation contract](../observation/V1_CONTRACT.md) defines its identity, key and payload. Raw V1 and the V1 Projector consume independently.
 
-**Production target:** ≥3 brokers, `replication.factor=3`, `min.insync.replicas=2`, `acks=all`.
+| Topic | Partitions | Role |
+|---|---|---|
+| `traffic.observations.v1` | 3 | Active V1 observations, key `simulationRunId:intersectionId` |
+| `traffic.entity-events.v2` | 3 | Retained Entity Event 2.0.0 lineage |
+| `traffic.entity-events.quarantine.v2` | 1 | Retained legacy quarantine transport |
+| `traffic.entity-events.dlq.v2` | 1 | Retained legacy dead-letter transport |
 
-Topic create defaults (idempotent init):
+For newly created topics, init supplies `cleanup.policy=delete`, `retention.ms=604800000`, `retention.bytes=1073741824` and `segment.bytes=134217728`, all with RF=1. Kafka's `retention.bytes` applies per partition, so it must not be presented as an exact 1 GiB cap for an entire three-partition topic. The script checks existing topic partition count and RF. It does not overwrite the existing retention settings.
 
-- `cleanup.policy=delete`
-- `retention.ms=604800000` (7d)
-- `retention.bytes=1073741824` (1 GiB/topic)
-- `segment.bytes=134217728`
-- RF=1
+Ordering is per partition key. There is no global cycle order across partitions. Consumers use explicit run/cycle/lineage identities and durable state. Invalid V1 records are classified by Raw's V1 ledger/quarantine boundary. The existence of a V2 quarantine/DLQ topic does not imply V1 uses the old event-routing path.
 
-## Main
+## Local deployment limits
 
-| Topic | Partitions | Retention | Notes |
-|-------|------------|-----------|-------|
-| `traffic.entity-events.v2` | 3 | 7 days + 1 GiB | Entity Events; key = `simulationRunId:nodeId` |
+RF=1 does not provide multi-broker redundancy. Kafka and its consumer ledgers have persistent state that must be preserved through repair. The Windows bind mount has a recorded topic-directory rename failure during diagnostic-topic deletion. See [the memory/recovery runbook](../../de/clickhouse/README.memory.md). Avoid applying destructive cleanup as a readiness repair.
 
-**Ordering domain:** per `(simulationRunId, nodeId)` only. Global cycle order is **not** guaranteed across partitions. Projector assembles by `simulationRunId + cycleSequence`.
-
-**Skew gate (local):** keys `run:A|B|C|D` must hit **≥2** partitions; fail if one partition receives **100%**.
-
-## Quarantine vs DLQ (distinct roles)
-
-| Topic | Partitions | When |
-|-------|------------|------|
-| `traffic.entity-events.quarantine.v2` | 1 | **Invalid contract**: schema fail, unsupported version, missing required, cycle invariant break |
-| `traffic.entity-events.dlq.v2` | 1 | **Valid event**, processing exhausted after retries (Orion/CH/downstream) |
-
-DLQ envelope MUST identify consumer (`failedConsumer`, `consumerGroup`, `failureStage`, original topic/partition/offset, error detail). Optionally split `projector-dlq` / `raw-dlq` later.
-
-See [DELIVERY_SEMANTICS.md](./DELIVERY_SEMANTICS.md) and `docs/architecture/KAFKA_FAILURE_SEMANTICS.md`.
+The Entity Event 2.0.0 delivery/compatibility documents in this directory retain their historical interface scope. [The contract index](../README.md) and [current event overview](../../docs/shared/EVENT_CONTRACT.md) identify the current V1 path.

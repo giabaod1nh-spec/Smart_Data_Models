@@ -29,6 +29,10 @@ services:
         source: ${AI_EXPERIMENT_ROOT:?Set AI_EXPERIMENT_ROOT}/de/kafka_raw/v1_consumer.py
         target: /app/de/kafka_raw/v1_consumer.py
         read_only: true
+      - type: bind
+        source: ${AI_EXPERIMENT_ROOT:?Set AI_EXPERIMENT_ROOT}/de/kafka_raw/v1_main.py
+        target: /app/de/kafka_raw/v1_main.py
+        read_only: true
   de-silver-processor:
     volumes:
       - type: bind

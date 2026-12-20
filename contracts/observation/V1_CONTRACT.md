@@ -1,6 +1,10 @@
 # IntersectionObservation V1
 
-## Scope and source review
+## Current runtime and original scope review
+
+The V1 task profiles now select this observation contract on `traffic.observations.v1` for Projector and Raw/Bronze/Silver/Gold. The phase/future-tense review below records its initial migration design. Read current lifecycle and analytics/DRAIN behavior in [V1_INTEGRATION_COMPLETION.md](../../docs/shared/V1_INTEGRATION_COMPLETION.md). The schema remains [the machine-readable definition](../events/intersection-observation-v1.schema.json).
+
+## Original Phase 1 source review
 
 One event is the complete **declared domain state** of one logical intersection
 at one sampling cycle. It is not a per-vehicle event or a delta. The current

@@ -1,5 +1,7 @@
 # Compatibility — Kafka Event Delivery Contract 2.0.0
 
+> Documentation scope reviewed 2026-12-17. This compatibility document belongs to the retained Entity Event 2.0.0 lineage. Current IntersectionObservation V1 schema and runtime boundaries are indexed in [the contract README](../README.md).
+
 | Change | Rule |
 |--------|------|
 | Add **optional** field | Backward-compatible |

@@ -1,41 +1,181 @@
 openapi: 3.1.0
 info:
-  title: Reverse Control API
+  title: Smart Traffic Reverse Control Command API
   version: 1.0.0
+  description: Reviewed against ControlCommandController, CreateControlCommandRequest, ControlCommandStatusResponse
+    and SecurityConfig on 2026-12-17. Command domain may be disabled. Submission acceptance is separate from execution
+    and observation confirmation. JSON command schemas are retained unchanged.
+servers:
+- url: http://localhost:8085
+security:
+- sessionAuth: []
 paths:
   /api/control/commands:
     post:
       operationId: createControlCommand
-      security: [{ bearerAuth: [] }]
+      summary: Submit or retrieve an idempotent control command
       parameters:
-        - in: header
-          name: Idempotency-Key
-          required: true
-          schema: { type: string, minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9._:-]+$' }
+      - name: X-Request-Id
+        in: header
+        required: false
+        schema:
+          type: string
+        description: Optional request correlation ID. Idempotency key is carried in the JSON body.
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: './control-command-v1.schema.json' }
+            schema:
+              $ref: ./control-command-v1.schema.json
       responses:
         '202':
-          description: Accepted
+          description: Newly accepted command. HTTP status is 202 while ApiResponse.status is 200.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommandResponse'
           headers:
-            Location: { schema: { type: string, format: uri } }
-          content: { application/json: { schema: { $ref: './control-command-status-v1.schema.json' } } }
-        '400': { description: Invalid command }
-        '401': { description: Unauthenticated }
-        '409': { description: Conflict }
-        '503': { description: Runtime unavailable or queue full }
+            Location:
+              description: Relative command-status URL
+              schema:
+                type: string
+        '200':
+          description: Existing idempotent command status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommandResponse'
+        '400': &id001
+          description: Invalid command
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401': &id002
+          description: Session required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403': &id003
+          description: ADMIN role required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404': &id004
+          description: Command domain disabled or command not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409': &id005
+          description: Idempotency conflict or resource busy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503': &id006
+          description: Dependency unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/control/commands/{commandId}:
     get:
       operationId: getControlCommand
-      security: [{ bearerAuth: [] }]
+      summary: Read persisted dispatch, execution and observation status
       parameters:
-        - { in: path, name: commandId, required: true, schema: { type: string, format: uuid } }
+      - name: commandId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: ''
       responses:
-        '200': { description: Status, content: { application/json: { schema: { $ref: './control-command-status-v1.schema.json' } } } }
-        '404': { description: Command not found }
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommandResponse'
+        '400': *id001
+        '401': *id002
+        '403': *id003
+        '404': *id004
+        '409': *id005
+        '503': *id006
 components:
   securitySchemes:
-    bearerAuth: { type: http, scheme: bearer }
+    sessionAuth:
+      type: apiKey
+      in: cookie
+      name: JSESSIONID
+      description: Created by POST /api/auth/login. API routes require ADMIN role.
+  schemas:
+    CommandStatus:
+      type: object
+      properties:
+        lifecycleStatus:
+          type: string
+        dispatchStatus:
+          type: string
+        executionStatus:
+          type: string
+        observationStatus:
+          type: string
+        expectedRunId:
+          type: string
+        commandId:
+          type: string
+          format: uuid
+        acceptedRunId:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        error:
+          type: object
+          nullable: true
+          additionalProperties:
+            type: string
+        links:
+          type: object
+          additionalProperties:
+            type: string
+          description: self is the relative command-status path
+    CommandResponse:
+      type: object
+      properties:
+        status:
+          type: integer
+          example: 200
+        data:
+          $ref: '#/components/schemas/CommandStatus'
+        message:
+          type: string
+          example: Success
+      required:
+      - status
+      - data
+      - message
+    ErrorResponse:
+      type: object
+      properties:
+        status:
+          type: integer
+        data:
+          nullable: true
+          description: null on an error response
+        message:
+          type: string
+          description: Error code and detail, including ANALYTICS_UNAVAILABLE or QUERY_TIMEOUT.
+      required:
+      - status
+      - data
+      - message

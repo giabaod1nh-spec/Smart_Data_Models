@@ -1,5 +1,7 @@
 # V2 entity events to V1 domain observations
 
+> Documentation scope reviewed 2026-12-17. Historical Phase 1 migration gap analysis. The V1 consumers described as future work below are now selected by the V1 task profiles. Use [the current integration specification](../../docs/shared/V1_INTEGRATION_COMPLETION.md) for implemented boundaries. Field mapping history below is retained.
+
 The active Raw/Bronze path recognizes V2 `EntityChange`/`RunStarted` events,
 then Silver unwraps NGSI-LD properties. It does not currently consume
 `IntersectionObservation` events. Phase 1 defines the data required by a

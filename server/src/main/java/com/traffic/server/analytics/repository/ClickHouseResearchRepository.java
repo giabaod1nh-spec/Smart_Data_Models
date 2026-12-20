@@ -26,13 +26,10 @@ public class ClickHouseResearchRepository {
 
     public List<Run> runs(int page) {
         return executor.query("""
-            SELECT p.simulation_run_id AS run_id,p.result_id AS result_id,p.revision AS revision,
-                   p.publication_status AS state,p.reason AS reason,
-                   p.publication_metadata_json AS metadata_json
-            FROM gold_analytics_publication_status_v1 p
-            ORDER BY coalesce(nullIf(JSONExtractString(p.publication_metadata_json,'manifest','timestamp'),''),
-                     formatDateTime(p.publication_updated_at,'%Y-%m-%dT%H:%i:%S')) DESC,p.simulation_run_id DESC LIMIT 201 OFFSET ?
-            """,page*PAGE_SIZE).stream().map(r -> {
+            SELECT * FROM (%s)
+            ORDER BY coalesce(nullIf(JSONExtractString(metadata_json,'manifest','timestamp'),''),
+                     formatDateTime(updated_at,'%%Y-%%m-%%dT%%H:%%i:%%S')) DESC,run_id DESC LIMIT 201 OFFSET ?
+            """.formatted(ResearchGoldSql.CATALOG_STATUS),page*PAGE_SIZE).stream().map(r -> {
                 // Publication metadata and the catalog row are committed from
                 // the same materializer metadata. Reading the publication avoids
                 // evaluating the published marts and signatures a second time.
@@ -49,15 +46,7 @@ public class ClickHouseResearchRepository {
     public Map<String,Publication> comparisonStatuses(String fixed, String adaptive) {
         var results = new HashMap<String,Publication>();
         for (String id : List.of(fixed, adaptive)) {
-            results.put(id, new Publication(id,null,0,"NOT_MATERIALIZED","No Gold publication exists for this run"));
-        }
-        var rows = executor.query("""
-            SELECT simulation_run_id AS run_id,result_id,revision,publication_status AS state,reason
-            FROM gold_analytics_publication_status_v1 WHERE simulation_run_id IN (?, ?)
-            """, fixed, adaptive);
-        for (var row : rows) {
-            Publication current = publication(row);
-            results.put(current.runId(), current);
+            results.computeIfAbsent(id, this::status);
         }
         return results;
     }
@@ -71,28 +60,24 @@ public class ClickHouseResearchRepository {
         }
         if (published.isEmpty()) return results;
 
-        // The catalog, run and network marts are all filters over this published view.
-        // Keep a second row per grain so duplicates still fail the cardinality checks.
-        var args = new ArrayList<Object>();
-        var keys = new StringJoiner(" OR ");
         for (var p : published) {
-            keys.add("(simulation_run_id = ? AND toString(result_id) = ? AND revision = ?)");
-            args.addAll(List.of(p.runId(), p.resultId(), p.revision()));
-        }
-        var rows = executor.query("""
-            SELECT simulation_run_id AS run_id,toString(result_id) AS result_id,revision,grain,
-                   if(grain='catalog',metadata_json,row_payload_json) AS row_payload_json
-            FROM gold_analytics_published_v1
-            WHERE (grain='catalog' OR (grain IN ('run','network') AND purpose='OFFICIAL'))
-              AND (%s)
-            LIMIT 2 BY simulation_run_id,grain
-            """.formatted(keys), args.toArray());
-        for (var p : published) {
+            // Filter the physical scan before exact logical deduplication.
+            // Retain two rows per grain so duplicate OFFICIAL windows still fail
+            // the service cardinality checks. Revisions are verified on both
+            // sides of the response by ResearchAnalyticsService.compare.
+            var rows = executor.query("""
+                SELECT toString(result_id) AS result_id,toUInt64(?) AS revision,
+                       JSONExtractString(l.row_payload_json,'grain') AS grain,
+                       if(grain='catalog',JSONExtractRaw(l.row_payload_json,'metadata'),l.row_payload_json) AS row_payload_json
+                FROM (%s) l
+                WHERE grain='catalog' OR (grain IN ('run','network')
+                  AND JSONExtractString(l.row_payload_json,'purpose')='OFFICIAL')
+                LIMIT 2 BY grain
+                """.formatted(ResearchGoldSql.LOGICAL_ROWS),p.revision(),p.runId(),p.resultId());
             var catalogs = new ArrayList<Run>();
             var evaluation = new ArrayList<Row>();
             var network = new ArrayList<Row>();
             for (var source : rows) {
-                if (!p.runId().equals(source.get("run_id"))) continue;
                 switch (text(source.get("grain"))) {
                     case "catalog" -> catalogs.add(new Run(p,object(source.get("row_payload_json"))));
                     case "run" -> evaluation.add(row(source));

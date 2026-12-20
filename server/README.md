@@ -1,76 +1,48 @@
-# Smart Traffic Server (Phase 1)
+# Smart Traffic Spring Server
 
-Spring Boot BFF at **http://localhost:8080** — reads Orion entity state and proxies Visualize Control API commands.
+The current Windows task runs Spring on **http://localhost:8085** with profiles `local,analytics`. It serves authenticated application/research APIs, reads current context from Orion and proxies supported control mutations to Python 9090. PostgreSQL stores application/authentication state. ClickHouse serves historical Gold results.
 
-## Prerequisites
+## Start
 
-- Java 21
-- PostgreSQL (`traffic` DB, user `erp_user` / `123456`)
-- Docker: Orion + context-server (`docker compose up -d mongo-db orion context-server`)
-- Visualize running with Control API `:9090` and Orion publish (for live control/read)
-
-## Profiles
-
-Set **`SPRING_PROFILES_ACTIVE`** (not hard-coded in repo):
+Install Java 21, configure PostgreSQL as described in [the project README](../README.md), and start the infrastructure required by the workflow.
 
 ```powershell
-$env:SPRING_PROFILES_ACTIVE = "local"
-$env:JAVA_HOME = "C:\Program Files\Java\jdk-21"
-cd server
-.\mvnw.cmd spring-boot:run
+Set-Location D:\DO_AN_TTTN_v1\Smart_Data_Models
+task spring
 ```
 
-| Profile | Use case |
-|---------|----------|
-| `local` | Dev on Windows host (localhost Orion/Control) |
-| `docker` | Server inside Docker network |
-| `test` | Unit/integration tests (H2 + WireMock) |
+The Taskfile sets `PROJECTOR_BASE_URL=http://localhost:8094`. Running Maven directly requires equivalent profiles, port and upstream configuration. Keep JAVA_HOME under the operator's environment management.
 
-## API overview
+## API and session authentication
 
-| Group | Base path | Auth |
-|-------|-----------|------|
-| Auth | `/api/auth/*` | login public |
-| Entities | `/api/intersections`, `/api/traffic-lights`, ... | ADMIN |
-| Realtime aggregate | `/api/realtime/intersections/{id}` | ADMIN |
-| Control proxy | `/api/control/**` | ADMIN (allowlist) |
-| System health | `/api/system/health` | public |
-| Health details | `/api/system/health/details` | ADMIN |
+| Surface | Routes or role |
+|---|---|
+| Login | `POST /api/auth/login`, public |
+| Public aggregate health | `GET /api/system/health` |
+| Realtime/context | `/api/realtime/**` and entity routes, ADMIN |
+| Research policy/catalog | `/api/analytics/comparison-policy`, `/api/analytics/runs`, ADMIN |
+| Run metadata/datasets | `/api/analytics/runs/{runId}` and `/{dataset}`, ADMIN |
+| Paired comparison | `/api/analytics/compare`, ADMIN |
+| Reverse control | `/api/control/**`, ADMIN |
 
-## Control commands — requested vs applied
+Authentication uses HttpSession and JSESSIONID. Vite on 5173 proxies `/api` to 8085 and preserves the browser session. A Spring restart can expire an in-memory session. React handles 401/403 through its HTTP interceptor. API responses use `{status,data,message}`.
 
-Control API returns `{"queued": true}` for POST scenario/phase/overlay commands. That means the command was **enqueued** to SUMO, not necessarily **applied** yet.
+The analytics profile enables Research routes and uses `gold_dashboard_reader` by default. Legacy analytical routes are disabled by `app.analytics.legacy-enabled=false`. Credentials and endpoints are configurable through the existing Spring properties and environment variables.
 
-Verify applied state via:
+## Research semantics
 
-- `GET /api/realtime/intersections/{id}` (`metadata.scenarioId`, `currentPhase`, `consistent`)
-- Entity GET endpoints (`scenarioId`, `simulationTime` on Orion-backed DTOs)
+Read [the OpenAPI](../contracts/analytics-api-v1.openapi.yaml) for parameters and DTOs. Published metric values retain their units, population, quality, reasons and evidence. A non-PUBLISHED run yields an empty dataset page with its state. An incompatible pair returns explicit reasons and no deltas. Source/result signatures and revision checks protect against mixed publications.
 
-## Consistency (`/api/realtime/intersections/{id}`)
+The query executor permits three concurrent ClickHouse queries. The configured query/client deadline remains 15 seconds. Scoped run/result SQL and current-result catalog scans reduce aggregation work. The gate bounds Spring workload and does not establish a system-wide capacity guarantee.
 
-Orion stores **current** entity state; sequential publish may briefly skew `simulationTime`. The aggregate endpoint:
+## Control and telemetry
 
-1. Loads intersection + related entities
-2. Checks `simulationRunId`, `scenarioId`, `simulationTime` (tolerance `0.0001`)
-3. Retries once (~150ms) if inconsistent
-4. Returns `metadata.consistent` and `consistencyIssues[]` if still mismatched
+[The command spec](../contracts/control-command-v1.openapi.yaml) describes command submission and status. Acceptance, dispatch, execution and observation are separate states. HTTP acceptance alone does not prove the signal was applied. The command domain can be disabled by configuration.
 
-## Control proxy allowlist
+Development live vehicle and RL telemetry are proxied by Vite directly to Python through `/live`, `/ws` and `/rl`. Application control mutations use Spring.
 
-Only these upstream paths are proxied (see `ControlProxyAllowlist`). New Visualize routes require allowlist + test update.
+## Tests and related documentation
 
-## Tests
+Run `./mvnw.cmd test` from this directory with Java 21. Live-tagged ClickHouse tests need the matching local infrastructure and retained fixture runs. Existing API concurrency scripts run from the repository root. See [DEVELOPMENT_GUIDE.md](../docs/shared/DEVELOPMENT_GUIDE.md) and [the V1 acceptance map](../docs/shared/V1_INTEGRATION_COMPLETION.md).
 
-Project requires **Java 21**. If Maven reports `release version 21 not supported`, your shell is using an older JDK (often JDK 11 from `PATH`). Set `JAVA_HOME` first:
-
-```powershell
-$env:JAVA_HOME = "C:\Program Files\Java\jdk-21"
-.\mvnw.cmd clean test
-```
-
-- Tier A (CI): WireMock, contract matrix, allowlist — always run
-- Tier B (live): `.\mvnw.cmd test -Dgroups=live` when Orion stack is up
-
-## Postman
-
-See [docs/implementation/server_postman_guide.md](../docs/implementation/server_postman_guide.md).
+This documentation revision did not run Maven, restart Spring or verify a live browser session.

@@ -1,5 +1,6 @@
 """Worker safety tests using explicit Kafka and persistence failures."""
 from types import SimpleNamespace
+import threading
 import subprocess
 import sys
 import pytest
@@ -42,6 +43,9 @@ def worker(tmp_path, offsets):
     w.assigned={("test",0)}
     w.pending=[V1RawValidator().classify(V1Record("test",0,o,b"k",b"{}",topic_identity="uuid")) for o in offsets]
     w.counts=dict(retries=0,persisted=0)
+    w.running=True
+    w._retry_stop=threading.Event()
+    w.state="PROCESSING"
     return w
 
 def test_valid_broker_offset_gaps_progress(tmp_path):
