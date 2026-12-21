@@ -1,12 +1,14 @@
 # SUMO TraCI Backend (Visualize)
 
+> Documentation scope reviewed 2026-12-17. Current V1 full-stack startup is defined in [the project README](../README.md) and [runtime manifest](../docs/shared/FINAL_RUNTIME_MANIFEST.md). Use the topology and metric source documentation below for implementation context. Old direct-Orion or entity-publisher examples are legacy/local workflows and do not select the V1 task pipeline.
+
 Pipeline: **SUMO → TraCI → SumoBackend → Snapshot → entity_generator → Orion** (+ Control API).
 
-Governance: see [`docs/adr.md`](docs/adr.md), [`docs/data_dictionary.md`](docs/data_dictionary.md), [`docs/parameter_catalog.md`](docs/parameter_catalog.md), [`docs/out_of_scope.md`](docs/out_of_scope.md).
+Governance: see `docs/adr.md` (historical reference, absent from this checkout), `docs/data_dictionary.md` (historical reference, absent from this checkout), `docs/parameter_catalog.md` (historical reference, absent from this checkout), `docs/out_of_scope.md` (historical reference, absent from this checkout).
 
 Parameters SSOT: immutable `ParameterRegistry` (`configuration/model_parameters.yaml` → validate → freeze). Runtime motorcycle PCE **0.24** (Chu & Sano 2003); TCVN 0.30 is reference-only. Each run writes `artifacts/runs/<id>/run_manifest.json`.
 
-Package layout (Phase 2.6 / 2.6C): implementations live under `observation/`, `actuators/`, `runtime/`, `context_engine/`, `simulation/`, `api/`, `integration/orion/`, `configuration/`, `topology/`, `app/`. Root keeps only justified facades (`traci_runner.py`, `config.py`, `control_api.py`, `model_params.py`) — see [`docs/migration_2_6c_shim_cleanup.md`](docs/migration_2_6c_shim_cleanup.md).
+Package layout (Phase 2.6 / 2.6C): implementations live under `observation/`, `actuators/`, `runtime/`, `context_engine/`, `simulation/`, `api/`, `integration/orion/`, `configuration/`, `topology/`, `app/`. Root keeps only justified facades (`traci_runner.py`, `config.py`, `control_api.py`, `model_params.py`) — see `docs/migration_2_6c_shim_cleanup.md` (historical reference, absent from this checkout).
 
 ## Requirements
 

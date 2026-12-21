@@ -210,9 +210,9 @@ class AnalyticsScheduler:
                             lifecycle_status=lifecycle, provisional=True)
             # This is a scheduling change detector, never a result identifier.
             from de.gold_runtime import analytics_materializer, analytics_progress
-            from de.gold import research, tccs
+            from de.gold import delay, research, tccs
             implementation = [Path(module.__file__).read_text(encoding='utf-8')
-                              for module in (analytics_materializer, analytics_progress, research, tccs)]
+                              for module in (analytics_materializer, analytics_progress, delay, research, tccs)]
             engineering = tccs.INVENTORY_PATH.read_text(encoding='utf-8') if tccs.INVENTORY_PATH.exists() else None
             profile_file = tccs.ROOT / 'Visualize/configuration/model_parameters.yaml'
             profile = profile_file.read_text(encoding='utf-8') if profile_file.exists() else None
@@ -259,6 +259,7 @@ class AnalyticsScheduler:
                 raise
             except Exception as exc:
                 attempts += 1
+                log.exception('Analytical materialization failed for %s', run_id)
                 permanent = isinstance(exc, (ValueError, KeyError, TypeError))
                 state = 'PERMANENT_FAILURE' if permanent or attempts >= self.processor.settings.analytics_max_attempts else 'RETRYABLE_FAILURE'
                 self.save(gold, run_id, fingerprint, state, attempts,
@@ -284,7 +285,7 @@ class AnalyticsScheduler:
                 except Exception as exc:
                     self.ready = False
                     self.snapshot = {'state': 'RETRYABLE_FAILURE', 'reason': str(exc)}
-                    log.warning('Analytical scheduling unavailable: %s', exc)
+                    log.exception('Analytical scheduling unavailable: %s', exc)
                     if gold: gold.close()
                     if repo: repo.close()
                     repo, gold = None, None

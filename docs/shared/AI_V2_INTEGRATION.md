@@ -1,5 +1,7 @@
 # AI v2 integration into final
 
+This is a dated integration and recovery log. The current algorithm specification is [TRAINING_OVERVIEW.md](../../AI_Control_Traffic_Light/TRAINING_OVERVIEW.md), and current deployment is in [FINAL_RUNTIME_MANIFEST.md](FINAL_RUNTIME_MANIFEST.md). Earlier pending statements describe the state at that milestone. Later completed-pair evidence remains bounded to its recorded workload.
+
 Base: `final` at `70c0b20ec1dad8f5516c7a495b6ab64286f696c3`.
 Feature: `AI_Control_Traffic_Colab_Fix` at `02134c6d6f05dee23843a6def8c57dcf643d0b00`.
 
@@ -235,3 +237,9 @@ second-401 termination, origin/mutation restrictions and results-only no-rerun
 behavior. Live authentication recovery was also verified against Spring using a
 session without cookies. This one scenario/seed pair supports a paired result,
 not general policy-superiority conclusions.
+
+## Documentation alignment on 2026-12-17
+
+The shared index, architecture, runtime ports, API specification and AI training overview now describe the working-tree V1 stack. Runtime AI uses masked Double DQN, 73 observation values, two actions, Huber loss, soft target updates and delta stopped-PCU reward. Training YAML uses 0.1-second steps, while the full OFFICIAL pair launcher explicitly uses 0.01-second steps. The direct live telemetry proxy is documented alongside Spring application APIs.
+
+The Gold memory runbook retains December 15 SQL/API acceptance measurements. This alignment performed source, schema-reference and documentation checks only. It neither repeats those runtime tests nor establishes new policy-effectiveness evidence. Existing local artifacts and untracked implementation files still need explicit preservation in a release.

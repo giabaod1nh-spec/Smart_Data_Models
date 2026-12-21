@@ -1,6 +1,6 @@
 services:
   de-migrate-v1-bronze:
-    profiles: ["v1-bronze", "v1-silver", "v1-gold"]
+    profiles: ["v1-bronze", "v1-silver"]
     build: {context: ., dockerfile: de/Dockerfile}
     environment: {K4_CLICKHOUSE_HOST: clickhouse}
     depends_on:
@@ -9,34 +9,28 @@ services:
     restart: "no"
 
   de-bronze-v1:
-    profiles: ["v1-bronze", "v1-silver", "v1-gold"]
+    profiles: ["v1-bronze", "v1-silver"]
     build: {context: ., dockerfile: de/Dockerfile}
-    cpus: "0.75"
     environment:
       DE_BRONZE_CLICKHOUSE_HOST: clickhouse
-      DE_BRONZE_BATCH_SIZE: "80"
-      DE_BRONZE_POLL_INTERVAL_SEC: "2"
       DE_BRONZE_RAW_LEDGER_PATH: /raw/ledger.sqlite3
       DE_BRONZE_CHECKPOINT_PATH: /app/de/artifacts/bronze_v1/checkpoint.sqlite3
     volumes:
-      - v1-raw-ledger:/raw:ro
+      - ./de/artifacts/kafka_raw_v1:/raw:ro
       - ./de/artifacts/bronze_v1:/app/de/artifacts/bronze_v1
     ports: ["8098:8098"]
     depends_on:
-      de-kafka-raw-v1: {condition: service_healthy}
       de-migrate-v1-bronze: {condition: service_completed_successfully}
     command: ["python", "-m", "de.bronze.main"]
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8098/ready', timeout=3)"]
-      # The first pass can span several minutes when Kafka already has a backlog.
-      start_period: 300s
       interval: 10s
       timeout: 5s
       retries: 6
 
   de-migrate-v1-silver:
-    profiles: ["v1-silver", "v1-gold"]
+    profiles: ["v1-silver"]
     build: {context: ., dockerfile: de/Dockerfile}
     environment: {K4_CLICKHOUSE_HOST: clickhouse}
     depends_on:
@@ -62,7 +56,7 @@ services:
     restart: "no"
 
   de-migrate-v1:
-    profiles: ["v1-raw", "v1-bronze", "v1-silver", "v1-gold"]
+    profiles: ["v1-raw"]
     build:
       context: .
       dockerfile: de/Dockerfile
@@ -71,25 +65,20 @@ services:
     depends_on:
       clickhouse:
         condition: service_healthy
-    volumes:
-      - ./de/artifacts/kafka_raw_v1:/legacy-raw:ro
-      - v1-raw-ledger:/raw
-    command: ["python", "-m", "de.scripts.migrate_clickhouse", "--v1-raw", "--seed-raw-ledger"]
+    command: ["python", "-m", "de.scripts.migrate_clickhouse", "--migration", "/app/de/migrations/006_create_kafka_raw_v1.sql"]
     restart: "no"
 
   de-kafka-raw-v1:
-    profiles: ["v1-raw", "v1-bronze", "v1-silver", "v1-gold"]
+    profiles: ["v1-raw"]
     build:
       context: .
       dockerfile: de/Dockerfile
     environment:
       DE_V1_RAW_BOOTSTRAP_SERVERS: kafka:9092
       DE_V1_RAW_CLICKHOUSE_HOST: clickhouse
-      DE_V1_RAW_BATCH_SIZE: "128"
-      DE_V1_RAW_FLUSH_MS: "1000"
       DE_V1_RAW_LEDGER_PATH: /app/de/artifacts/kafka_raw_v1/ledger.sqlite3
     volumes:
-      - v1-raw-ledger:/app/de/artifacts/kafka_raw_v1
+      - ./de/artifacts:/app/de/artifacts
     ports:
       - "8097:8097"
     depends_on:
@@ -164,18 +153,16 @@ services:
   clickhouse:
     image: clickhouse/clickhouse-server:24.3
     container_name: de-clickhouse
-    cpus: "2.0"
-    mem_limit: 800m
-    stop_grace_period: 60s
+    mem_limit: 4g
     restart: always
     ports:
       - "8123:8123"
       - "9000:9000"
     volumes:
       - clickhouse-data:/var/lib/clickhouse
-      - ./de/clickhouse/config.d/local-resources.xml:/etc/clickhouse-server/config.d/local-resources.xml:ro
-      - ./de/clickhouse/users.d/local-resources.xml:/etc/clickhouse-server/users.d/local-resources.xml:ro
       - ./de/clickhouse/users.d/allow-docker-network.xml:/etc/clickhouse-server/users.d/allow-docker-network.xml:ro
+      - ./de/clickhouse/config.d/memory-limits.xml:/etc/clickhouse-server/config.d/memory-limits.xml:ro
+      - ./de/clickhouse/users.d/query-memory-limits.xml:/etc/clickhouse-server/users.d/query-memory-limits.xml:ro
     ulimits:
       nofile:
         soft: 262144
@@ -302,12 +289,11 @@ services:
       start_period: 30s
 
   de-silver-processor:
-    profiles: ["v1-silver", "v1-gold"]
+    profiles: ["v1-silver"]
     build:
       context: .
       dockerfile: de/Dockerfile
     container_name: de-silver-processor
-    cpus: "0.75"
     restart: unless-stopped
     depends_on:
       de-migrate-v1-silver:
@@ -334,7 +320,7 @@ services:
       SILVER_HEALTH_HOST: 0.0.0.0
       SILVER_HEALTH_PORT: "8095"
       SILVER_BATCH_SIZE: "500"
-      SILVER_POLL_INTERVAL_SEC: "3.0"
+      SILVER_POLL_INTERVAL_SEC: "2.0"
       SILVER_DISCOVERY_INTERVAL_SEC: "30.0"
       SILVER_READINESS_STALE_SEC: "120.0"
       SILVER_HEALTH_SNAPSHOT_MAX_AGE_SEC: "60.0"
@@ -358,7 +344,6 @@ services:
       context: .
       dockerfile: de/Dockerfile
     container_name: de-gold-runtime
-    cpus: "0.75"
     restart: unless-stopped
     depends_on:
       de-migrate-v1-gold:
@@ -382,17 +367,16 @@ services:
       GOLD_INSTANCE_LOCK_PATH: /app/de/artifacts/gold_v1/instance.lock
       GOLD_HEALTH_HOST: 0.0.0.0
       GOLD_HEALTH_PORT: "8096"
-      GOLD_MAX_ENTRIES: "12"
-      GOLD_IDLE_POLL_SEC: "2"
-      GOLD_ANALYTICS_POLL_SEC: "30"
       GOLD_ANALYTICS_WRITER_USER: ${GOLD_ANALYTICS_WRITER_USER:-gold_analytics_writer}
       GOLD_ANALYTICS_WRITER_PASSWORD: ${GOLD_ANALYTICS_WRITER_PASSWORD:-}
     stop_grace_period: 90s
     command: ["python", "-m", "de.gold_runtime.main"]
     volumes:
       - ./de/artifacts/gold_v1:/app/de/artifacts/gold_v1
-      - ./de/artifacts/silver_v1:/app/de/artifacts/silver_v1:ro
-      - ./de/artifacts/bronze_v1:/app/de/artifacts/bronze_v1:ro
+      # Logical readers use SQLite mode=ro and query_only. WAL sidecar
+      # recovery still requires filesystem write access to these directories.
+      - ./de/artifacts/silver_v1:/app/de/artifacts/silver_v1
+      - ./de/artifacts/bronze_v1:/app/de/artifacts/bronze_v1
       - ./Visualize/artifacts/runs:/app/Visualize/artifacts/runs:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8096/ready', timeout=2)"]
@@ -458,8 +442,6 @@ services:
     depends_on:
       kafka:
         condition: service_healthy
-      kafka-init:
-        condition: service_completed_successfully
       orion:
         condition: service_started
     ports:
@@ -487,7 +469,6 @@ services:
       start_period: 30s
 
 volumes:
-  v1-raw-ledger:
   v1-projector-data:
   v1-replay-mongo:
   mongo-data:

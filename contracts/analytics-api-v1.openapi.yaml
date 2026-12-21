@@ -1,140 +1,516 @@
 openapi: 3.0.3
 info:
-  title: Smart Traffic Analytics API
+  title: Smart Traffic Research Analytics API
   version: v1
-  description: Read-only Gold analytics endpoints (Business Service V1).
+  description: Source-aligned documentation reviewed 2026-12-17. Requires app.analytics.enabled=true, supplied by
+    profile analytics. All routes require an ADMIN HttpSession. Legacy Gold M1 routes are separately gated by app.analytics.legacy-enabled
+    and are not described as the current Research API. This document changes no runtime behavior.
 servers:
-  - url: http://localhost:8080
+- url: http://localhost:8085
+  description: Spring through task spring
+- url: http://localhost:5173
+  description: Vite development /api proxy
+security:
+- sessionAuth: []
 paths:
-  /api/analytics/intersections/{intersectionId}/windows:
+  /api/analytics/comparison-policy:
     get:
-      summary: Intersection window summary
-      security:
-        - sessionAuth: []
-      parameters:
-        - in: path
-          name: intersectionId
-          required: true
-          schema: { type: string }
-        - in: query
-          name: simulationRunId
-          required: true
-          schema: { type: string }
-        - in: query
-          name: scenarioId
-          required: true
-          schema: { type: string }
-        - in: query
-          name: windowSizeSec
-          required: true
-          schema: { type: integer, enum: [60, 300] }
-        - in: query
-          name: fromSimulationSec
-          schema: { type: number }
-        - in: query
-          name: toSimulationSec
-          schema: { type: number }
-        - in: query
-          name: page
-          schema: { type: integer, default: 0 }
-        - in: query
-          name: pageSize
-          schema: { type: integer, default: 50, maximum: 200 }
+      operationId: getComparisonPolicy
+      summary: Read the implemented route provenance policy
+      description: ''
+      parameters: []
       responses:
         '200':
-          description: Success page
+          description: Success
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/IntersectionWindowPageResponse' }
-              examples:
-                success:
-                  value:
-                    status: 200
-                    message: Success
-                    data:
-                      items:
-                        - simulationRunId: run-1
-                          scenarioId: normal
-                          windowSizeSec: 60
-                          qualityStatus: VALID
-                          analyticalFreshnessStatus: FRESH
-                      page: 0
-                      pageSize: 50
-                      hasNext: false
-                      metadata:
-                        source: GOLD_MART
-                        namespace: live
-                        simulationRunId: run-1
-                        scenarioId: normal
-                        windowSizeSec: 60
-                empty:
-                  value:
-                    status: 200
-                    message: Success
-                    data:
-                      items: []
-                      page: 0
-                      pageSize: 50
-                      hasNext: false
-        '400':
+              schema:
+                $ref: '#/components/schemas/PolicyResponse'
+        '400': &id001
           description: Invalid query
-        '503':
-          description: Analytics unavailable or not ready
-  /api/analytics/network/windows:
-    get:
-      summary: Network overview (gated)
-      responses:
-        '503':
-          description: ANALYTICS_NOT_READY while Gold network mart is WHERE 0 scaffold
           content:
             application/json:
-              example:
-                status: 503
-                data: null
-                message: 'ANALYTICS_NOT_READY: Network overview mart is not populated (Gold WHERE 0 scaffold)'
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401': &id002
+          description: Session required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403': &id003
+          description: ADMIN role required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503': &id004
+          description: Dependency unavailable, query capacity/deadline exceeded, malformed evidence or publication
+            changed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/analytics/runs:
+    get:
+      operationId: listResearchRuns
+      summary: List current analytical publications and progress
+      description: Returns at most 200 runs per page, ordered by manifest timestamp or publication time, then run
+        ID. Pending and ineligible runs may be included.
+      parameters:
+      - &id006
+        name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          maximum: 10000
+          default: 0
+        description: Zero-based page. Fixed server page size is 200.
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunListResponse'
+        '400': *id001
+        '401': *id002
+        '403': *id003
+        '503': *id004
+  /api/analytics/runs/{runId}:
+    get:
+      operationId: getResearchRun
+      summary: Read metadata for one validated publication
+      description: Absent publication returns NOT_MATERIALIZED. Publication revision consistency is checked across
+        the read.
+      parameters:
+      - &id005
+        name: runId
+        in: path
+        required: true
+        schema: &id007
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$
+        description: Simulation run identity
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunResponse'
+        '400': *id001
+        '401': *id002
+        '403': *id003
+        '503': *id004
+  /api/analytics/runs/{runId}/{dataset}:
+    get:
+      operationId: getResearchDataset
+      summary: Read a page of published Gold rows
+      description: For a non-PUBLISHED run, returns an empty page carrying its publication. Values, nulls, units
+        and measurement quality are preserved. Filters select existing half-open published windows and do not recompute
+        them. Fixed page size is 200 and hasMore indicates another page. A stable publication is required across
+        the read.
+      parameters:
+      - *id005
+      - name: dataset
+        in: path
+        required: true
+        schema:
+          type: string
+          enum:
+          - evaluation
+          - network
+          - intersections
+          - directions
+          - lanes
+          - movements
+        description: ''
+      - name: purpose
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - OFFICIAL
+          - DIAGNOSTIC
+          - OPERATIONAL_60
+          - OPERATIONAL_300
+          default: OFFICIAL
+        description: ''
+      - name: resolution
+        in: query
+        required: false
+        schema:
+          type: integer
+          enum:
+          - 60
+          - 300
+        description: If present, purpose must be OPERATIONAL_ followed by this resolution.
+      - name: intersectionId
+        in: query
+        required: false
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9._-]{1,64}$
+        description: Unsupported for evaluation/network. Lane filtering includes published movement geometry.
+      - name: directionId
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - North
+          - South
+          - East
+          - West
+        description: Requires intersectionId and directions, lanes or movements dataset.
+      - name: startTime
+        in: query
+        required: false
+        schema:
+          type: number
+          minimum: 0
+        description: Include windows whose start is at or after this simulation time.
+      - name: endTime
+        in: query
+        required: false
+        schema:
+          type: number
+          minimum: 0
+          exclusiveMinimum: true
+        description: Include windows whose end is at or before this simulation time. If both bounds exist, end must
+          exceed start and span at most 86400 seconds.
+      - *id006
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DatasetPageResponse'
+        '400': *id001
+        '401': *id002
+        '403': *id003
+        '503': *id004
+  /api/analytics/compare:
+    get:
+      operationId: compareResearchRuns
+      summary: Compare compatible OFFICIAL Fixed and Adaptive results
+      description: Both runs must be current PUBLISHED, final, have AVAILABLE official evaluation status and matching
+        measurement/provenance fields. Modes must be FIXED or FIXED_TIME and ADAPTIVE. Each needs exactly one matching
+        OFFICIAL run/network window. AVAILABLE and PARTIAL metrics retain their quality warnings. Missing or incompatible
+        evidence returns HTTP 200 with compatible=false, reasons and empty metrics. Dependency failures return 503.
+        Five deltas cover waiting, spatial queue, travel, throughput and completion. Improvement percentage is null
+        for a zero baseline. Successful cached comparisons still revalidate current publication signatures.
+      parameters:
+      - name: fixedRunId
+        in: query
+        required: true
+        schema: *id007
+        description: ''
+      - name: adaptiveRunId
+        in: query
+        required: true
+        schema: *id007
+        description: ''
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComparisonResponse'
+        '400': *id001
+        '401': *id002
+        '403': *id003
+        '503': *id004
 components:
   securitySchemes:
     sessionAuth:
       type: apiKey
       in: cookie
       name: JSESSIONID
+      description: Created by POST /api/auth/login. API routes require ADMIN role.
   schemas:
-    AnalyticsPageMetadata:
-      type: object
-      required: [source, namespace, simulationRunId, scenarioId, windowSizeSec, generatedAt]
-      properties:
-        source: { type: string }
-        namespace: { type: string, enum: [live] }
-        simulationRunId: { type: string }
-        scenarioId: { type: string }
-        windowSizeSec: { type: integer }
-        generatedAt: { type: string, format: date-time }
-    IntersectionWindowDto:
+    Publication:
       type: object
       properties:
-        simulationRunId: { type: string }
-        scenarioId: { type: string }
-        namespace: { type: string }
-        intersectionId: { type: string }
-        windowId: { type: string }
-        windowSizeSec: { type: integer }
-        qualityStatus: { type: string }
-        qualityFlags: { type: string }
-        analyticalFreshnessStatus: { type: string }
-        revisionSeq: { type: integer, format: int64 }
-        computedAt: { type: string, format: date-time }
-    IntersectionWindowPageResponse:
+        runId: *id007
+        resultId:
+          type: string
+          nullable: true
+        revision:
+          type: integer
+          format: int64
+        status:
+          type: string
+          description: Current validated publication or scheduling state. Includes PUBLISHED, INVALIDATED, NOT_MATERIALIZED
+            and pending/ineligible states. This is not a closed enum.
+        reason:
+          type: string
+      required:
+      - runId
+      - revision
+      - status
+      - reason
+    Metric:
       type: object
       properties:
-        status: { type: integer }
-        message: { type: string }
-        data:
+        value:
+          nullable: true
+          description: Published JSON value. May be numeric, categorical or null.
+        unit:
+          type: string
+        status:
+          type: string
+        population:
+          type: string
+        numerator:
+          nullable: true
+        denominator:
+          nullable: true
+        reasons:
+          type: array
+          items:
+            type: string
+        evidence:
           type: object
-          properties:
-            items:
-              type: array
-              items: { $ref: '#/components/schemas/IntersectionWindowDto' }
-            page: { type: integer }
-            pageSize: { type: integer }
-            hasNext: { type: boolean }
-            metadata: { $ref: '#/components/schemas/AnalyticsPageMetadata' }
+          additionalProperties: true
+    Row:
+      type: object
+      properties:
+        grain:
+          type: string
+        scopeId:
+          type: string
+        purpose:
+          type: string
+        startTime:
+          type: number
+        endTime:
+          type: number
+        populationScope:
+          type: string
+        definitionVersion:
+          type: string
+        resultId:
+          type: string
+        revision:
+          type: integer
+          format: int64
+        metrics:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/Metric'
+        details:
+          type: object
+          additionalProperties: true
+      required:
+      - grain
+      - scopeId
+      - purpose
+      - startTime
+      - endTime
+      - resultId
+      - revision
+      - metrics
+      - details
+    Run:
+      type: object
+      properties:
+        publication:
+          $ref: '#/components/schemas/Publication'
+        metadata:
+          type: object
+          additionalProperties: true
+      required:
+      - publication
+      - metadata
+    DatasetPage:
+      type: object
+      properties:
+        publication:
+          $ref: '#/components/schemas/Publication'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Row'
+        page:
+          type: integer
+        hasMore:
+          type: boolean
+      required:
+      - publication
+      - items
+      - page
+      - hasMore
+    RunList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Run'
+        page:
+          type: integer
+        hasMore:
+          type: boolean
+      required:
+      - items
+      - page
+      - hasMore
+    Delta:
+      type: object
+      properties:
+        metric:
+          type: string
+        unit:
+          type: string
+        fixed:
+          $ref: '#/components/schemas/Metric'
+          nullable: true
+        adaptive:
+          $ref: '#/components/schemas/Metric'
+          nullable: true
+        improvementPct:
+          type: number
+          nullable: true
+        reason:
+          type: string
+    Comparison:
+      type: object
+      properties:
+        compatible:
+          type: boolean
+        reasons:
+          type: array
+          items:
+            type: string
+        fixed:
+          $ref: '#/components/schemas/Run'
+        adaptive:
+          $ref: '#/components/schemas/Run'
+        metrics:
+          type: array
+          items:
+            $ref: '#/components/schemas/Delta'
+        warnings:
+          type: array
+          items:
+            type: string
+        fixedCohort:
+          type: object
+          additionalProperties: true
+        adaptiveCohort:
+          type: object
+          additionalProperties: true
+      required:
+      - compatible
+      - reasons
+      - fixed
+      - adaptive
+      - metrics
+      - warnings
+      - fixedCohort
+      - adaptiveCohort
+    Policy:
+      type: object
+      properties:
+        routeGenerationPolicy:
+          type: string
+          example: deterministic-runtime-preparation-v1
+      required:
+      - routeGenerationPolicy
+    RunResponse:
+      type: object
+      properties:
+        status:
+          type: integer
+          example: 200
+        data:
+          $ref: '#/components/schemas/Run'
+        message:
+          type: string
+          example: Success
+      required:
+      - status
+      - data
+      - message
+    DatasetPageResponse:
+      type: object
+      properties:
+        status:
+          type: integer
+          example: 200
+        data:
+          $ref: '#/components/schemas/DatasetPage'
+        message:
+          type: string
+          example: Success
+      required:
+      - status
+      - data
+      - message
+    RunListResponse:
+      type: object
+      properties:
+        status:
+          type: integer
+          example: 200
+        data:
+          $ref: '#/components/schemas/RunList'
+        message:
+          type: string
+          example: Success
+      required:
+      - status
+      - data
+      - message
+    ComparisonResponse:
+      type: object
+      properties:
+        status:
+          type: integer
+          example: 200
+        data:
+          $ref: '#/components/schemas/Comparison'
+        message:
+          type: string
+          example: Success
+      required:
+      - status
+      - data
+      - message
+    PolicyResponse:
+      type: object
+      properties:
+        status:
+          type: integer
+          example: 200
+        data:
+          $ref: '#/components/schemas/Policy'
+        message:
+          type: string
+          example: Success
+      required:
+      - status
+      - data
+      - message
+    ErrorResponse:
+      type: object
+      properties:
+        status:
+          type: integer
+        data:
+          nullable: true
+          description: null on an error response
+        message:
+          type: string
+          description: Error code and detail, including ANALYTICS_UNAVAILABLE or QUERY_TIMEOUT.
+      required:
+      - status
+      - data
+      - message

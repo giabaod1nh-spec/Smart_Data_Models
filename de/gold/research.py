@@ -67,6 +67,12 @@ class Distribution:
 
 @dataclass
 class LaneStats:
+    density: Distribution = field(default_factory=lambda: Distribution(exact=False))
+    density_seconds: float = 0
+    vehicle_seconds: float = 0
+    speed_seconds: float = 0
+    speed_integral: float = 0
+    measured_seconds: float = 0
     queue: Distribution = field(default_factory=Distribution)
     queued: Distribution = field(default_factory=Distribution)
     samples: int = 0
@@ -92,6 +98,18 @@ class LaneStats:
         self.composition.update(r.get("vehicle_count_by_class") or {})
 
     def hold(self, r, duration):
+        length, count = r.get("zone_length_m"), r.get("vehicle_count")
+        if number(count) and count >= 0:
+            self.vehicle_seconds += count * duration
+            self.measured_seconds += duration
+            if number(length) and length > 0:
+                km = length / 1000
+                self.density.add(count / km, km * duration)
+                self.density_seconds += duration
+            valid, speed = r.get("valid_speed_count"), r.get("speed_sum_all_kmh")
+            if number(valid) and 0 < valid <= count and number(speed) and speed >= 0:
+                self.speed_seconds += valid * duration
+                self.speed_integral += speed * duration
         self.queue.add(r.get("queue_spatial_length_m"), duration)
         self.queued.add(r.get("actual_queued_vehicle_count"), duration)
         if r.get("queue_censored"):
@@ -105,7 +123,14 @@ class LaneStats:
             reasons.append("QUEUE_ENVELOPE_CENSORED_OR_LOWER_BOUND")
         if len(self.methods) > 1:
             reasons.append("MIXED_QUEUE_MEASUREMENT_METHODS")
+        missing = ["INCOMPLETE_LANE_TIME_COVERAGE"]
         return dict(
+            average_density_veh_km_lane=ratio(self.density.total, self.density.weight,
+                reasons=missing if self.density_seconds + 1e-7 < expected else []),
+            valid_density_coverage_pct=ratio(self.density_seconds, expected, scale=100),
+            time_weighted_speed_kmh=ratio(self.speed_integral, self.speed_seconds,
+                reasons=missing if self.measured_seconds + 1e-7 < expected or
+                self.speed_seconds + 1e-7 < self.vehicle_seconds else []),
             average_queue_spatial_length_m=ratio(self.queue.total, self.queue.weight, reasons=reasons),
             average_queued_vehicle_count=ratio(self.queued.total, self.queued.weight, reasons=reasons),
             p95_queue_spatial_length_m=self.queue.percentile(.95),
@@ -199,5 +224,5 @@ def tccs_unavailable():
         effective_green_sec=unavailable("APPLICABLE_PROTECTED_MOVEMENT_AND_COMPLETE_CYCLE_NOT_ESTABLISHED"),
         capacity_pcu_h=unavailable("VALID_SATURATION_FLOW_AND_EFFECTIVE_GREEN_REQUIRED"),
         degree_of_saturation=unavailable("VALID_ARRIVAL_PCU_FLOW_AND_CAPACITY_REQUIRED"),
-        model_delay_sec=unavailable("F6_N_GE_AND_M_TB_STANDARD_INCONSISTENCIES_UNRESOLVED"),
+        model_delay_sec=unavailable("F5_QUALIFIED_LANE_REQUIRED"),
         los=unavailable("VALID_TCCS_MODEL_DELAY_REQUIRED"))

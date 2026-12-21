@@ -15,10 +15,9 @@ import java.util.*;
 public class ClickHouseResearchRepository {
     private final ClickHouseQueryExecutor executor;
     private final ObjectMapper mapper;
-    private static final Map<String,String> VIEWS = Map.of(
-            "evaluation","gold_run_metrics", "network","gold_network_metrics",
-            "intersections","gold_intersection_metrics", "directions","gold_direction_metrics",
-            "lanes","gold_lane_metrics", "movements","gold_movement_metrics");
+    private static final Map<String,String> GRAINS = Map.of(
+            "evaluation","run", "network","network", "intersections","intersection",
+            "directions","direction", "lanes","lane", "movements","movement");
     public static final int PAGE_SIZE = 200;
 
     public ClickHouseResearchRepository(ClickHouseQueryExecutor executor, ObjectMapper mapper) {
@@ -27,43 +26,95 @@ public class ClickHouseResearchRepository {
 
     public List<Run> runs(int page) {
         return executor.query("""
-            SELECT p.simulation_run_id AS run_id,p.result_id AS result_id,p.revision AS revision,
-                   p.publication_status AS state,p.reason AS reason,
-                   coalesce(nullIf(nullIf(c.metadata_json,''),'{}'),p.publication_metadata_json) AS metadata_json
-            FROM gold_analytics_publication_status_v1 p LEFT JOIN gold_run_catalog c
-              ON p.simulation_run_id=c.simulation_run_id AND p.result_id=toString(c.result_id) AND p.revision=c.revision
-            ORDER BY coalesce(nullIf(JSONExtractString(c.metadata_json,'manifest','timestamp'),''),
-                     nullIf(JSONExtractString(p.publication_metadata_json,'manifest','timestamp'),''),
-                     formatDateTime(p.publication_updated_at,'%Y-%m-%dT%H:%i:%S')) DESC,p.simulation_run_id DESC LIMIT 201 OFFSET ?
-            """,page*PAGE_SIZE).stream().map(r -> new Run(publication(r),object(r.get("metadata_json")))).toList();
+            SELECT * FROM (%s)
+            ORDER BY coalesce(nullIf(JSONExtractString(metadata_json,'manifest','timestamp'),''),
+                     formatDateTime(updated_at,'%%Y-%%m-%%dT%%H:%%i:%%S')) DESC,run_id DESC LIMIT 201 OFFSET ?
+            """.formatted(ResearchGoldSql.CATALOG_STATUS),page*PAGE_SIZE).stream().map(r -> {
+                // Publication metadata and the catalog row are committed from
+                // the same materializer metadata. Reading the publication avoids
+                // evaluating the published marts and signatures a second time.
+                Run run = new Run(publication(r),object(r.get("metadata_json")));
+                if (run.metadata().isEmpty() && "PUBLISHED".equals(run.publication().status())) {
+                    return catalog(run.publication()); // Publications predating metadata_json.
+                }
+                return run;
+            }).toList();
+    }
+
+    public record ComparisonEvidence(Run run, List<Row> evaluation, List<Row> network) {}
+
+    public Map<String,Publication> comparisonStatuses(String fixed, String adaptive) {
+        var results = new HashMap<String,Publication>();
+        for (String id : List.of(fixed, adaptive)) {
+            results.computeIfAbsent(id, this::status);
+        }
+        return results;
+    }
+
+    public Map<String,ComparisonEvidence> comparisonEvidence(Map<String,Publication> publications) {
+        var results = new HashMap<String,ComparisonEvidence>();
+        var published = new ArrayList<Publication>();
+        for (var p : publications.values()) {
+            if ("PUBLISHED".equals(p.status())) published.add(p);
+            else results.put(p.runId(), new ComparisonEvidence(catalog(p), List.of(), List.of()));
+        }
+        if (published.isEmpty()) return results;
+
+        for (var p : published) {
+            // Filter the physical scan before exact logical deduplication.
+            // Retain two rows per grain so duplicate OFFICIAL windows still fail
+            // the service cardinality checks. Revisions are verified on both
+            // sides of the response by ResearchAnalyticsService.compare.
+            var rows = executor.query("""
+                SELECT toString(result_id) AS result_id,toUInt64(?) AS revision,
+                       JSONExtractString(l.row_payload_json,'grain') AS grain,
+                       if(grain='catalog',JSONExtractRaw(l.row_payload_json,'metadata'),l.row_payload_json) AS row_payload_json
+                FROM (%s) l
+                WHERE grain='catalog' OR (grain IN ('run','network')
+                  AND JSONExtractString(l.row_payload_json,'purpose')='OFFICIAL')
+                LIMIT 2 BY grain
+                """.formatted(ResearchGoldSql.LOGICAL_ROWS),p.revision(),p.runId(),p.resultId());
+            var catalogs = new ArrayList<Run>();
+            var evaluation = new ArrayList<Row>();
+            var network = new ArrayList<Row>();
+            for (var source : rows) {
+                switch (text(source.get("grain"))) {
+                    case "catalog" -> catalogs.add(new Run(p,object(source.get("row_payload_json"))));
+                    case "run" -> evaluation.add(row(source));
+                    case "network" -> network.add(row(source));
+                }
+            }
+            if (catalogs.size()!=1) throw new AnalyticsUnavailableException("Published catalog changed; refresh the selected run");
+            results.put(p.runId(), new ComparisonEvidence(catalogs.getFirst(), evaluation, network));
+        }
+        return results;
     }
 
     public Publication status(String run) {
-        var rows=executor.query("SELECT simulation_run_id AS run_id,result_id,revision,publication_status AS state,reason " +
-                "FROM gold_analytics_publication_status_v1 WHERE simulation_run_id = ?",run);
+        var rows=executor.query(ResearchGoldSql.STATUS,run,run,run);
         return rows.isEmpty()?new Publication(run,null,0,"NOT_MATERIALIZED","No Gold publication exists for this run"):publication(rows.getFirst());
     }
 
     public Run catalog(Publication p) {
         if (!p.status().equals("PUBLISHED")) {
             var progress=executor.query("SELECT publication_metadata_json AS metadata_json " +
-                    "FROM gold_analytics_publication_status_v1 WHERE simulation_run_id = ? AND revision = ?",
+                    "FROM gold_analytics_current_publication_v1 WHERE simulation_run_id = ? AND revision = ?",
                     p.runId(),p.revision());
             return new Run(p,progress.isEmpty()?Map.of():object(progress.getFirst().get("metadata_json")));
         }
-        var rows=executor.query("SELECT metadata_json FROM gold_run_catalog WHERE simulation_run_id = ? " +
-                "AND toString(result_id) = ? AND revision = ? LIMIT 2",p.runId(),p.resultId(),p.revision());
+        var rows=executor.query("SELECT JSONExtractRaw(row_payload_json,'metadata') AS metadata_json FROM (" +
+                ResearchGoldSql.LOGICAL_ROWS + ") WHERE JSONExtractString(row_payload_json,'grain')='catalog' LIMIT 2",
+                p.runId(),p.resultId());
         if (rows.size()!=1) throw new AnalyticsUnavailableException("Published catalog changed; refresh the selected run");
         return new Run(p,object(rows.getFirst().get("metadata_json")));
     }
 
     public List<Row> rows(Publication publication,String dataset,String purpose,String intersection,String direction,
                           Double start,Double end,int page) {
-        String view=VIEWS.get(dataset);
-        if (view==null) throw new IllegalArgumentException("Unknown analytical dataset");
-        StringBuilder sql=new StringBuilder("SELECT row_payload_json,toString(result_id) AS result_id,revision FROM "+view+
-                " WHERE simulation_run_id = ? AND toString(result_id) = ? AND revision = ? AND purpose = ?");
-        List<Object> args=new ArrayList<>(List.of(publication.runId(),publication.resultId(),publication.revision(),purpose));
+        String grain=GRAINS.get(dataset);
+        if (grain==null) throw new IllegalArgumentException("Unknown analytical dataset");
+        StringBuilder sql=new StringBuilder(ResearchGoldSql.ROWS);
+        List<Object> args=new ArrayList<>(List.of(publication.runId(),publication.resultId(),publication.revision(),grain,purpose));
         if (start!=null) { sql.append(" AND window_start_sec >= ?");args.add(start); }
         if (end!=null) { sql.append(" AND window_end_sec <= ?");args.add(end); }
         if (intersection!=null) {
@@ -78,10 +129,10 @@ public class ClickHouseResearchRepository {
                      AND (arrayExists(s -> JSONExtractString(s,1) = ?,JSONExtractArrayRaw(row_payload_json,'scopes'))
                        OR JSONExtractString(row_payload_json,'engineering','lane_parameters','intersection_id') = ?
                        OR scope_id IN (SELECT JSONExtractString(row_payload_json,'engineering','movement_parameters','outgoing_lane_id')
-                           FROM gold_movement_metrics WHERE simulation_run_id = ? AND toString(result_id) = ? AND revision = ?
-                           AND purpose = ? AND JSONExtractString(row_payload_json,'engineering','movement_parameters','intersection_id') = ?))
-                    """);
-                args.addAll(List.of(intersection,intersection,publication.runId(),publication.resultId(),publication.revision(),purpose,intersection));
+                           FROM (%s) WHERE JSONExtractString(row_payload_json,'grain')='movement'
+                           AND JSONExtractString(row_payload_json,'purpose') = ? AND JSONExtractString(row_payload_json,'engineering','movement_parameters','intersection_id') = ?))
+                    """.formatted(ResearchGoldSql.LOGICAL_ROWS));
+                args.addAll(List.of(intersection,intersection,publication.runId(),publication.resultId(),purpose,intersection));
             }
         }
         if (direction!=null) {
@@ -122,6 +173,8 @@ public class ClickHouseResearchRepository {
     }
 
     public static String unit(String name) {
+        if (name.equals("average_density_veh_km_lane")) return "veh/km/lane";
+        if (name.equals("critical_lane_loss_sec")) return "s/vehicle";
         if (name.equals("average_queue_spatial_length_m")||name.equals("p95_queue_spatial_length_m")||name.equals("maximum_queue_spatial_length_m")) return "m/monitored lane";
         if (name.contains("pcu_h")) return "PCU/h";
         if (name.equals("throughput_veh_per_hour")||name.endsWith("veh_h")) return "veh/h";

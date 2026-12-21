@@ -19,7 +19,7 @@ def test_idle_ready_despite_old_commit(tmp_path):
     w=configured(tmp_path)
     assert w.health()["ready"]
 
-@pytest.mark.parametrize("state",["FAULTED","DEGRADED","STOPPED"])
+@pytest.mark.parametrize("state",["FAULTED","DEGRADED","RETRYING","STOPPED"])
 def test_fault_state_not_ready(tmp_path,state):
     w=configured(tmp_path)
     w.state=state

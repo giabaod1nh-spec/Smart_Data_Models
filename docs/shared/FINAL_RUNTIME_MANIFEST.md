@@ -1,117 +1,57 @@
-# Final runtime manifest
+# Current V1 runtime manifest
 
-## Canonical entrypoint
+Reviewed against the working tree on 2026-12-17. The filename is retained for existing links. This manifest describes the current local V1 task workflow.
 
-From the repository root:
-
-```powershell
-docker compose up -d
-```
-
-This command starts the canonical containerized runtime from the single top-level `docker-compose.yml`.
-
-## Default service list
-
-`docker compose config --services` must contain:
-
-```text
-mongo-db
-orion
-context-server
-clickhouse
-de-migrate
-de-kafka-raw-consumer
-de-bronze-processor
-de-silver-processor
-de-gold-runtime
-kafka
-kafka-init
-orion-projector
-```
-
-It must not contain `de-webhook`.
-
-## Migration mode
-
-Default Compose migration command is:
-
-```text
-python -m de.scripts.migrate_clickhouse --gold-m1
-```
-
-This applies the explicit Gold M1 chain (002–005). Gold runtime never migrates; it only verifies migration 005.
-
-## External processes
-
-### SUMO/TraCI producer
+## Startup
 
 ```powershell
-Set-Location Visualize
-$env:ORION_PUBLISH_ENABLED="false"
-$env:ORION_SYNC_PUBLISH="false"
-$env:KAFKA_OUTBOX_ENABLED="true"
-$env:KAFKA_PUBLISH_ENABLED="false"
-$env:KAFKA_BOOTSTRAP_SERVERS="localhost:29092"
-python -m app.traci_runner --gui --nodes A,B,C,D,M
+Set-Location D:\DO_AN_TTTN_v1\Smart_Data_Models
+task stack
 ```
 
-### Spring Server
+The task enables `v1-raw`, `v1-bronze`, `v1-silver` and `v1-gold`. Plain Compose starts only unprofiled services and does not constitute the complete pipeline. Render the same profile set when inspecting startup configuration.
 
-```powershell
-Set-Location server
-$env:SPRING_PROFILES_ACTIVE="local"
-$env:SERVER_PORT="8081"
-.\mvnw.cmd spring-boot:run
-```
+The V1 workflow selects MongoDB, Orion, context server, Dozzle, ClickHouse, Kafka, Kafka init, V1 Projector, V1 migration services, Raw V1, Bronze V1, Silver and Gold. V2 Raw/Bronze workers remain under `v2-legacy`. Replay and rollback services require explicit profiles.
 
-### Dashboard
+## Migration order
 
-Dashboard source is not present in this repository. Its owner must provide the repository revision, startup command, port and health URL. Dashboard must read the Server/Business Service API and must not query ClickHouse/Gold directly.
-
-## Runtime identities
-
-| Item | Value |
+| Stage | Selection |
 |---|---|
-| Main Kafka topic | `traffic.entity-events.v2` |
-| Kafka host bootstrap | `localhost:29092` |
-| Kafka container bootstrap | `kafka:9092` |
-| Projector consumer group | `projector-k5-production` |
-| Projector consumer mode | `normal` (fixed group + SQLite authority; no mandatory fence) |
-| Projector current-run API | `GET http://localhost:8093/current-run` |
-| Projector readiness gate | `GET http://localhost:8093/ready` (Compose healthcheck) |
-| Projector target namespace | `production` |
-| Raw consumer group | `de-kafka-raw-v2` |
-| Bronze checkpoint namespace | `live` |
-| Silver namespace | `live` |
-| Gold namespace | `live` |
-| Gold entrypoint | `python -m de.gold_runtime.main` |
-| Gold checkpoint | `/app/de/artifacts/gold/checkpoint.sqlite3` |
-| Gold instance lock | `/app/de/artifacts/gold/instance.lock` |
+| Raw | 006 |
+| Bronze | 006 and 007 |
+| Silver | 008 and 009 |
+| Gold | 008, 009, 010 and 011, then configured Gold account provisioning |
 
-## Health endpoints
+`de/scripts/migrate_clickhouse.py` defines the selections. Migration 011 replaces two signature views without rewriting data tables. The shared overlay explicitly runs 011 after the original checkout's Gold migration entrypoint. Gold runtime processes data after migration and does not replace the migration service.
 
-| Service | Health/readiness |
+## Identities and persistent authority
+
+| Item | Current selection |
 |---|---|
-| Orion | `GET http://localhost:1026/version` |
-| Context server | `GET http://localhost:3004/datamodels.context-ngsi.jsonld` |
-| ClickHouse | `GET http://localhost:8123/ping` |
-| Raw consumer | `GET http://localhost:8091/health`, `/ready` |
-| Bronze processor | `GET http://localhost:8092/health`, `/ready` |
-| Projector | `GET http://localhost:8093/health`, `/prepared`, `/ready`, `/current-run`, `/metrics` |
-| Silver processor | `GET http://localhost:8095/health`, `/ready` |
-| Gold runtime | `GET http://localhost:8096/health`, `/ready` |
-| SUMO Control API | `GET http://localhost:9090/health` |
-| Server | `GET http://localhost:8081/api/system/health` |
+| Main event | IntersectionObservation schemaVersion 1 |
+| Main topic | `traffic.observations.v1` |
+| Kafka image | `apache/kafka:3.8.1`, single-node KRaft |
+| Kafka data | `./data/kafka` bound to `/var/lib/kafka/data` |
+| Projector service/group | `orion-projector-v1` / `projector-v1-production-cutover` |
+| Projector database | `/app/Visualize/artifacts/projector/v1-production.sqlite3` in a named volume |
+| Run archive mount | `/app/Visualize/artifacts/runs` |
+| Raw ledger | `/app/de/artifacts/kafka_raw_v1/ledger.sqlite3` |
+| Bronze checkpoint | `/app/de/artifacts/bronze_v1/checkpoint.sqlite3` |
+| Silver checkpoint | `/app/de/artifacts/silver_v1/checkpoint.sqlite3` |
+| Gold checkpoint | `/app/de/artifacts/gold_v1/checkpoint.sqlite3` |
+| ClickHouse | Named `clickhouse-data` volume, database `smart_traffic` |
+| Application database | External PostgreSQL `traffic`, configurable by Spring |
 
-## Realtime startup order (normal mode)
+The named volume's resolved name depends on the Compose project. Shared deployments retain the original project name and mounts. Recover the same authority rather than resetting offsets or deleting databases to bypass a fault.
 
-1. `docker compose up -d` — Kafka, Orion, projector (wait `/ready` idle OK).
-2. Start SUMO/TraCI (RunStarted must ACK before entity cycles).
-3. Start Spring Server (`projector.base-url=http://localhost:8093`).
-4. Dashboard reads Server only.
+## Processes outside Docker
 
-Clean demo uses `Visualize/tools/realtime_demo_reset.py` with `--consumer-mode demo` and a separate SQLite DB; it never resets normal production offsets.
+Run `task spring`, `task sumo` and `task fe` in separate terminals from the project root. Spring uses `local,analytics` and 8085. Windows SUMO tasks use the shared-authority launcher. `task sumo-ai` requests ADAPTIVE with compatible checkpoints. Vite uses 5173 and proxies application APIs to 8085.
 
-## Rollback Assets
+## Resource limits and working-tree completeness
 
-Webhook, Orion subscription, Raw v1 and non-default migration configuration are Rollback Assets. They require explicit operator action and are excluded from the canonical command.
+The current ClickHouse files configure 4 GiB container memory, 3 GiB server memory and 1 GiB per query. Spring allows three concurrent ClickHouse queries. These are local resource choices, not measured maximum capacity. See the [memory runbook](../../de/clickhouse/README.memory.md).
+
+The reviewed working tree includes untracked documentation, memory XML files, migration 011, `ResearchGoldSql.java` and acceptance helpers. A release must include referenced files together. This documentation update does not stage or commit them and does not certify a clean-clone deployment.
+
+`task stack-shared` currently reapplies selected processor mounts. It does not itself recreate ClickHouse or execute every migration added to the overlay. Follow the explicit ClickHouse/migration instructions in the memory runbook when those changes need applying to an existing shared stack.

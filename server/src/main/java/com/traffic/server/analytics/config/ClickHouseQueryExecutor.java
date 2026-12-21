@@ -17,6 +17,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,6 +30,8 @@ public class ClickHouseQueryExecutor {
 
     private final AnalyticsProperties properties;
     private volatile ClickHouseDataSource dataSource;
+    // Leave query capacity for Raw, Bronze, Silver and Gold in the shared server.
+    private final Semaphore querySlots = new Semaphore(3, true);
 
     public ClickHouseQueryExecutor(AnalyticsProperties properties) {
         this.properties = properties;
@@ -56,17 +60,30 @@ public class ClickHouseQueryExecutor {
     }
 
     public List<Map<String, Object>> query(String sql, Object... params) {
-        try (Connection conn = dataSource().getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setQueryTimeout(Math.max(1, properties.clickhouse().queryTimeoutMs() / 1000));
-            bind(ps, params);
-            try (ResultSet rs = ps.executeQuery()) {
-                return mapRows(rs);
+        boolean acquired = false;
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(properties.clickhouse().queryTimeoutMs());
+        try {
+            acquired = querySlots.tryAcquire(properties.clickhouse().queryTimeoutMs(), TimeUnit.MILLISECONDS);
+            if (!acquired) throw new AnalyticsQueryTimeoutException("ClickHouse query capacity wait timed out");
+            try (Connection conn = dataSource().getConnection();
+                 PreparedStatement ps = conn.prepareStatement(sql)) {
+                long remaining = deadline - System.nanoTime();
+                if (remaining <= 0) throw new AnalyticsQueryTimeoutException("ClickHouse query deadline exceeded");
+                ps.setQueryTimeout((int)Math.max(1, TimeUnit.NANOSECONDS.toSeconds(remaining)));
+                bind(ps, params);
+                try (ResultSet rs = ps.executeQuery()) {
+                    return mapRows(rs);
+                }
             }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AnalyticsUnavailableException("ClickHouse query interrupted while waiting for capacity");
         } catch (SQLTimeoutException e) {
             throw new AnalyticsQueryTimeoutException("ClickHouse query timed out");
         } catch (SQLException e) {
             throw new AnalyticsUnavailableException("ClickHouse query failed: " + e.getMessage());
+        } finally {
+            if (acquired) querySlots.release();
         }
     }
 

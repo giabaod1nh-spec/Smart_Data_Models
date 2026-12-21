@@ -95,11 +95,6 @@ def _crash_positions(
     return front, rear
 
 
-def _gap_center_lane_pos(rear_pos: float, gap: float) -> float:
-    """Lane position at the centre of the bumper gap between staged vehicles."""
-    return rear_pos + gap / 2.0
-
-
 def _lane_polyline(
     traci_module,
     lane_id: str,
@@ -114,7 +109,12 @@ def _lane_polyline(
             dists[-1]
             + math.hypot(shape[i][0] - shape[i - 1][0], shape[i][1] - shape[i - 1][1])
         )
-    return shape, dists
+    # SUMO lane positions use the declared length, which can differ from the
+    # polyline length. Use that same coordinate system for the sign and band.
+    length = float(traci_module.lane.getLength(lane_id))
+    if dists[-1] <= 0 or length <= 0:
+        return [], []
+    return shape, [length * (d / dists[-1]) for d in dists]
 
 
 def _point_on_shape(
@@ -138,22 +138,20 @@ def _point_on_shape(
     return shape[-1]
 
 
-def _gap_sign_anchor(
+def _sign_anchor(
     traci_module,
     lane_id: str,
-    rear_pos: float,
-    gap: float,
+    sign_pos: float,
 ) -> Optional[Tuple[float, float, float]]:
-    """XY + heading at the bumper gap centre (lane geometry, not vehicle sprites)."""
+    """XY and heading at the warning sign's longitudinal lane position."""
     shape, dists = _lane_polyline(traci_module, lane_id)
     if len(shape) < 2:
         return None
-    gap_pos = _gap_center_lane_pos(rear_pos, gap)
-    gap_pos = max(0.0, min(gap_pos, dists[-1]))
-    cx, cy = _point_on_shape(shape, dists, gap_pos)
+    sign_pos = max(0.0, min(sign_pos, dists[-1]))
+    cx, cy = _point_on_shape(shape, dists, sign_pos)
     eps = 0.5
-    p0 = _point_on_shape(shape, dists, max(0.0, gap_pos - eps))
-    p1 = _point_on_shape(shape, dists, min(dists[-1], gap_pos + eps))
+    p0 = _point_on_shape(shape, dists, sign_pos - eps)
+    p1 = _point_on_shape(shape, dists, sign_pos + eps)
     angle = math.degrees(math.atan2(p1[1] - p0[1], p1[0] - p0[0]))
     return cx, cy, angle
 
@@ -162,33 +160,29 @@ def _lane_zone_shape(
     traci_module,
     lane_id: str,
     zone_length_m: float,
+    center_pos: float,
 ) -> List[Tuple[float, float]]:
-    """Closed polygon band on the lane near the stop line (uses lane geometry)."""
+    """Center the band on the obstruction, shifting it inside the lane at either end."""
     shape, dists = _lane_polyline(traci_module, lane_id)
-    if len(shape) < 2:
+    if len(shape) < 2 or zone_length_m <= 0:
         return []
 
     half_w = float(traci_module.lane.getWidth(lane_id)) / 2.0
     total = dists[-1]
-    start_dist = max(0.0, total - zone_length_m)
-    samples = max(4, int(zone_length_m / 3.0))
-
-    center: List[Tuple[float, float]] = []
-    for i in range(samples + 1):
-        d = start_dist + (total - start_dist) * i / samples
-        center.append(_point_on_shape(shape, dists, d))
-    if len(center) < 2:
-        return []
+    span = min(zone_length_m, total)
+    start_dist = max(0.0, min(center_pos - span / 2, total - span))
+    end_dist = start_dist + span
+    # Keep the lane's actual bends, including short segments between vertices.
+    center = [_point_on_shape(shape, dists, start_dist)]
+    center.extend(p for p, d in zip(shape, dists) if start_dist < d < end_dist)
+    center.append(_point_on_shape(shape, dists, end_dist))
 
     left_pts: List[Tuple[float, float]] = []
     right_pts: List[Tuple[float, float]] = []
     for i, (x, y) in enumerate(center):
-        if i < len(center) - 1:
-            x2, y2 = center[i + 1]
-        else:
-            x0, y0 = center[i - 1]
-            x2, y2 = x + (x - x0), y + (y - y0)
-        dx, dy = x2 - x, y2 - y
+        x0, y0 = center[max(0, i - 1)]
+        x2, y2 = center[min(len(center) - 1, i + 1)]
+        dx, dy = x2 - x0, y2 - y0
         ln = math.hypot(dx, dy) or 1.0
         nx, ny = -dy / ln, dx / ln
         left_pts.append((x + nx * half_w, y + ny * half_w))
@@ -407,8 +401,7 @@ class IncidentActuator:
         traci_module,
         node_id: str,
         lane_id: str,
-        rear_pos: float,
-        gap: float,
+        sign_pos: float,
         conf: Dict[str, Any],
     ) -> Dict[str, str]:
         """Draw classic warning triangle: red border, yellow fill, black !."""
@@ -418,7 +411,7 @@ class IncidentActuator:
             "sign_bang_id": f"incident_sign_bang_{node_id}",
             "sign_dot_id": f"incident_sign_dot_{node_id}",
         }
-        anchor = _gap_sign_anchor(traci_module, lane_id, rear_pos, gap)
+        anchor = _sign_anchor(traci_module, lane_id, sign_pos)
         if anchor is None:
             return {k: "" for k in ids}
         cx, cy, angle = anchor
@@ -506,7 +499,9 @@ class IncidentActuator:
         self._native_nodes.add(node)
         self.zone_by_node[node]=BypassZoneState(edge,lane,int(index),t.edge.getLaneNumber(edge),
             pos-length,max(0,pos-length-25),max(0,pos-length-5))
-        self._apply_markers(t,node,lane,[vid],pos-length,0)
+        # TraCI positions refer to the front bumper. Keep the triangle clear
+        # of the rear bumper even at its maximum size (2.4 m).
+        self._apply_markers(t, node, lane, [vid], pos - length / 2, max(1.0, pos - length - 2.0))
         return [vid]
 
     def _apply_markers(
@@ -515,8 +510,8 @@ class IncidentActuator:
         node_id: str,
         lane_id: str,
         vehicle_ids: List[str],
-        rear_pos: float,
-        gap: float,
+        center_pos: float,
+        sign_pos: float,
     ) -> None:
         """Visual-only markers — must never break incident staging."""
         conf = _markers_config()
@@ -531,7 +526,7 @@ class IncidentActuator:
             "sign_dot_id": "",
         }
         try:
-            shape = _lane_zone_shape(traci_module, lane_id, conf["zone_length_m"])
+            shape = _lane_zone_shape(traci_module, lane_id, conf["zone_length_m"], center_pos)
             if shape:
                 try:
                     _add_polygon(
@@ -551,8 +546,7 @@ class IncidentActuator:
                         traci_module,
                         node_id,
                         lane_id,
-                        rear_pos,
-                        gap,
+                        sign_pos,
                         conf,
                     )
                 except Exception as e:
@@ -720,14 +714,9 @@ class IncidentActuator:
             bypass_deadline_pos=deadline,
         )
 
-        self._apply_markers(
-            traci_module,
-            node_id,
-            approach_lane,
-            vids,
-            rear_pos,
-            gap,
-        )
+        # For a pair the collision point is in the gap between the bumpers.
+        impact_pos = rear_pos + gap / 2
+        self._apply_markers(traci_module, node_id, approach_lane, vids, impact_pos, impact_pos)
         log.info(
             "Incident staged node=%s dir=%s lane=%s pos=%.1f/%.1f gap=%.2f "
             "blocker_rear=%.1f bypass=[%.1f, %.1f) vehicles=%s",

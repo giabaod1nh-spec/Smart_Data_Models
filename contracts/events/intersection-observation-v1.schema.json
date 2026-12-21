@@ -393,6 +393,10 @@
             "null"
           ]
         },
+        "approach_time_loss_sec": {
+          "type": "number",
+          "minimum": 0
+        },
         "visit_index": {
           "type": "integer",
           "minimum": 0

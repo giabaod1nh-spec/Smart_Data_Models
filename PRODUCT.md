@@ -51,7 +51,7 @@ This is an engineering operations and experiment-evaluation surface over a real 
 - Analytics window, congestion, priority, comparison, trend, and signal-operation contracts in `frontend/src/types/analytics.ts`.
 - Reverse-control contracts in `frontend/src/api/controlApi.ts` and `frontend/src/types/control.ts`.
 - Live vehicle and cooperative DQN status contracts in `frontend/src/types/liveTraffic.ts`.
-- No confirmed endpoint currently provides a complete catalog of comparable Fixed-Time and Adaptive experiment runs; the experiments surface must not fabricate conclusions.
+- ResearchAnalyticsController provides the run catalog, per-run datasets and comparison endpoint under `/api/analytics`. Comparison eligibility and measurement quality are validated by the backend. Incompatible or unavailable evidence remains explicit. See [the current API specification](contracts/analytics-api-v1.openapi.yaml).
 
 ## Product Principles
 

@@ -1,5 +1,7 @@
 # Kafka Event Delivery Contract 2.0.0
 
+> Documentation scope reviewed 2026-12-17. The Entity Event 2.0.0 material below documents the legacy event lineage. `intersection-observation-v1.schema.json` in this directory is the active V1 observation schema. See [the contract index](../README.md) and [current delivery overview](../../docs/shared/EVENT_CONTRACT.md).
+
 **Official name:** Kafka Event Delivery Contract  
 **Version:** `2.0.0`  
 **Grain:** exactly **one Kafka record = one Entity Event** (`TrafficEntityObserved`).

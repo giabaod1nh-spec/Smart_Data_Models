@@ -1,0 +1,593 @@
+{
+  "run_id": "0d9d4495-4744-41d5-87f6-c44b6e2784a7",
+  "at": "2026-12-19T11:24:45.537579+00:00",
+  "health": {
+    "8097": {
+      "state": "PROCESSING",
+      "ready": true,
+      "assigned": [
+        [
+          "traffic.observations.v1",
+          0
+        ],
+        [
+          "traffic.observations.v1",
+          1
+        ],
+        [
+          "traffic.observations.v1",
+          2
+        ]
+      ],
+      "raw_deliveries": 52698,
+      "quarantine_deliveries": 0,
+      "buffered_records": 1,
+      "topic_identity": "mtX8XigISr6SEIHzSKm04g",
+      "last_successful_persistence_time": 1797679483.8368783,
+      "last_successful_commit_time": 1797679485.6523428,
+      "failure_reason": null,
+      "partition_offsets": [
+        {
+          "topic": "traffic.observations.v1",
+          "partition": 0,
+          "log_start": 13603,
+          "log_end": 18333,
+          "committed_next_offset": 17909,
+          "lag": 424
+        },
+        {
+          "topic": "traffic.observations.v1",
+          "partition": 1,
+          "log_start": 12433,
+          "log_end": 18413,
+          "committed_next_offset": 18224,
+          "lag": 189
+        },
+        {
+          "topic": "traffic.observations.v1",
+          "partition": 2,
+          "log_start": 13013,
+          "log_end": 17167,
+          "committed_next_offset": 17065,
+          "lag": 102
+        }
+      ],
+      "initial_source_boundaries": [
+        {
+          "topic": "traffic.observations.v1",
+          "partition_id": 0,
+          "topic_identity": "mtX8XigISr6SEIHzSKm04g",
+          "initial_offset": 3
+        },
+        {
+          "topic": "traffic.observations.v1",
+          "partition_id": 1,
+          "topic_identity": "mtX8XigISr6SEIHzSKm04g",
+          "initial_offset": 240
+        },
+        {
+          "topic": "traffic.observations.v1",
+          "partition_id": 2,
+          "topic_identity": "mtX8XigISr6SEIHzSKm04g",
+          "initial_offset": 374
+        }
+      ],
+      "received": 1511,
+      "persisted": 1510,
+      "retries": 0,
+      "consumer_thread_alive": true
+    },
+    "8098": {
+      "ready": true,
+      "state": "READY",
+      "error": null,
+      "partitions": {
+        "0": {
+          "topic_identity": "mtX8XigISr6SEIHzSKm04g",
+          "next_source_offset": 17909,
+          "safe_next_offset": 17909,
+          "offset_distance": 0
+        },
+        "1": {
+          "topic_identity": "mtX8XigISr6SEIHzSKm04g",
+          "next_source_offset": 17364,
+          "safe_next_offset": 17364,
+          "offset_distance": 0
+        },
+        "2": {
+          "topic_identity": "mtX8XigISr6SEIHzSKm04g",
+          "next_source_offset": 16746,
+          "safe_next_offset": 16746,
+          "offset_distance": 0
+        }
+      },
+      "processed": 1,
+      "source_topic": "traffic.observations.v1",
+      "source_binding": "/raw/ledger.sqlite3",
+      "processor_name": "bronze-v1",
+      "processor_version": "1",
+      "bronze_schema_version": "1",
+      "last_successful_batch_at": "2026-12-19T11:24:02.511349+00:00",
+      "metrics_stale": false,
+      "dependency_measurement_available": true,
+      "processing_status_counts": {
+        "COMPLETED": 51189
+      },
+      "dispositions": {
+        "ACCEPTED_NEW": 51163,
+        "SEMANTIC_DUPLICATE": 26
+      },
+      "pending_delivery_count": 0,
+      "pending_intents": 0,
+      "attempts": 51199,
+      "retries": 10,
+      "recovery_attempts": 0,
+      "cas_failures": 0,
+      "pending_reconciliation": 0,
+      "pending_invalidation_mirrors": 0,
+      "integrity_faults": 0,
+      "batch_latency_sec": 0.30390498399992794,
+      "processing_rate": 0.0
+    },
+    "8095": {
+      "status": "READY",
+      "ready": true,
+      "worker_alive": true,
+      "reader_initialized": true,
+      "clickhouse_ok": true,
+      "sqlite_ok": true,
+      "schema_ok": true,
+      "lifecycle_ok": true,
+      "lifecycle_error": "",
+      "lock_held": true,
+      "namespace": "live",
+      "mode": "main",
+      "shutdown_requested": false,
+      "snapshot_at": "2026-12-19T11:24:44.599058Z",
+      "metrics": {
+        "batches_total": 19,
+        "records_processed_total": 190,
+        "quarantined_total": 0,
+        "idempotent_observed_count": 0,
+        "recovered_partial_count": 0,
+        "uncertain_write_reconciliations": 0,
+        "retries_total": 0,
+        "fault_code": "",
+        "fault_message": "",
+        "last_checkpoint_at": "2026-12-19T11:24:44.598996Z",
+        "last_batch_at": "2026-12-19T11:24:44.598927Z",
+        "last_progress_at": "2026-12-19T11:24:44.598996Z",
+        "source_lag": {
+          "changes": 99,
+          "invalidations": 0
+        },
+        "suppressed_dimension_candidates": 0,
+        "journal_operations": {
+          "retry_wait": {
+            "calls": 3,
+            "failures": 0,
+            "wall_ns": 7001432537,
+            "exclusive_ns": 7001432537,
+            "max_wall_ns": 4000175247
+          },
+          "silver_ping": {
+            "calls": 1743,
+            "failures": 0,
+            "wall_ns": 6526131643,
+            "exclusive_ns": 6526131643,
+            "max_wall_ns": 81412739
+          },
+          "bronze_ping": {
+            "calls": 1743,
+            "failures": 0,
+            "wall_ns": 5483656411,
+            "exclusive_ns": 5483656411,
+            "max_wall_ns": 16475266
+          },
+          "sqlite_probe": {
+            "calls": 1743,
+            "failures": 0,
+            "wall_ns": 1809335747,
+            "exclusive_ns": 1809335747,
+            "max_wall_ns": 17601475
+          },
+          "source_binding": {
+            "calls": 1743,
+            "failures": 0,
+            "wall_ns": 21344684341,
+            "exclusive_ns": 21344684341,
+            "max_wall_ns": 58971105
+          },
+          "journal_pass": {
+            "calls": 1743,
+            "failures": 0,
+            "wall_ns": 63841586201,
+            "exclusive_ns": 4822994293,
+            "max_wall_ns": 2705490174
+          },
+          "poll_wait": {
+            "calls": 1724,
+            "failures": 0,
+            "wall_ns": 3448401075220,
+            "exclusive_ns": 3448401075220,
+            "max_wall_ns": 2028491832
+          },
+          "journal_page": {
+            "calls": 38,
+            "failures": 0,
+            "wall_ns": 125070082,
+            "exclusive_ns": 125070082,
+            "max_wall_ns": 19430151
+          },
+          "bronze_read_batch": {
+            "calls": 19,
+            "failures": 0,
+            "wall_ns": 3542919827,
+            "exclusive_ns": 3542919827,
+            "max_wall_ns": 307464928
+          },
+          "archive_resolve": {
+            "calls": 190,
+            "failures": 0,
+            "wall_ns": 5369813615,
+            "exclusive_ns": 5369813615,
+            "max_wall_ns": 49161261
+          },
+          "archive_validate_event": {
+            "calls": 190,
+            "failures": 0,
+            "wall_ns": 2120886,
+            "exclusive_ns": 2120886,
+            "max_wall_ns": 51721
+          },
+          "lifecycle_register": {
+            "calls": 190,
+            "failures": 0,
+            "wall_ns": 2314444744,
+            "exclusive_ns": 2314444744,
+            "max_wall_ns": 72741574
+          },
+          "build_facts": {
+            "calls": 190,
+            "failures": 0,
+            "wall_ns": 592882541,
+            "exclusive_ns": 592882541,
+            "max_wall_ns": 6277050
+          },
+          "build_dimensions": {
+            "calls": 190,
+            "failures": 0,
+            "wall_ns": 22364915,
+            "exclusive_ns": 22364915,
+            "max_wall_ns": 364661
+          },
+          "freeze_bundle": {
+            "calls": 190,
+            "failures": 0,
+            "wall_ns": 5121604581,
+            "exclusive_ns": 5121604581,
+            "max_wall_ns": 339459221
+          },
+          "pending_lookup": {
+            "calls": 38,
+            "failures": 0,
+            "wall_ns": 132429248,
+            "exclusive_ns": 132429248,
+            "max_wall_ns": 50540551
+          },
+          "reconcile_table_batch": {
+            "calls": 57,
+            "failures": 0,
+            "wall_ns": 4295236181,
+            "exclusive_ns": 4295236181,
+            "max_wall_ns": 195271512
+          },
+          "insert_table_batch": {
+            "calls": 230,
+            "failures": 0,
+            "wall_ns": 2707232089,
+            "exclusive_ns": 2707232089,
+            "max_wall_ns": 69976541
+          },
+          "reconcile_table_batch_visibility": {
+            "calls": 57,
+            "failures": 0,
+            "wall_ns": 3978345163,
+            "exclusive_ns": 3978345163,
+            "max_wall_ns": 139027544
+          },
+          "ack_obligations": {
+            "calls": 38,
+            "failures": 0,
+            "wall_ns": 2695586889,
+            "exclusive_ns": 2695586889,
+            "max_wall_ns": 395665669
+          },
+          "final_bronze_read_batch": {
+            "calls": 19,
+            "failures": 0,
+            "wall_ns": 3819786629,
+            "exclusive_ns": 3819786629,
+            "max_wall_ns": 323955414
+          },
+          "finalize_validity": {
+            "calls": 190,
+            "failures": 0,
+            "wall_ns": 836250144,
+            "exclusive_ns": 836250144,
+            "max_wall_ns": 41758638
+          },
+          "apply_accepted_batch": {
+            "calls": 19,
+            "failures": 0,
+            "wall_ns": 37548837485,
+            "exclusive_ns": 2117820033,
+            "max_wall_ns": 2669321213
+          }
+        }
+      },
+      "fault_code": "",
+      "fault_message": "",
+      "streams": []
+    },
+    "8096": {
+      "state": "READY",
+      "status": "READY",
+      "snapshot_at": "2026-12-19T11:24:45.114475+00:00",
+      "ready": true,
+      "foundation_ready": true,
+      "analytics_ready": true,
+      "analytics_job": {
+        "state": "WAITING_FOR_SILVER",
+        "run_id": "0d9d4495-4744-41d5-87f6-c44b6e2784a7",
+        "attempts": 0,
+        "reason": "NO_ACKNOWLEDGED_SOURCE_PREFIX"
+      },
+      "namespace": "live",
+      "source_namespace": "live",
+      "source_binding_id": "sha256:b91a15b4228c37939f67b2927c75ff8b6b78a24cb0dd537f76665edd3fa87ea5",
+      "cursors": {
+        "CHANGE": 51313,
+        "INVALIDATION": 0
+      },
+      "fault_status": {},
+      "metrics": {
+        "cpu_sec": 88.690993103,
+        "sqlite_bytes": 232357888,
+        "sqlite_wal_bytes": 4564992,
+        "disk_free_bytes": 20965875712,
+        "peak_rss_bytes": 126566400,
+        "process_disk_read_bytes": 26034176,
+        "process_disk_write_bytes": 10084352,
+        "promotion_pending_runs": 0,
+        "promotion_queue_oldest_sec": 0,
+        "open_work": 136,
+        "dirty_work": 0,
+        "retry_AUTHORITY_UNAVAILABLE": 3,
+        "startup_lane_calls": 4,
+        "startup_lane_wall_sec": 0.6870812550000007,
+        "startup_lane_backoff_skips": 1,
+        "discovery_lane_calls": 3352,
+        "discovery_lane_wall_sec": 46.546357177008446,
+        "invalidation_lane_calls": 3352,
+        "invalidation_lane_wall_sec": 1.2222881490011606,
+        "change_lane_calls": 3351,
+        "change_lane_wall_sec": 122.49866227899348,
+        "work_lane_calls": 3352,
+        "work_lane_wall_sec": 4.234851109998605,
+        "retry_SOURCE_LAG": 3,
+        "change_lane_backoff_skips": 1,
+        "change_acknowledged": 150,
+        "change_encoded_bytes": 3142253,
+        "change_backlog_rate_per_sec": 0.9550991177155242,
+        "invalidation_backlog_rate_per_sec": 0.0,
+        "change_ack_rate_per_sec": 4.775495588577622,
+        "invalidation_ack_rate_per_sec": 0.0,
+        "startup_recovery_sec": {
+          "samples": 1,
+          "max": 4.3239870190000005,
+          "p50": 4.3239870190000005,
+          "p95": 4.3239870190000005,
+          "p99": 4.3239870190000005
+        },
+        "change_page_read_verify_sec": {
+          "samples": 2048,
+          "max": 5.405620052999893,
+          "p50": 0.02262401600000885,
+          "p95": 0.03932277600006273,
+          "p99": 0.052545732999988104
+        },
+        "window_promotion_sec": {
+          "samples": 2048,
+          "max": 0.011813425999662286,
+          "p50": 0.0003702969997902983,
+          "p95": 0.000757837000037398,
+          "p99": 0.001827247000164789
+        },
+        "ack_transaction_sec": {
+          "samples": 9,
+          "max": 0.6907663450001564,
+          "p50": 0.2403925049998179,
+          "p95": 0.6907663450001564,
+          "p99": 0.6907663450001564
+        },
+        "change_page_to_durable_sec": {
+          "samples": 9,
+          "max": 5.6490597179999895,
+          "p50": 4.154864941000142,
+          "p95": 5.6490597179999895,
+          "p99": 5.6490597179999895
+        },
+        "source_to_gold_durable_sec": {
+          "samples": 150,
+          "max": 3436.2280859947205,
+          "p50": 3410.0756316184998,
+          "p95": 3433.8242523670197,
+          "p99": 3436.2280859947205
+        },
+        "change_iteration_commit_sec": {
+          "samples": 9,
+          "max": 5.6491416429998935,
+          "p50": 4.155127982000067,
+          "p95": 5.6491416429998935,
+          "p99": 5.6491416429998935
+        }
+      },
+      "progress": {
+        "bronze_change": 51417,
+        "bronze_invalidation": 0,
+        "silver_change": 51323,
+        "silver_invalidation": 0,
+        "gold_change": 51313,
+        "gold_invalidation": 0,
+        "change_backlog": 10,
+        "invalidation_backlog": 0
+      }
+    },
+    "8094": {
+      "selectedRunId": "0d9d4495-4744-41d5-87f6-c44b6e2784a7",
+      "selectedGeneration": 70,
+      "selectedStatus": "COMPLETE",
+      "selectedRuntimeLiveness": "COMPLETED",
+      "selectedLastHeartbeatAt": "2026-12-19T10:53:11.957492Z",
+      "selectedTerminatedAt": "2026-12-19T10:53:17.984109Z",
+      "selectedTerminationReason": "NATURAL_COMPLETION",
+      "reconciledGeneration": 70,
+      "reconciliationStatus": "READY",
+      "projectionReady": true,
+      "fault": null
+    }
+  },
+  "containers": {
+    "/do_an_tttn_v0-de-kafka-raw-v1-1": {
+      "id": "54f07c37acf6cfe7cc53433b079ef0e667cda21e38d30461ac3909477a5d0fed",
+      "started_at": "2026-12-19T11:23:31.115088011Z",
+      "restarts": 0,
+      "status": "healthy",
+      "image": "sha256:d410a110bfdfc4019db73c460f0840c277e3e0d246ce7229e76e8510f76edc6a"
+    },
+    "/smart-traffic-kafka": {
+      "id": "314fa6010475917b6c8d615d93e14688ace5fa1770ba7846ed7caba361f81afc",
+      "started_at": "2026-12-19T10:25:44.885655262Z",
+      "restarts": 0,
+      "status": "healthy",
+      "image": "sha256:1756e53f57e1c70531e632b1405b0a820dabdf449c9abeed911cb1c436b0c074"
+    },
+    "/orion-projector-v1": {
+      "id": "6915e79a5b216876a616d46e93ff85584a10a23784197ae053cdbe26e7185797",
+      "started_at": "2026-12-19T10:25:44.882148871Z",
+      "restarts": 0,
+      "status": "healthy",
+      "image": "sha256:4979ac32827e7899f2e28a9e69760e63231cecf1756d4114f8f9ed02b64b44dd"
+    },
+    "/do_an_tttn_v0-de-bronze-v1-1": {
+      "id": "b17f6a9eb9422ceb72b54ff0b625e9e5cb89adaa849b3663141d6997d99c73b8",
+      "started_at": "2026-12-19T10:25:49.129609609Z",
+      "restarts": 1,
+      "status": "healthy",
+      "image": "sha256:486469a9c443a2f82360b55ae32bb9639d8a5f4a44f4c9924f787c721843a11f"
+    },
+    "/de-silver-processor": {
+      "id": "d54eea107419ca8c17277c48bda66c7f65e68314b899b9e98686cf48e76d307b",
+      "started_at": "2026-12-19T10:25:44.880067269Z",
+      "restarts": 0,
+      "status": "healthy",
+      "image": "sha256:5df7733778f2f865e918823220353e07b43d55d71fd50496766e2b5c0bee0c1c"
+    },
+    "/de-gold-runtime": {
+      "id": "5d9e5bd9f9272b9878e8887fa4e5aedfe3df9b6cca2ecf7abc1db8e06e883f41",
+      "started_at": "2026-12-19T10:25:44.876941014Z",
+      "restarts": 0,
+      "status": "healthy",
+      "image": "sha256:ab338386d03d96eb59aca45a1440eb9eddf0e37b67dc8d997b9aaae7d868f5bd"
+    },
+    "/de-clickhouse": {
+      "id": "4ee0275d1c11a1899fca56435ca57e8d7f389adea730f51512b82a64c0e65f76",
+      "started_at": "2026-12-19T10:25:44.884250498Z",
+      "restarts": 0,
+      "status": "healthy",
+      "image": "sha256:cd3b547d16ce8ab9e122ff96fe3379564535b85d5d9a7ab8237dd8b65e964b4b"
+    }
+  },
+  "raw_progress": [
+    [
+      "traffic.observations.v1",
+      0,
+      "mtX8XigISr6SEIHzSKm04g",
+      17924,
+      17924
+    ],
+    [
+      "traffic.observations.v1",
+      1,
+      "mtX8XigISr6SEIHzSKm04g",
+      18224,
+      18224
+    ],
+    [
+      "traffic.observations.v1",
+      2,
+      "mtX8XigISr6SEIHzSKm04g",
+      17167,
+      17167
+    ]
+  ],
+  "boundaries": [
+    [
+      "traffic.observations.v1",
+      0,
+      "mtX8XigISr6SEIHzSKm04g",
+      3,
+      "2026-11-29T13:28:13.621253+00:00"
+    ],
+    [
+      "traffic.observations.v1",
+      1,
+      "mtX8XigISr6SEIHzSKm04g",
+      240,
+      "2026-11-29T13:28:13.621519+00:00"
+    ],
+    [
+      "traffic.observations.v1",
+      2,
+      "mtX8XigISr6SEIHzSKm04g",
+      374,
+      "2026-11-29T13:28:13.621537+00:00"
+    ]
+  ],
+  "raw_states": [
+    [
+      "COMMITTED",
+      52698
+    ]
+  ],
+  "integrity_faults": [],
+  "bronze_run": [
+    [
+      "ACCEPTED",
+      303,
+      0.01,
+      91.04
+    ]
+  ],
+  "silver_run": [
+    [
+      "PENDING",
+      10,
+      63.04,
+      66.04
+    ],
+    [
+      "VALID",
+      190,
+      0.01,
+      63.04
+    ]
+  ],
+  "outbox_run": [
+    [
+      "ACKED",
+      2103
+    ]
+  ]
+}

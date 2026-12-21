@@ -1,52 +1,70 @@
-# System architecture
+# System architecture for the V1 local stack
 
-## Architecture rule
+Reviewed against the working tree on 2026-12-17. Startup is defined by [Taskfile.yaml](../../Taskfile.yaml) and [docker-compose.yml](../../docker-compose.yml).
 
-Kafka is the only production transport for both realtime projection and historical ingestion.
+## End-to-end flow
 
-```text
-SUMO / TraCI
-    |
-    v
-Durable Outbox
-    |
-    v
-Kafka: traffic.entity-events.v2
-    |-- Projector --> Production Orion --> Server --> Dashboard
-    `-- Raw Consumer --> Raw v2 / Quarantine --> Bronze
+```mermaid
+flowchart TD
+    SUMO[SUMO and TraCI] --> CAPTURE[Canonical sampling and measurement capture]
+    CAPTURE --> OUTBOX[Durable SQLite V1 outbox]
+    OUTBOX --> KAFKA[Kafka traffic.observations.v1]
+    KAFKA --> PROJECTOR[V1 Projector]
+    PROJECTOR --> ORION[Orion current context]
+    ORION --> SPRING[Spring APIs]
+    KAFKA --> RAW[Raw V1 ledger and ClickHouse]
+    RAW --> BRONZE[Bronze V1 semantic history]
+    BRONZE --> SILVER[Silver validity and measurement facts]
+    SILVER --> GOLD[Gold analytics and publication barrier]
+    GOLD --> SPRING
+    SPRING --> UI[React Dashboard]
+    UI --> CONTROL[Spring reverse control]
+    CONTROL --> PYTHON[Python Control API and command drain]
+    PYTHON --> SUMO
+    SUMO --> STREAM[Direct live telemetry and RL status]
+    STREAM --> PROXY[Vite live / ws / rl proxy in development]
+    PROXY --> UI
 ```
 
-SUMO must not write directly to Orion. The Projector is the only owner allowed to project Kafka entity events into Production Orion. Raw Consumer is the only owner allowed to classify Kafka records into Raw v2 or quarantine. Bronze reads Raw v2 and quarantine; it does not consume Kafka directly.
+## Components and authority
 
-## Components
+| Component | Responsibility | Authoritative state |
+|---|---|---|
+| SUMO/TraCI | Advance traffic and apply signal/scenario commands | Simulation clock, network and vehicle state |
+| Canonical observation capture | Capture an internally consistent sampling cycle and source measurements | Run identity, archived topology and captured values |
+| V1 outbox | Freeze, persist and retry the same serialized event | SQLite rows and delivery status |
+| Kafka | Transport observations independently to consumers | Topic identity and partition offsets |
+| V1 Projector | Project coherent current-run observations into Orion | Projector SQLite state plus verified run archive/registry |
+| Orion | Serve current NGSI-LD entities | Current projected context |
+| Raw V1 | Retain transport bytes, lineage and classification before commit | Raw SQLite ledger and ClickHouse Raw/quarantine |
+| Bronze V1 | Resolve semantic identities, duplicates and conflicts | Bronze checkpoint, observations and change/invalidation journals |
+| Silver | Build valid source measurements and lifecycle-aware analytical inputs | Silver checkpoint, journals, facts and source validity |
+| Gold | Materialize metrics and publish a validated result revision | Gold checkpoint plus append-only rows/publications and signature views |
+| Spring | Session authentication, application APIs, analytics and reverse control | PostgreSQL users/application state, upstream observations and published Gold |
+| React | Present observations, evidence and supported commands | API responses with explicit freshness, publication and quality |
 
-| Component | Responsibility | Authoritative input | Output |
-|---|---|---|---|
-| SUMO/TraCI | Produce simulation entities | Simulation state | Durable outbox records |
-| Durable Outbox | Persist before publish and deliver at least once | Entity event | Kafka record |
-| Kafka | Durable transport and offset identity | Event Contract 2.0.0 | Independent consumer streams |
-| Projector | Maintain current context | Kafka | Production Orion entities |
-| Production Orion | Current NGSI-LD state | Projector | Server reads |
-| Raw Consumer | Preserve and classify history | Kafka | Raw v2 or quarantine |
-| Bronze Processor | Normalize historical records | Raw v2 and quarantine | Bronze tables and checkpoint |
-| Server | Expose application and realtime APIs | Production Orion | Dashboard API |
-| Dashboard | Present application state | Server API | User interface |
+`traffic.observations.v1` carries `IntersectionObservation` envelopes with schemaVersion 1. V1 is the observation generation name. It is independent of the retained NGSI-LD entity contract version and the old Kafka Entity Event 2.0.0 contract.
 
-## Data authority
+## Realtime and historical analysis
 
-- Realtime current-state authority: Production Orion, populated only by Projector.
-- Historical delivery identity: Kafka `(topic, partition, offset)`.
-- Historical persisted authority: exactly one Raw v2 or quarantine classification per Kafka record.
-- Normalized historical authority: Bronze tables plus their checkpoint.
-- User-facing access: Dashboard reads Server APIs, not Orion, Kafka or ClickHouse directly.
+Realtime follows Projector to Orion and Spring. Gold uses the Raw/Bronze/Silver branch and does not read Orion as its analytical source. Sensor-derived fields in realtime observations and source measurement-based Gold KPIs may have different scopes and definitions. Preserve their declared units and quality.
 
-## Failure boundaries
+The Dashboard's application HTTP requests and control mutations use Spring. Development Vite additionally proxies `/live` and `/ws` to TraCI telemetry and `/rl` to read-only agent status on 9090. This implemented telemetry path is distinct from Spring reverse-control mutations. The browser does not query Kafka or ClickHouse directly.
 
-- A Projector or Orion failure must not stop Raw ingestion.
-- A Raw or ClickHouse failure must not stop realtime projection.
-- Consumers commit only work they have durably applied according to their own checkpoint rules.
-- Kafka delivery is at least once; consumers must be idempotent.
+## Adaptive control
 
-## Rollback Assets
+The Python runtime loads compatible checkpoints and executes masked Double DQN inference through TraCI. Five configured agents share one simulation and exchange link-specific messages through an in-memory bus. Each has 73 inputs and two actions. Training, live inference and scientific evaluation are different workflows. See the [AI specification](../../AI_Control_Traffic_Light/TRAINING_OVERVIEW.md).
 
-Webhook, Orion subscription, Raw v1 and non-default migration configuration are Rollback Assets. They are not part of the default runtime.
+## Lifecycle and publication
+
+A run owns an immutable manifest, archived topology, generation and registry identity. Normal shutdown may produce COMPLETE or STOPPED. Interrupted execution may remain INCOMPLETE. Current-run selection and archived analytical-run selection have different purposes.
+
+With TCCS measurements enabled, Gold can publish acknowledged provisional operational prefixes. OFFICIAL evaluation requires its declared final interval and completeness. A successful comparison additionally checks both publications, source/result signatures, modes, seeds, network, demand, route provenance, measurement settings and cutoff. Neither an HTTP 200 nor a PUBLISHED prefix alone proves comparison readiness.
+
+## Failure and preservation boundaries
+
+Consumers persist their durable obligations before advancing the applicable offset or journal cursor. Delivery may repeat, so duplicates and conflicts are explicit. Missing archives or dependencies can produce unavailable/degraded states. Keep Kafka offsets, ledgers, checkpoints, manifests and data volumes when diagnosing failures.
+
+The local stack uses one Kafka broker with replication factor 1. Resource and concurrency limits bound the shared ClickHouse workload. This topology describes a local demonstration and experiment environment without a high-availability claim.
+
+[Runtime identities and migrations](FINAL_RUNTIME_MANIFEST.md) document the deployed source selections. V2 workers remain under explicit legacy profiles.

@@ -511,32 +511,35 @@ class GoldClickHouseRepository:
         self.write_analytics_rows(run, result, [row])
 
     def write_analytics_rows(self, run, result, rows):
-        """Reconcile one materializer batch before inserting any missing rows."""
+        """Persist bounded batches, verifying immutable identities on retries."""
         from de.silver.analytics import digest
         from contracts.traffic_observation import canonical_json
-
-        pending = {}
-        for row in rows:
-            row_id = digest([row[k] for k in ("grain", "scope_id", "window_start", "window_end", "purpose")])
-            payload = (digest(row), canonical_json(row))
-            if pending.setdefault(row_id, payload) != payload:
-                raise IdentityConflictError("deterministic Gold result contains divergent row")
-        if not pending:
-            return
-        existing = self.client.query(
-            f"SELECT DISTINCT row_id,row_hash,row_payload_json FROM {self.database}.gold_analytics_rows_v1 "
-            "WHERE simulation_run_id={run:String} AND result_id={result:String} "
-            "AND row_id IN {ids:Array(String)} LIMIT {limit:UInt64}",
-            parameters=dict(run=run, result=result, ids=list(pending), limit=len(pending) + 1)).result_rows
-        for row_id, row_hash, body in existing:
-            if pending.pop(_cell(row_id), None) != (_cell(row_hash), _cell(body)):
-                raise IdentityConflictError("deterministic Gold result contains divergent row")
-        if not pending:
-            return
-        self.client.insert(f"{self.database}.gold_analytics_rows_v1",
-            [[run, result, row_id, *payload] for row_id, payload in pending.items()],
-            column_names=["simulation_run_id", "result_id", "row_id", "row_hash", "row_payload_json"],
-            settings={"async_insert": 0, "wait_end_of_query": 1})
+        iterator = iter(rows)
+        from itertools import islice
+        while batch := list(islice(iterator, 128)):
+            expected = {}
+            for row in batch:
+                row_id = digest([row[k] for k in ("grain", "scope_id", "window_start", "window_end", "purpose")])
+                value = (digest(row), canonical_json(row))
+                if row_id in expected and expected[row_id] != value:
+                    raise IdentityConflictError("deterministic Gold result contains divergent row")
+                expected[row_id] = value
+            existing = self.client.query(
+                f"SELECT DISTINCT row_id,row_hash,row_payload_json FROM {self.database}.gold_analytics_rows_v1 "
+                "WHERE simulation_run_id={run:String} AND result_id={result:String} "
+                "AND row_id IN {ids:Array(String)}",
+                parameters=dict(run=run, result=result, ids=list(expected))).result_rows
+            found = set()
+            for row_id, row_hash, body in existing:
+                row_id = _cell(row_id)
+                if expected[row_id] != (_cell(row_hash), _cell(body)):
+                    raise IdentityConflictError("deterministic Gold result contains divergent row")
+                found.add(row_id)
+            pending = [[run, result, row_id, *value] for row_id, value in expected.items() if row_id not in found]
+            if pending:
+                self.client.insert(f"{self.database}.gold_analytics_rows_v1", pending,
+                    column_names=["simulation_run_id", "result_id", "row_id", "row_hash", "row_payload_json"],
+                    settings={"async_insert": 0, "wait_end_of_query": 1})
 
     def publish_analytics(self, run, result, signature, expected_rows, *, through_batch=0, metadata=None):
         # Verify the entire logical row set through CH, not physical duplicate counts.

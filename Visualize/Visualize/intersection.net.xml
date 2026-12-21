@@ -1,14 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
-<!-- generated on 2026-11-25T21:18:28.326888+07:00 by Eclipse SUMO netedit 1.27.1
+<!-- generated on 2026-12-21T14:55:44.666355+07:00 by Eclipse SUMO netedit 1.27.1
 <neteditConfiguration xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://sumo.dlr.de/xsd/neteditConfiguration.xsd">
 
     <input>
-        <sumo-net-file value="D:\DO_AN_TTTN_v0\Visualize\Visualize\intersection.net.xml"/>
+        <sumocfg-file value="D:\DATN\SDM\Smart_Data_Models\Visualize\Visualize\intersection.sumocfg"/>
+        <additional-files value="D:\DATN\SDM\Smart_Data_Models\Visualize\Visualize\detectors.add.xml"/>
+        <route-files value="D:\DATN\SDM\Smart_Data_Models\Visualize\Visualize\intersection.rou.xml"/>
+        <sumo-net-file value="D:\DATN\SDM\Smart_Data_Models\Visualize\Visualize\intersection.net.xml"/>
     </input>
 
     <output>
-        <output-file value="D:\DO_AN_TTTN_v0\Visualize\Visualize\intersection.net.xml"/>
+        <output-file value="D:\DATN\SDM\Smart_Data_Models\Visualize\Visualize\intersection.net.xml"/>
     </output>
 
     <processing>
@@ -2040,12 +2043,6 @@
         <lane id="725104583_0" index="0" disallow="tram rail_urban rail rail_electric rail_fast ship container cable_car subway aircraft wheelchair scooter drone" speed="13.89" length="164.51" shape="335.34,153.28 223.15,32.97"/>
     </edge>
 
-    <tlLogic id="10725627685" type="static" programID="0" offset="0">
-        <phase duration="41" state="GGGGrrr"/>
-        <phase duration="4"  state="yyyyrrr"/>
-        <phase duration="41" state="rrrrGGG"/>
-        <phase duration="4"  state="rrrryyy"/>
-    </tlLogic>
     <tlLogic id="12482698514" type="static" programID="0" offset="0">
         <phase duration="80" state="G"/>
         <phase duration="5"  state="y"/>
@@ -2222,7 +2219,7 @@
     <junction id="10725453045" type="priority" x="561.74" y="428.56" incLanes="1153199122#1_0" intLanes=":10725453045_0_0" shape="561.74,428.56 559.52,426.26 561.74,428.56">
         <request index="0" response="0" foes="0" cont="0"/>
     </junction>
-    <junction id="10725627685" type="traffic_light" x="230.12" y="458.30" incLanes="408246393#5_0 408246393#5_1 408246393#5_2 1153224826_0" intLanes=":10725627685_0_0 :10725627685_0_1 :10725627685_0_2 :10725627685_3_0 :10725627685_4_0 :10725627685_4_1 :10725627685_6_0" shape="229.95,464.82 236.63,457.93 229.88,451.38 223.19,458.27 223.67,458.96 223.72,459.30 223.66,459.65 223.48,459.99 223.17,460.33 227.49,465.06 228.37,464.46 228.79,464.35 229.19,464.38 229.58,464.53">
+    <junction id="10725627685" type="priority" x="230.12" y="458.30" incLanes="408246393#5_0 408246393#5_1 408246393#5_2 1153224826_0" intLanes=":10725627685_0_0 :10725627685_0_1 :10725627685_0_2 :10725627685_3_0 :10725627685_4_0 :10725627685_4_1 :10725627685_6_0" shape="229.95,464.82 236.63,457.93 229.88,451.38 223.19,458.27 223.67,458.96 223.72,459.30 223.66,459.65 223.48,459.99 223.17,460.33 227.49,465.06 228.37,464.46 228.79,464.35 229.19,464.38 229.58,464.53">
         <request index="0" response="0000000" foes="0110000" cont="0"/>
         <request index="1" response="0000000" foes="0110000" cont="0"/>
         <request index="2" response="0000000" foes="0110000" cont="0"/>
@@ -3031,9 +3028,9 @@
     <connection from="1153199122#0" to="1232391506" fromLane="0" toLane="0" via=":11431751687_7_0" dir="l" state="="/>
     <connection from="1153199122#0" to="-1153199122#0" fromLane="0" toLane="0" via=":11431751687_8_0" dir="t" state="="/>
     <connection from="1153199122#1" to="-1153199122#1" fromLane="0" toLane="0" via=":10725453045_0_0" dir="t" state="M"/>
-    <connection from="1153224826" to="408246393#6" fromLane="0" toLane="1" via=":10725627685_4_0" tl="10725627685" linkIndex="4" dir="l" state="o"/>
-    <connection from="1153224826" to="408246393#6" fromLane="0" toLane="2" via=":10725627685_4_1" tl="10725627685" linkIndex="5" dir="l" state="o"/>
-    <connection from="1153224826" to="-1153224826" fromLane="0" toLane="0" via=":10725627685_6_0" tl="10725627685" linkIndex="6" dir="t" state="o"/>
+    <connection from="1153224826" to="408246393#6" fromLane="0" toLane="1" via=":10725627685_4_0" dir="l" state="m"/>
+    <connection from="1153224826" to="408246393#6" fromLane="0" toLane="2" via=":10725627685_4_1" dir="l" state="m"/>
+    <connection from="1153224826" to="-1153224826" fromLane="0" toLane="0" via=":10725627685_6_0" dir="t" state="m"/>
     <connection from="1179966753#0" to="1179966753#1" fromLane="0" toLane="0" via=":14203086109_0_0" dir="s" state="M"/>
     <connection from="1179966753#1" to="1179966753#2" fromLane="0" toLane="0" via=":1998235250_0_0" dir="s" state="M"/>
     <connection from="1179966753#2" to="1179966753#3" fromLane="0" toLane="0" via=":5778300422_0_0" tl="5778300422" linkIndex="0" dir="s" state="O"/>
@@ -3174,10 +3171,10 @@
     <connection from="408246393#4" to="408246393#5" fromLane="0" toLane="0" via=":5778300423_3_0" dir="s" state="M"/>
     <connection from="408246393#4" to="408246393#5" fromLane="1" toLane="1" via=":5778300423_3_1" dir="s" state="M"/>
     <connection from="408246393#4" to="408246393#5" fromLane="2" toLane="2" via=":5778300423_3_2" dir="s" state="M"/>
-    <connection from="408246393#5" to="408246393#6" fromLane="0" toLane="0" via=":10725627685_0_0" tl="10725627685" linkIndex="0" dir="s" state="O"/>
-    <connection from="408246393#5" to="408246393#6" fromLane="1" toLane="1" via=":10725627685_0_1" tl="10725627685" linkIndex="1" dir="s" state="O"/>
-    <connection from="408246393#5" to="408246393#6" fromLane="2" toLane="2" via=":10725627685_0_2" tl="10725627685" linkIndex="2" dir="s" state="O"/>
-    <connection from="408246393#5" to="-1153224826" fromLane="2" toLane="0" via=":10725627685_3_0" tl="10725627685" linkIndex="3" dir="l" state="O"/>
+    <connection from="408246393#5" to="408246393#6" fromLane="0" toLane="0" via=":10725627685_0_0" dir="s" state="M"/>
+    <connection from="408246393#5" to="408246393#6" fromLane="1" toLane="1" via=":10725627685_0_1" dir="s" state="M"/>
+    <connection from="408246393#5" to="408246393#6" fromLane="2" toLane="2" via=":10725627685_0_2" dir="s" state="M"/>
+    <connection from="408246393#5" to="-1153224826" fromLane="2" toLane="0" via=":10725627685_3_0" dir="l" state="M"/>
     <connection from="408246393#6" to="694973742#0" fromLane="0" toLane="0" via=":411926415_3_0" tl="411926415" linkIndex="3" dir="r" state="O"/>
     <connection from="408246393#6" to="408246393#7" fromLane="0" toLane="0" via=":411926415_4_0" tl="411926415" linkIndex="4" dir="s" state="O"/>
     <connection from="408246393#6" to="408246393#7" fromLane="1" toLane="1" via=":411926415_4_1" tl="411926415" linkIndex="5" dir="s" state="O"/>

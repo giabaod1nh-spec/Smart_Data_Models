@@ -1,0 +1,5 @@
+<clickhouse>
+    <!-- WSL has 7.61 GiB shared with Kafka and the other pipeline services. -->
+    <max_server_memory_usage>3221225472</max_server_memory_usage>
+    <max_concurrent_queries>8</max_concurrent_queries>
+</clickhouse>

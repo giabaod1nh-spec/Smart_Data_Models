@@ -1,5 +1,7 @@
 # Phase 1 source review
 
+> Documentation scope reviewed 2026-12-17. Historical initial V1 implementation review. Findings and future-tense phase statements below apply to that review stage. Current runtime selection is documented in [the V1 integration specification](../../docs/shared/V1_INTEGRATION_COMPLETION.md).
+
 - `traffic_observation.py` previously copied the entire internal snapshot into
   the wire payload, generated `capturedAt` at builder time, and checked only a
   subset of metrics. The envelope had no per-node `scenarioId` or full catalog
