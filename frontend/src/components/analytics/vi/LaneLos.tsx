@@ -3,7 +3,9 @@ import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { httpClient } from '@/api/httpClient'
 import { Panel, PanelHeader } from '@/components/operations/OperationalUI'
-import { arms } from '@/utils/roadReadings'
+import { useResearchDataset } from '@/api/researchApi'
+import { delay, grade, grades, value } from './trafficRange'
+import { arms, levels } from '@/utils/roadReadings'
 import './laneLos.css'
 
 type Grade = { los: string | null; delay: number | null; reasons: string[]; floor: boolean; fit: boolean; g14: boolean }
@@ -59,12 +61,65 @@ function LaneTable({lanes}:{lanes:Lane[]}) {
     <td>{note(l)}</td></tr>)}</tbody></table></div>
 }
 
-export function RoadLos({period,lanes}:{period:Period;lanes:Lane[]}) {
-  const grade = worst(lanes)
-  return <section className="lane-los">
-    <strong>LOS hướng vào · {grade?.los ?? '—'} · {span(period)}</strong>
-    <p>{lanes.filter(l=>l.los).length}/{lanes.length} làn có kết quả · Ước tính sau khi kết thúc lượt. Chỉ xếp hướng khi đủ các làn.</p>
-    <LaneTable lanes={lanes}/>
+type RoadPeriod = Period & {measured?:Record<string,number|undefined>}
+export function useRoadPeriods(id:string|undefined,node:string,time?:number|null) {
+  const run=useLaneRun(id)
+  const gold=useResearchDataset(id??'', 'directions', {purpose:'OPERATIONAL_60',intersectionId:node},
+    !!id && !run && time!=null && time>=60)
+  if(run) {
+    const minutes=run.windows.filter(w=>w.end-w.start===60)
+    return {periods:minutes.length?minutes:[run.all],run}
+  }
+  const parts=new Map<number,RoadPeriod>()
+  if(id && gold.data?.publication.runId===id) for(const row of gold.data.items){
+    if(!row.scopeId.startsWith(node+'/') || row.endTime-row.startTime!==60 || row.endTime>(time??0))continue
+    const part:RoadPeriod=parts.get(row.startTime)??{start:row.startTime,end:row.endTime,lanes:[],measured:{}}
+    part.measured![row.scopeId]=value(row,delay)
+    parts.set(row.startTime,part)
+  }
+  return {periods:[...parts.values()].sort((a,b)=>a.start-b.start),run}
+}
+
+function roadStatus(w:RoadPeriod,key:string) {
+  const lanes=w.lanes.filter(l=>arm(l)===key)
+  const seconds=w.measured ? w.measured[key] : worst(lanes)?.delay
+  const letter=grades[grade(seconds??undefined)]
+  const title=levels[letter as keyof typeof levels]??'Chưa đủ dữ liệu'
+  return {lanes,seconds,letter,title,color:colors[letter]??'#95a7b8'}
+}
+
+export function RoadBadge({period,scope}:{period:RoadPeriod;scope:string}) {
+  const {letter,title,color}=roadStatus(period,scope)
+  return <strong style={{color}}>{letter} · {title}</strong>
+}
+
+export function RoadLos({periods,period,scope,select,historical}:{
+  periods:RoadPeriod[];period:RoadPeriod;scope:string;select:(key:string)=>void;historical:boolean
+}) {
+  const [expanded,setExpanded]=useState(false)
+  const current=roadStatus(period,scope)
+  const latest=period===periods.at(-1)
+  return <section className="road-los" aria-label="Diễn biến mức phục vụ">
+    <div className="road-los-now">
+      <strong style={{color:current.color}}>LOS {current.letter} · {current.title}</strong>
+      {current.seconds!=null && <span>Trễ {fmt(current.seconds)} giây/xe</span>}
+    </div>
+    <div className="road-los-time">{historical?'Lịch sử':latest?'Kỳ cuối đã chốt':'Kỳ đang xem'} · {period.start}–{period.end} s · {period.measured?'Gold':'Ước tính SUMO'}</div>
+    <div className="road-los-strip" role="group" aria-label="Chọn khoảng thời gian mô phỏng">
+      {periods.map(w=>{
+        const {letter,title,color,seconds}=roadStatus(w,scope)
+        const label=w.start+'–'+w.end+' s · LOS '+letter+' · '+title+(seconds!=null?' · '+fmt(seconds)+' giây/xe':'')
+        return <button key={w.start} type="button" aria-label={label} title={label} aria-pressed={period===w}
+          onClick={()=>select(w===periods.at(-1)?'':w.start+'-'+w.end)} style={{color}}>
+          <b style={{background:color+'22'}}>{letter}</b>
+          <span>{seconds==null?'—':seconds.toLocaleString('vi-VN',{minimumFractionDigits:1,maximumFractionDigits:1})+' s'}</span>
+          <small>{w.start}–{w.end}s</small>
+        </button>
+      })}
+    </div>
+    {current.lanes.length>0 && <button type="button" className="road-los-more" aria-expanded={expanded}
+      onClick={()=>setExpanded(!expanded)}>{expanded?'Ẩn chi tiết':'Chi tiết'} {current.lanes.length} làn</button>}
+    {expanded && current.lanes.length>0 && <LaneTable lanes={current.lanes}/>}
   </section>
 }
 
@@ -109,7 +164,7 @@ export function LaneHeatmap({run,start,end}:{run:Run;start?:number;end?:number})
     <p>Chọn ô để xem các làn. Hướng lấy mức trễ cao nhất khi đủ tất cả làn. Dấu — cho biết thiếu dữ liệu. Phần Gold bên dưới giữ phạm vi và trạng thái công bố gốc.</p>
     {sample && <><strong>{road(sample)} · {span(detail)}</strong>
       <Link className="lane-link" to={'/intersections/'+encodeURIComponent('urn:ngsi-ld:Intersection:'+sample.node)+'?'+new URLSearchParams({
-        road:sample.node+'-'+sample.approach,losRun:run.id,losPeriod:detail===run.all?'':detail.start+'-'+detail.end,
+        road:sample.node+'-'+sample.approach,losRun:run.id,losPeriod:detail===run.all?'all':detail.start+'-'+detail.end,
       })}>Xem đoạn đường tại giao lộ {sample.node} →</Link>
       <LaneTable lanes={detail.lanes.filter(l=>arm(l)===arm(sample))}/></>}
   </div></Panel>

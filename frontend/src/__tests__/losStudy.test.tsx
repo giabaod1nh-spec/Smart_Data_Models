@@ -15,7 +15,7 @@ function Heat({id}:{id:string}){
 }
 function show(id:string, road=false){
   const client = new QueryClient()
-  render(<MemoryRouter><QueryClientProvider client={client}>
+  render(<MemoryRouter initialEntries={['/?road=A-West']}><QueryClientProvider client={client}>
     {road ? <ApproachMonitoringTable node="A" run={id} rows={[]} loading={false}/> : <Heat id={id}/>}
   </QueryClientProvider></MemoryRouter>)
 }
@@ -48,8 +48,13 @@ it.runIf(import.meta.env.VITE_LOS23_INTEGRATION==='1')('renders Spring window da
   expect(table.getAllByRole('button')).toHaveLength(23*4)
   cleanup()
   show(id,true)
-  expect(await screen.findByText(/LOS hướng vào/)).toBeTruthy()
-  expect(screen.getByText('Làn SUMO')).toBeTruthy()
-  fireEvent.change(screen.getByLabelText(/Kỳ đo LOS/),{target:{value:'60-120'}})
-  expect(screen.getByText(/LOS hướng vào.*60–120/)).toBeTruthy()
+  const section=within(await screen.findByRole('region',{name:'Diễn biến mức phục vụ'}))
+  expect(section.getByText(/Kỳ cuối đã chốt · 360–420 s/)).toBeTruthy()
+  expect(section.getAllByRole('button',{name:/s · LOS/})).toHaveLength(7)
+  expect(section.getByText('LOS A · Thông thoáng')).toBeTruthy()
+  expect(section.queryByRole('table')).toBeNull()
+  fireEvent.click(section.getByRole('button',{name:/^60–120 s · LOS/}))
+  expect(section.getByText(/Kỳ đang xem · 60–120 s/)).toBeTruthy()
+  fireEvent.click(section.getByText('Chi tiết 1 làn'))
+  expect(section.getByText('35114553#3_0')).toBeTruthy()
 })

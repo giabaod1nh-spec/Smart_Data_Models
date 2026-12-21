@@ -1,4 +1,4 @@
-import {RoadLos,useLaneRun,worst} from '@/components/analytics/vi/LaneLos'
+import {RoadLos,RoadBadge,useRoadPeriods} from '@/components/analytics/vi/LaneLos'
 import {RoadMetrics} from './RoadMetrics'
 import {movingCount,previewReading} from '@/utils/roadMetrics'
 import type {LiveFrame} from '@/types/liveTraffic'
@@ -18,11 +18,11 @@ export function ApproachMonitoringTable({node,rows,loading,time,run,previewFrame
 }){
   const [params]=useSearchParams()
   const historical=params.get('losRun')
-  const los=useLaneRun(previewFrame ? undefined : historical || run)
+  const {periods,run:los}=useRoadPeriods(previewFrame||previewColors ? undefined : historical || run,node,historical?null:time)
   const [interval,setIntervalKey]=useState(params.get('losPeriod')??'')
-  useEffect(()=>setIntervalKey(params.get('losPeriod')??''),[params,run])
-  const period=los?.windows.find(w=>w.start+'-'+w.end===interval)??los?.all
-  const lanesFor=(key?:string)=>period?.lanes.filter(l=>l.node===node&&l.approach===key)??[]
+  const requested=params.get('losPeriod')??''
+  useEffect(()=>setIntervalKey(requested),[requested,run,historical])
+  const period=(interval==='all'?los?.all:(los?.windows??periods).find(w=>w.start+'-'+w.end===interval))??periods.at(-1)
   const panel=useRef<HTMLDivElement>(null)
   const fromMap=params.get('from')==='operations'||!!historical
   useEffect(()=>{
@@ -59,18 +59,14 @@ export function ApproachMonitoringTable({node,rows,loading,time,run,previewFrame
   return <div ref={panel} style={{scrollMarginTop:80,minWidth:0}}><DetailSection className="road-monitor" title="Đèn tín hiệu, vận tốc và mật độ theo đoạn đường"
     description="Chọn một đoạn trên bản đồ hoặc tên đường trong bảng. Nét xanh sáng là hướng đang chọn. Chấm tròn là đèn của từng hướng."
     action={<span className="id-caption">{source}</span>}>
-    {selected&&<RoadFocus roads={roads} selected={selected} link={link} source={source} stale={stale&&finiteNumber(time)}/>}
+    {selected&&<RoadFocus roads={roads} selected={selected} link={link} source={source} stale={stale&&finiteNumber(time)}>
+      {period?<RoadLos key={selected.id} periods={periods} period={period} scope={node+'/'+selected.key}
+         historical={!!historical} select={setIntervalKey}/>:run&&!previewFrame&&!previewColors&&<p>LOS · Chưa có kỳ đo đủ dữ liệu</p>}
+    </RoadFocus>}
     {selected&&<RoadMetrics road={selected} queue={finiteNumber(queue)&&queue>=0?queue:undefined} run={run} time={time}/>}
     {historical&&<p className="id-partial-note">LOS theo lượt đã chọn · {historical}. Các cảm biến và đèn bên trên thuộc lượt vận hành hiện tại.
       <Link className="lane-link" to={'/analytics?run='+encodeURIComponent(historical)}>Quay lại Analytics</Link>
-      {!los&&' · Chưa có số liệu LOS của lượt này.'}</p>}
-    {los&&<label className="lane-period">Kỳ đo LOS
-      <select value={period===los.all?'':interval} onChange={e=>setIntervalKey(e.target.value)}>
-        <option value="">Toàn lượt · 0–{los.all.end} s</option>
-        {los.windows.map(w=><option key={w.start+'-'+w.end} value={w.start+'-'+w.end}>{w.start}–{w.end} s · {(w.end-w.start)/60} phút</option>)}
-      </select>
-    </label>}
-    {period&&selected&&lanesFor(selected.key).length>0&&<RoadLos period={period} lanes={lanesFor(selected.key)}/>}
+      {!period&&' · Chưa có số liệu LOS của lượt này.'}</p>}
     {!entries.length?<p className="id-empty">{loading?'Đang tải…':'Chưa có dữ liệu hướng vào.'}</p>:
     <table className="id-approach-table">
       <caption className="sr-only">Số đo theo từng hướng vào giao lộ</caption>
@@ -93,7 +89,7 @@ export function ApproachMonitoringTable({node,rows,loading,time,run,previewFrame
           <td data-label="Lưu lượng đến (PCU/h)"><DetailValue value={finiteNumber(sensor?.arrivalRatePcuPerSec)?sensor.arrivalRatePcuPerSec*3600:null}/></td>
           <td data-label="Hàng chờ (m)"><DetailValue value={sensor?.queueLength} decimals={1}/></td>
           <td data-label="Xe dừng"><DetailValue value={road?road.stopped:sensor?.waitingVehicleCount}/></td>
-          {period&&!historical&&<td data-label="LOS">{worst(lanesFor(road?.key))?.los??'—'}</td>}
+          {period&&!historical&&<td data-label="LOS"><RoadBadge period={period} scope={node+'/'+road?.key}/></td>}
           <td data-label="Đèn"><span className="approach-light" style={{color:signal.color}}>
             <i aria-hidden="true"/>{signal.label}
           </span></td>

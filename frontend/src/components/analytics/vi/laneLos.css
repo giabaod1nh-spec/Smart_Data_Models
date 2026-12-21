@@ -14,6 +14,19 @@
 .lane-scroll .lane-grid td {padding:3px}
 .lane-grid button {width:100%;min-width:65px;border-color:transparent;font-weight:700}
 .lane-grid button:hover,.lane-grid [aria-pressed=true] {border-color:currentColor}
-.lane-period {display:flex;align-items:center;gap:12px;font-size:13px;margin:12px 0}
-.lane-period select {background:#11212e;color:#dbeaf2;border:1px solid #365064;border-radius:6px;padding:7px}
 .lane-link {display:inline-block;margin-inline-start:12px;color:#7bd8f7;text-decoration:underline}
+.road-summary {min-width:0}
+.road-los {margin:12px 0;padding:12px 0;border-block:1px solid var(--border);font-variant-numeric:tabular-nums}
+.road-los-now {display:flex;align-items:baseline;gap:4px 12px;flex-wrap:wrap}
+.road-los-now strong {font-size:18px;line-height:1.3}
+.road-los-now span {font-size:13px}
+.road-los-time,.road-los-more {color:var(--text-secondary);font-size:12px;margin-top:5px}
+.road-los-strip {display:grid;grid-auto-flow:column;grid-auto-columns:minmax(66px,1fr);gap:4px;overflow-x:auto;padding-block:9px 3px}
+.road-los-strip button {cursor:pointer;min-width:0;background:none;border:0;padding:0;font:inherit}
+.road-los-strip b {display:block;line-height:28px;border:1px solid transparent;border-radius:5px}
+.road-los-strip button:is(:hover,[aria-pressed=true]) b {border-color:currentColor}
+.road-los-strip button[aria-pressed=true] small {color:var(--text-primary)}
+.road-los-strip button small {font-size:10px;white-space:nowrap}
+.road-los-more {cursor:pointer;width:fit-content;background:none;border:0;padding:4px 0;text-decoration:underline}
+.road-los .lane-scroll {font-size:12px}
+.road-los-strip button span {display:block;font-size:12px;margin-top:4px;color:var(--text-primary)}

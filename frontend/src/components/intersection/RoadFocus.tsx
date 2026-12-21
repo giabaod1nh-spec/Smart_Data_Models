@@ -1,4 +1,4 @@
-import {useMemo} from 'react'
+import {useMemo,type ReactNode} from 'react'
 import {Link} from 'react-router-dom'
 import {getBundledNetwork} from '@/utils/liveNetworkGeometry'
 import type {SignalRoad} from '@/utils/approachSignals'
@@ -6,8 +6,8 @@ import {laneDensity} from '@/utils/roadReadings'
 import {numberVi as fmt, TRAFFIC_LOCATIONS} from '@/utils/trafficPresentation'
 import {roadInfo,useMapInspector} from '@/components/operations/MapInspector'
 
-export function RoadFocus({roads,selected,link,source,stale}:{
-  roads:SignalRoad[]; selected:SignalRoad; stale:boolean; link:(id:string)=>string; source:string
+export function RoadFocus({roads,selected,link,source,stale,children}:{
+  children?:ReactNode; roads:SignalRoad[]; selected:SignalRoad; stale:boolean; link:(id:string)=>string; source:string
 }){
   const inspect=useMapInspector(roads.map(r=>{
     const info=roadInfo(r,link(r.id),source)
@@ -74,6 +74,7 @@ export function RoadFocus({roads,selected,link,source,stale}:{
       </div>
       {stale&&<p className="light-stale">Lần ghi nhận cuối · chưa có cập nhật mới</p>}
       <p>{selected.direction}</p>
+      {children}
       <dl>
         <div><dt>Vận tốc TB xe đang chạy</dt><dd>{fmt(selected.speed,1)} <small>km/h</small></dd></div>
         <div><dt>Mật độ</dt><dd>{fmt(laneDensity(selected,selected.count),1)} <small>xe/km/làn</small></dd></div>
