@@ -185,9 +185,13 @@ từ tệp quan sát SUMO, không sử dụng Kafka, Raw, Bronze, Silver hoặc 
 `task sumo` khởi động một tiến trình SUMO FIXED với phân bố mixed và tổng mục tiêu
 4.800 xe/h. V1 tiếp tục xuất quan sát qua Kafka. Cùng tiến trình ghi FCD, TLS, tuyến xe
 và tóm tắt theo bước vào thư mục los23 dưới mã lượt dùng chung của Docker.
-Sau khi SUMO kết thúc, launcher đọc các tệp đã đóng, tính bốn báo cáo và tự công bố
-với simulation_run_id. Không chạy thêm `task los23`. Chờ thông báo `Verified Gold LOS23`.
-Kết quả theo lượt chỉ có sau khi đo xong. Không lấy 23/23 của lượt khác thay thế.
+Cứ đủ 60 giây mô phỏng, bộ thu ghi nguyên tử minute-<giây>.json trong thư mục
+los23 của lượt. Gold đọc các mốc này từ thư mục chia sẻ, tính từng phút, 5 phút trượt
+và lũy kế rồi cập nhật một bản ghi progressive trong gold_los23_studies_v1.
+Sau khi đổi mã cần build lại de-gold-runtime và khởi động lại Spring, sau đó chạy
+một lượt mới. Các lượt cũ không có mốc đo sẽ không tự sinh kết quả từng phút.
+Không chạy thêm `task los23`. Khi lượt FIXED không đổi kịch bản kết thúc đủ chu kỳ,
+launcher còn tính báo cáo đối chứng cuối lượt. API ưu tiên báo cáo này nếu cùng mốc.
 
 Chọn lượt tại /analytics?run=<mã-lượt>. Heatmap tính từng phút và khoảng trượt
 5 phút từ các lần xe vào, ra, chuyển làn và hàng chờ hai đầu kỳ. Toàn lượt bao gồm
@@ -195,8 +199,24 @@ khởi động. Mức theo hướng là mức xấu nhất khi tất cả làn �
 Trong Intersection Details chọn đường để xem từng làn của lượt hiện tại.
 Nếu Raw dùng schema chưa hỗ trợ approach_time_loss_sec, launcher bỏ trường tùy chọn này
 trước khi tạo bản ghi V1. Không tự động sửa hay xóa các bản ghi đã cách ly.
-Trang kiểm tra Gold mỗi 10 giây. Muốn tính lại sau khi ClickHouse gián đoạn, từ thư mục
-gốc chạy `Visualize\.venv\Scripts\python.exe -B -m de.los23.live <đường-dẫn-thư-mục-lượt>`.
+Gold mặc định kiểm tra mỗi 10 giây thực. FE kiểm tra mỗi 3 giây khi đã có kết quả
+lũy kế. Gold thử lại nếu ClickHouse gián đoạn và đọc lại mốc khi khởi động lại.
 Dùng `task sumo-normal` để giữ cấu hình cũ, `task sumo-ai` cho ADAPTIVE.
-Đổi nhu cầu, đổi bộ điều khiển, lệch pha hoặc dừng giữa chu kỳ có thể chặn công bố.
-Không mặc định đủ 23 làn khi chưa có xe qua hoặc chưa đủ điều kiện.
+Thay đổi nhu cầu ở từng nút vẫn giữ các phút đã đo. Điều kiện hiển thị theo từng nút.
+Độ trễ dùng năng lực tham chiếu chưa hiệu chỉnh cho mưa, thi công hay sự cố.
+Khoảng điều khiển khác FIXED hoặc có tín hiệu lệch pha không được xếp mức tương ứng.
+Dừng giữa phút sẽ giữ các phút đã đóng.
+## LOS vận hành trên Analytics
+
+Giữ nguyên LOS23 gốc. Với làn thiếu mẫu nhưng có xe, Gold thử tính lại từ
+các bộ đếm gốc trong 120, 180 rồi 300 giây liên tiếp cùng điều kiện tại nút.
+Nếu vẫn thiếu kết quả, Gold có thể ước tính từ phần tăng timeLoss trên làn
+trong kỳ, chia cho số xe có mẫu hợp lệ, kể cả xe chưa qua vạch. Đây là chỉ báo
+vận hành. Thời gian ngoài khoảng đo và trước khi xe vào làn không được cộng.
+Làn không có nhu cầu chỉ hiện thông thoáng khi xác nhận trống liên tục,
+không có gián đoạn hay sự cố đóng làn. Trạng thái này không được tính như A.
+
+Heatmap, KPI, xếp hạng và chi tiết dùng cùng khoảng được chọn. Mức hướng là
+mức của làn có độ trễ lớn nhất trong các làn xếp được. Viền đứt chỉ ước tính
+hoặc kết quả một phần. Thời gian E/F dùng các phút không chồng lấn.
+Cần lượt chạy mới để thu bằng chứng làn trống và tổn thất từng xe.

@@ -55,7 +55,8 @@ def finish(run_dir):
     folder = run_dir / "los23"
     meta = json.loads((folder / "capture.json").read_text(encoding="utf8"))
     demand = json.loads((run_dir / "demand_research_final.json").read_text(encoding="utf8"))
-    if (meta["simulation_run_id"] != run_dir.name or demand["condition"] or
+    changed = bool(demand["condition"])
+    if (meta["simulation_run_id"] != run_dir.name or
             hashlib.sha256((folder / "demand-profile.json").read_bytes()).hexdigest() != meta["source_hash"]):
         raise ValueError("Changed run or traffic condition")
     events = run_dir / "runtime_events.jsonl"
@@ -66,9 +67,19 @@ def finish(run_dir):
                 if event["event_type"] == "demand_profile" or (
                     event["event_type"] == "control" and event.get("control_mode") != "FIXED"
                 ):
-                    raise ValueError("Demand or controller changed during mixed study")
+                    changed = True
+    # Operational estimates retain their own identity. Never certify a changed
+    # demand profile as the original controlled 4800 veh/h experiment.
+    if changed and (folder / "minute-60.json").is_file():
+        print("Scenario changed. Gold processes closed LOS23 minutes separately from controlled studies.")
+        return
+    if changed:
+        raise ValueError("Demand or controller changed during mixed study")
     ticks = sum(1 for _ in records(folder / "observed-summary.xml", "step"))
     cycles, remainder = divmod(ticks, round(60 / meta["step"]))
+    if cycles and remainder and (folder / f"minute-{cycles*60}.json").is_file():
+        print(f"Gold processes complete LOS23 minutes through {cycles*60}s. Partial minute excluded.")
+        return
     if not cycles or remainder:
         raise ValueError(f"Expected full FIXED cycles, got {ticks} steps")
     data = inventory(folder / "intersection.net.xml")

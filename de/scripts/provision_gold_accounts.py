@@ -49,6 +49,8 @@ def provision(settings) -> None:
                     privileges = "SELECT, INSERT" if role == "writer" and table in (
                         'gold_analytics_rows_v1', 'gold_analytics_publications_v1'
                     ) else "SELECT"
+                    if role == "writer" and table == "gold_los23_studies_v1":
+                        privileges = "SELECT, INSERT(study_id, payload)"
                     client.command(f"GRANT {privileges} ON {database}.{_identifier(table)} TO {user}")
     finally:
         client.close()

@@ -155,6 +155,15 @@ class ScenarioDemandActuator:
             self.node_profiles.clear()
         return self._rebuild_buckets(active_profile=profile_id, scope=target_intersection)
 
+    def source_deltas_for_node(self, node_id: str) -> Dict[str, float]:
+        """Use the same registry that built the buckets, including mixed LOS feeders."""
+        sources = get_registry().boundary_sources()
+        return {
+            sid: float(bucket.target_delta_vph)
+            for sid, bucket in self._buckets.items()
+            if sources[sid]["demand_scope_node"] == node_id
+        }
+
     def _profile_for_node(self, node_id: str) -> str:
         return self.node_profiles.get(node_id, self.default_profile_id)
 

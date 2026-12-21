@@ -2,3 +2,4 @@
 *.sh text eol=lf
 /task text eol=lf
 docker/kafka-init.sh text eol=lf
+/Visualize/Visualize/intersection.net.xml text eol=lf

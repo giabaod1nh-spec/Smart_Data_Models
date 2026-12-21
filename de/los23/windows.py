@@ -30,12 +30,14 @@ def lane_windows(model, boundaries, errors):
                 continue
             counts = interval_counts(boundaries.get(start, {}), boundaries[end])
             data = report(model, counts, errors, width, width // 60, g14=True)
-            lanes = []
-            for r in data["rows"]:
-                lanes.append(dict(id=r["lane"], node=r["node"], approach=r["approach"],
-                    los=r["los"], delay=r["delay_s"], q=r["q"], capacity=r["P"],
-                    served=sum(sum(m["counts"]["served"].values()) for m in r["movements"]),
-                    reasons=r["reasons"], floor=r["uses_radius_floor"], fit=r["uses_fit"],
-                    g14=r.get("uses_g14", False)))
-            windows.append(dict(start=start, end=end, lanes=lanes))
+            windows.append(dict(start=start, end=end, lanes=window_lanes(data)))
     return windows
+
+
+def window_lanes(data):
+    """Use the same lane payload for closed live minutes and final reports."""
+    return [dict(id=r["lane"], node=r["node"], approach=r["approach"],
+                 los=r["los"], delay=r["delay_s"], q=r["q"], capacity=r["P"],
+                 served=sum(sum(m["counts"]["served"].values()) for m in r["movements"]),
+                 reasons=r["reasons"], floor=r["uses_radius_floor"], fit=r["uses_fit"],
+                 g14=r.get("uses_g14", False)) for r in data["rows"]]

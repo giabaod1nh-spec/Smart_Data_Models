@@ -82,6 +82,11 @@ def snapshot(folder):
 
 def publish(folder):
     data = snapshot(folder)
+    # Keep the validated study intact. Give Analytics the same operational
+    # windows it saw live even when Spring switches to the final study.
+    if (folder / f"minute-{data['seconds']}.json").is_file():
+        from de.gold_runtime.los23_stream import snapshot as operational_snapshot
+        data["operational"] = operational_snapshot(folder, data["seconds"])
     encode = lambda obj: json.dumps(obj, sort_keys=True, allow_nan=False, separators=(",", ":")).encode()
     study_id = hashlib.sha256(encode(data)).hexdigest()
     host = os.getenv("CLICKHOUSE_HOST", "127.0.0.1")

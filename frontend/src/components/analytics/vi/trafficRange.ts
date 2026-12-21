@@ -6,7 +6,7 @@ export const thresholds = [20, 35, 50, 70, 100]
 export const density = 'average_density_veh_km_lane'
 export const delay = 'model_delay_sec'
 const method = 'TCCS_F5_F6_PERIOD'
-export const interval = (r: ResearchRow) => r.startTime + ':' + r.endTime
+export const interval = (r: Pick<ResearchRow,'startTime'|'endTime'>) => r.startTime + ':' + r.endTime
 export const duration = (r: ResearchRow) => r.endTime - r.startTime
 export const fmt = (n?: number) => n == null || !Number.isFinite(n) ? '—' : n.toLocaleString('vi-VN', { maximumFractionDigits: 1 })
 export function grade(value?: number) {
@@ -58,7 +58,7 @@ export function laneCoverage(row: ResearchRow) {
   return typeof total === 'number' && typeof valid === 'number' ? valid + '/' + total + ' làn đủ điều kiện' : ''
 }
 
-export function summarize(rows: ResearchRow[], speedKey: string, qualifiedOnly = false) {
+export function summarize(rows: ResearchRow[], speedKey: string, qualifiedOnly = false, delayKey = delay) {
   const ordered = [...rows].sort((a,b) => a.startTime - b.startTime)
   const lanes = new Map<string, { seconds: number; pcu: number; arm: string; windows: number }>()
   const times = grades.map(() => 0)
@@ -66,13 +66,13 @@ export function summarize(rows: ResearchRow[], speedKey: string, qualifiedOnly =
   let validWindows = 0, longest = 0, streak = 0, previousEnd = -1
   for (const row of ordered) {
     byTime.set(interval(row), row)
-    const g = grade(value(row, delay))
+    const g = delayKey !== delay && row.details.losClear === true ? 0 : grade(value(row, delayKey))
     times[g] += duration(row)
     if (row.startTime !== previousEnd) streak = 0
     streak = g === 4 || g === 5 ? streak + duration(row) : 0
     longest = Math.max(longest, streak)
     previousEnd = row.endTime
-    if (g === 6) continue
+    if (g === 6 || delayKey !== delay) continue
     validWindows++
     // Average within each physical lane first. The worst lane may change over time.
     for (const [id, item] of Object.entries(object(row.metrics[delay].evidence.lane_inputs))) {
@@ -91,6 +91,7 @@ export function summarize(rows: ResearchRow[], speedKey: string, qualifiedOnly =
     .sort((a,b) => b.mean - a.mean || a.id.localeCompare(b.id))[0]
   const assessed = times.slice(0,6).reduce((a,b) => a+b, 0)
   return { id: ordered[0]?.scopeId, ordered, critical, times, byTime, assessed, longest,
+    result: undefined as {label:string; details:string; clear:boolean; estimated:boolean; partial:boolean} | undefined,
     ef: assessed ? 100 * (times[4] + times[5]) / assessed : undefined,
     speed: pooled(rows, speedKey), density: pooled(rows, density),
     level: grade(critical?.mean) }
