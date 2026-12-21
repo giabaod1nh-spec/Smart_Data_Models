@@ -210,9 +210,9 @@ class AnalyticsScheduler:
                             lifecycle_status=lifecycle, provisional=True)
             # This is a scheduling change detector, never a result identifier.
             from de.gold_runtime import analytics_materializer, analytics_progress
-            from de.gold import research, tccs
+            from de.gold import delay, research, tccs
             implementation = [Path(module.__file__).read_text(encoding='utf-8')
-                              for module in (analytics_materializer, analytics_progress, research, tccs)]
+                              for module in (analytics_materializer, analytics_progress, delay, research, tccs)]
             engineering = tccs.INVENTORY_PATH.read_text(encoding='utf-8') if tccs.INVENTORY_PATH.exists() else None
             profile_file = tccs.ROOT / 'Visualize/configuration/model_parameters.yaml'
             profile = profile_file.read_text(encoding='utf-8') if profile_file.exists() else None

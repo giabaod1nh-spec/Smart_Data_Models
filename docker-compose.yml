@@ -373,8 +373,10 @@ services:
     command: ["python", "-m", "de.gold_runtime.main"]
     volumes:
       - ./de/artifacts/gold_v1:/app/de/artifacts/gold_v1
-      - ./de/artifacts/silver_v1:/app/de/artifacts/silver_v1:ro
-      - ./de/artifacts/bronze_v1:/app/de/artifacts/bronze_v1:ro
+      # Logical readers use SQLite mode=ro and query_only. WAL sidecar
+      # recovery still requires filesystem write access to these directories.
+      - ./de/artifacts/silver_v1:/app/de/artifacts/silver_v1
+      - ./de/artifacts/bronze_v1:/app/de/artifacts/bronze_v1
       - ./Visualize/artifacts/runs:/app/Visualize/artifacts/runs:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8096/ready', timeout=2)"]
