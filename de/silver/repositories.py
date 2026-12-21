@@ -896,8 +896,10 @@ class SilverClickHouseRepository:
         from contextlib import closing
         from de.bronze.checkpoint_store import V1SemanticReader
         valid = []
-        with closing(V1SemanticReader(Path(self.settings.v1_bronze_path))) as bronze, sqlite3.connect(
-                Path(self.settings.checkpoint_path).resolve().as_uri() + "?mode=ro", uri=True) as silver:
+        with closing(V1SemanticReader(Path(self.settings.v1_bronze_path))) as bronze, closing(sqlite3.connect(
+                Path(self.settings.checkpoint_path).resolve().as_uri() + "?mode=ro", uri=True,
+                isolation_level=None)) as silver:
+            silver.execute("PRAGMA query_only=ON")
             after = ("", 0)
             while True:
                 sources = self.client.query(f"SELECT event_id,bronze_semantic_revision,analytics_batch_sequence,terminal_json,bronze_change_sequence "

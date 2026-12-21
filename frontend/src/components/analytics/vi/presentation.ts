@@ -30,7 +30,7 @@ const REASONS: Record<string, string> = {
   NO_MATCHED_APPROACH_ENTRIES: 'Chưa có lượt xe đủ dữ liệu từ điểm vào đến vạch dừng.',
   INCOMPLETE_PHYSICAL_LINK_TIME_COVERAGE: 'Thiếu thời gian quan sát trên các liên kết tín hiệu.',
   RESIDUAL_QUEUE_IS_CENSORED_OR_LOWER_BOUND: 'Hàng chờ cuối xanh có thể vượt vùng đo.',
-  F6_NEW_RUN_REQUIRED: 'Lượt này chưa có kết quả F.6. Cần chạy lượt mới với Gold đã cập nhật.',
+  F6_NEW_RUN_REQUIRED: 'Bản kết quả đang xem chưa có F.6. Kiểm tra trạng thái Gold Analytics và chờ công bố lại. Lượt cũ thiếu dữ liệu đầu vào cần một lượt đo mới.',
   F6_INVALID_INPUT: 'Cần số chu kỳ nguyên dương, mức bão hòa và lượng xe hợp lệ để tính hàng chờ F.6.',
   NONPERIODIC_ADAPTIVE_SERVICE_NO_APPLICABLE_FIXED_CYCLE: 'Điều khiển thích ứng hoặc thay đổi chế độ, chưa có chu kỳ cố định phù hợp.',
   ENGINEERING_PROFILE_NETWORK_TOPOLOGY_MISMATCH: 'Thông số kỹ thuật chưa khớp mạng đường của lượt này.',
@@ -97,6 +97,14 @@ const DISPLAY: Record<string, string> = {
   ALL_SOURCE_ROLES: 'Tất cả nhóm nguồn', RUNTIME_DEMAND: 'Nhóm xe theo nhu cầu mô phỏng',
   OFFICIAL: 'Đánh giá chính thức', DIAGNOSTIC: 'Chẩn đoán', OPERATIONAL_60: 'Vận hành · 60 giây', OPERATIONAL_300: 'Vận hành · 300 giây',
   NORMAL: 'Bình thường', MORNING_PEAK: 'Cao điểm sáng', EVENING_PEAK: 'Cao điểm chiều', RAIN: 'Mưa', ACCIDENT: 'Tai nạn', CONSTRUCTION: 'Thi công',
+  FIXED_TIME: 'Chu kỳ cố định', PENDING_FINALIZATION: 'Chờ chốt kết quả',
+  STOPPED_BEFORE_PLANNED_COMPLETION: 'Đã dừng trước thời điểm dự kiến',
+  RUN_STOPPED_BEFORE_PLANNED_COMPLETION: 'Mô phỏng dừng trước thời điểm dự kiến.',
+  FINAL_TRIPINFO_AND_TERMINAL_COHORT_NOT_AVAILABLE: 'Chưa có số liệu hành trình và số xe tại thời điểm chốt.',
+  RUN_STILL_RUNNING_OR_TERMINAL_DATA_INCOMPLETE: 'Mô phỏng đang chạy hoặc chưa đủ dữ liệu cuối lượt.',
+  COMPLETED_DEPARTURE_COHORT: 'Các xe đã hoàn thành hành trình trong nhóm khởi hành được xét',
+  NETWORK_ELIGIBLE_COMPLETIONS_IN_ARRIVAL_WINDOW: 'Các xe đủ điều kiện đã đến đích trong khoảng đo trên toàn mạng',
+  INTENDED_DEPARTURE_COHORT: 'Nhóm xe dự kiến khởi hành',
   FIXED: 'Chu kỳ cố định', ADAPTIVE: 'Thích ứng', RUNNING: 'Đang chạy', STOPPED: 'Đã dừng', COMPLETE: 'Đã hoàn thành', INCOMPLETE: 'Chưa hoàn tất',
   AVAILABLE: 'Có dữ liệu', PARTIAL: 'Dữ liệu một phần', UNAVAILABLE: 'Chưa có dữ liệu', NOT_APPLICABLE: 'Không áp dụng', PUBLISHED: 'Đã công bố',
   WRITING: 'Đang tổng hợp kết quả', MATERIALIZING: 'Đang tổng hợp dữ liệu', WARMING_UP: 'Đang khởi động', WAITING: 'Đang chờ',
@@ -121,5 +129,5 @@ export function viText(value: unknown): string {
 }
 export function viScope(value: string): string { return value.split('/').map(viText).join(' / ') }
 export function viUnit(value: string): string {
-  return ({'s/vehicle': 'giây/xe', 'veh/km/lane': 'xe/km/làn', 'veh': 'xe', 'veh/h': 'xe/giờ', 'veh/hour': 'xe/giờ', 'PCU/h': 'PCU/giờ', 'pcu/h': 'PCU/giờ', 's': 'giây', 'sec': 'giây', 's/veh': 'giây/xe', 'm/monitored lane': 'm/làn theo dõi'} as Record<string, string>)[value] ?? value
+  return ({'s/completed vehicle': 'giây/xe hoàn thành hành trình', 's/inserted vehicle': 'giây/xe đã vào mạng', 's/vehicle': 'giây/xe', 'veh/km/lane': 'xe/km/làn', 'veh': 'xe', 'veh/h': 'xe/giờ', 'veh/hour': 'xe/giờ', 'PCU/h': 'PCU/giờ', 'pcu/h': 'PCU/giờ', 's': 'giây', 'sec': 'giây', 's/veh': 'giây/xe', 'm/monitored lane': 'm/làn theo dõi'} as Record<string, string>)[value] ?? value
 }

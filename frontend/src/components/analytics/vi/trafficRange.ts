@@ -128,7 +128,10 @@ export function orderedBy(rows: Summary[], order: Order) {
 export function missingDelay(row?: ResearchRow) {
   if (!row) return 'Không có bản ghi cho khoảng này'
   const m = row.metrics[delay]
-  if (m?.evidence?.method !== method) return reason('F6_NEW_RUN_REQUIRED')
+  if (m?.evidence?.method !== method) {
+    const reasons = m?.reasons?.map(reason).join(' ')
+    return reasons || reason('F6_NEW_RUN_REQUIRED')
+  }
   return [laneCoverage(row), m.reasons?.map(reason).join(' ') || 'Chưa đủ cơ sở tính độ trễ F.5–F.6'].filter(Boolean).join(' · ')
 }
 

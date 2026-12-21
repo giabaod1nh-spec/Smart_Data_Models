@@ -34,6 +34,16 @@ export function TrafficOverview({ hasLaneHeatmap, network, directions, intersect
   const sorting = { delay: 'Ưu tiên vị trí có độ trễ cao nhất', density: 'Mật độ từ cao đến thấp', speed: 'Vận tốc từ thấp đến cao' }
   const worst = arms[0]
   const selected = list.find(s => s.id === (byNode ? scope.split('/')[0] : scope)) ?? list[0]
+  const [detailNode, detailArm = ''] = selected?.id.split('/') ?? []
+  const nodeIds = [...new Set([...nodes.map(n => n.id), ...arms.map(a => a.id.split('/')[0])])].sort()
+  const armIds = arms.map(a => a.id).filter(id => id.startsWith(detailNode + '/')).sort()
+  function selectDetail(node: string, arm: string) {
+    const match = arms.find(a => a.id === node + '/' + arm)
+    const target = match ?? nodes.find(n => n.id === node) ?? arms.find(a => a.id.startsWith(node + '/'))
+    if (!target) return
+    setByNode(!target.id.includes('/'))
+    select(target.id)
+  }
   const assessed = arms.filter(s => s.critical)
   const total = windows.reduce((sum,r) => sum + duration(r), 0)
   const stats = densityStats(windows)
@@ -119,7 +129,20 @@ export function TrafficOverview({ hasLaneHeatmap, network, directions, intersect
       <p className="ta-caption">Thời gian E/F tính trên số giây có LOS. Mật độ và vận tốc dùng toàn bộ mẫu hợp lệ, kể cả khi chưa tính được LOS.</p>
     </Panel>
     {selected && <>
-      <h3>Diễn biến chi tiết · {viScope(selected.id)}</h3>
+      <div className="ta-detail-header">
+        <h3>Diễn biến chi tiết · {viScope(selected.id)}</h3>
+        <label className="ta-order">Giao lộ
+          <select aria-label="Giao lộ xem diễn biến" value={detailNode} onChange={e => selectDetail(e.target.value, detailArm)}>
+            {nodeIds.map(id => <option key={id} value={id}>{viScope(id)}</option>)}
+          </select>
+        </label>
+        <label className="ta-order">Hướng vào
+          <select aria-label="Hướng vào xem diễn biến" value={detailArm} onChange={e => selectDetail(detailNode, e.target.value)}>
+            {nodes.some(n => n.id === detailNode) && <option value="">Tất cả hướng vào</option>}
+            {armIds.map(id => <option key={id} value={id.split('/')[1]}>{viScope(id.split('/')[1])}</option>)}
+          </select>
+        </label>
+      </div>
       {focus && <div className="research-context">
         <span>Đang xem [{focus.startTime}, {focus.endTime}) s {badge(grade(value(focus,delay)))}</span>
         <span>Mật độ {fmt(value(focus,density))} xe/km/làn</span>
