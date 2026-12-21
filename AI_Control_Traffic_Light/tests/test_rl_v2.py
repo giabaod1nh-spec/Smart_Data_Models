@@ -32,44 +32,40 @@ def test_switch_targets_green_not_yellow():
 @pytest.mark.parametrize("mask,terminal,expected", [([1,0],False,1+0.95*30),
     ([1,1],False,1+0.95*2), ([1,1],True,1)])
 def test_double_dqn_masked_bootstrap(mask,terminal,expected):
-    agent = DQNAgent("A",RLConfig(batch_size=1,target_tau=0),state_dim=3)
-    agent.online.predict = lambda s: np.tile([5.,10.],(len(s),1))
-    agent.target.predict = lambda s: np.tile([30.,2.],(len(s),1))
+    import torch
+    agent = DQNAgent("A",RLConfig(batch_size=1,target_tau=0,gamma=0.95,device="cpu"),state_dim=3)
+    agent.q_net.forward = lambda s: torch.tensor([[5.,10.]] * len(s), dtype=torch.float32, requires_grad=True)
+    agent.target_net.forward = lambda s: torch.tensor([[30.,2.]] * len(s), dtype=torch.float32)
     captured = []
-    agent.online.train_on_batch = lambda s,a,y: captured.extend(y) or 0.0
+    orig_loss = agent.loss_fn
+    def spy_loss(pred, target):
+        captured.extend(target.detach().cpu().numpy().tolist())
+        return orig_loss(pred, target)
+    agent.loss_fn = spy_loss
     agent.remember(np.zeros(3),0,1,np.zeros(3),terminal,next_mask=mask)
     agent.replay()
-    assert captured[0] == pytest.approx(expected)
+    assert captured[0] == pytest.approx(expected, rel=1e-5)
     for _ in range(10):
         assert agent.act(np.zeros(3),mask=[1,0]) == 0
 
 
-def test_huber_backprop_matches_finite_difference():
-    np.random.seed(9)
-    net = MLPNetwork(3,2,[4],0.001)
-    states = np.array([[.2,.4,.6],[.3,.7,.8]],dtype=np.float32)
-    actions = np.array([0,1]); targets = np.array([.5,5.])
-    def loss():
-        d = net.predict(states)[np.arange(2),actions]-targets
-        return np.mean(np.where(abs(d)<=1,0.5*d*d,abs(d)-0.5))
-    numeric = []
-    for w in net.weights:
-        grad = np.zeros_like(w)
-        for index in np.ndindex(w.shape):
-            original = w[index]
-            w[index] = original + .001; hi = loss()
-            w[index] = original - .001; lo = loss()
-            w[index] = original
-            grad[index] = (hi-lo)/.002
-        numeric.append(grad)
-    net.train_on_batch(states,actions,targets)
-    for expected, moment in zip(numeric,net.m_w):
-        np.testing.assert_allclose(moment/.1,expected,atol=2e-4,rtol=.01)
+def test_huber_loss_finite_and_updates_weights():
+    import torch
+    torch.manual_seed(9)
+    agent = DQNAgent("A", RLConfig(batch_size=2, learning_rate=0.01, grad_clip_norm=1.0, device="cpu"), state_dim=3)
+    before = {k: v.clone() for k, v in agent.q_net.state_dict().items()}
+    for i in range(4):
+        s = np.array([0.2, 0.4, 0.6], dtype=np.float32) * (i + 1)
+        agent.remember(s, i % 2, 1.5, s, done=False, next_mask=[1, 1])
+    loss = agent.replay()
+    assert loss is not None and np.isfinite(loss)
+    after = agent.q_net.state_dict()
+    assert any(not torch.equal(before[k], after[k]) for k in before)
 
 
 def test_checkpoint_rejects_old_or_missing_metadata(tmp_path):
-    a = DQNAgent("A",RLConfig())
-    path = tmp_path/"agent_A.keras"
+    a = DQNAgent("A",RLConfig(device="cpu"))
+    path = tmp_path/"agent_A.pt"
     with pytest.raises(FileNotFoundError): a.load(path)
     a.save(path)
     meta = path.with_suffix(".meta.json")
@@ -83,7 +79,7 @@ def test_reward_delta_scale_and_queue_information():
     snap=lambda q:{"directions":{"East":{"stopped_pcu":q,"queue_length_vehicles":q}}}
     assert reward.local_reward("A",snap(100)) == 0
     assert reward.local_reward("A",snap(50)) == pytest.approx(1)
-    assert sb.local_vector(snap(100))[6] > sb.local_vector(snap(50))[6]
+    assert sb.local_vector(snap(100))[8] > sb.local_vector(snap(50))[8]
     assert set(NEIGHBOR_GRAPH["M"]) == {"A","B","C","D"}
     assert CORRIDORS
 

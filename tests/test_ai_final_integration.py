@@ -98,4 +98,4 @@ def test_runtime_loads_configured_models_and_missing_models_do_not_hold_signals(
     controller.manager.save_models(tmp_path)
     controller.manager.load_models()
     for agent in controller.manager.agents.values():
-        assert (agent.state_dim, agent.action_size) == (73, 2)
+        assert (agent.state_dim, agent.action_size) == (cfg.state_dim, 2)

@@ -18,7 +18,13 @@ class MultiAgentController:
 
     def __init__(self, config: Optional[RLConfig] = None) -> None:
         self.config = config or load_rl_config()
-        self.manager = AgentManager(self.config, cooperative=True, trainable=False)
+        self.manager = AgentManager(
+            self.config,
+            cooperative=self.config.use_neighbor_messages,
+            trainable=False,
+            federated=self.config.training_mode == "federated",
+            centralized=self.config.training_mode == "centralized",
+        )
         self.action_exec = ActionExecutor(self.config)
         self._last_decision_t = -1e9
         self._enabled = False
@@ -57,6 +63,9 @@ class MultiAgentController:
 
     def get_agent_status(self) -> List[dict]:
         return self.manager.get_agent_status()
+
+    def get_decision_history(self) -> List[dict]:
+        return self.manager.get_decision_history()
 
     def get_global_metrics(self) -> dict:
         return self.manager.get_global_metrics()

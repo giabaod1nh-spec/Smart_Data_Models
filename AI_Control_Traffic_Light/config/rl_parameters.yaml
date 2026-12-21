@@ -1,15 +1,33 @@
-# RL v2: two masked actions and link/PCU observations. Retrain old models.
+# FedDQN v3 (PyTorch): Masked Double DQN + Soft FedAvg
 num_agents: 5
 agent_nodes: [A, B, C, D, M]
-observation_version: rl-v2-link-pcu
-gamma: 0.95
+observation_version: fed-dqn-v3-density-speed-torch
+training_mode: federated
+use_neighbor_messages: false
+
+# DQN core
+gamma: 0.9
 epsilon_start: 1.0
 epsilon_min: 0.05
-epsilon_decay_steps: 100000
-learning_rate: 0.001
+epsilon_decay_steps: 10000
+learning_rate: 0.0005
 batch_size: 64
-memory_size: 50000
+memory_size: 15000
 target_tau: 0.005
+grad_clip_norm: 1.0
+hidden_layers: [64, 64]
+device: auto
+
+# Federated Learning (Soft FedAvg)
+fed_sync_episodes: 5
+fed_alpha: 0.1
+fed_weight_mode: uniform
+fed_min_weight: 0.05
+fed_target_sync: hard
+fed_reset_optimizer: false
+fed_finetune_episodes: 0
+
+# Traffic signal & environment
 decision_interval_sec: 5.0
 min_green_sec: 10.0
 max_green_sec: 60.0
@@ -20,16 +38,16 @@ global_w_queue: 1.0
 switch_penalty: 0.02
 spillback_weight: 0.1
 spillback_occ_threshold: 0.7
-num_episodes: 1000
+num_episodes: 100
 episode_seconds: 420.0
 warmup_seconds: 120.0
 sumo_step_length: 0.1
 seed: 42
-training_mode: cooperative
 max_queue_veh: 50.0
 max_waiting: 30.0
-hidden_layers: [128, 64, 32]
+max_density_pcu_per_km: 200.0
+max_speed_kmh: 50.0
 action_size: 2
 max_neighbors: 4
-local_state_dim: 17
+local_state_dim: 21
 neighbor_block_dim: 14

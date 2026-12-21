@@ -18,7 +18,7 @@ def test_agent_manager_init_and_aliases():
     with tempfile.TemporaryDirectory() as tmpdir:
         manager.save_models(tmpdir)
         for nid in ("A", "B", "C", "D", "M"):
-            assert (Path(tmpdir) / f"agent_{nid}.npz").is_file()
+            assert (Path(tmpdir) / f"agent_{nid}.pt").is_file()
             assert (Path(tmpdir) / f"agent_{nid}.meta.json").is_file()
 
         manager.load_models(tmpdir)

@@ -21,8 +21,16 @@ sys.path[:0] = [str(ROOT), str(ROOT / "Visualize")]
 
 
 def checkpoint_hashes(folder):
-    return {f"agent_{node}.{suffix}": hashlib.sha256((folder / f"agent_{node}.{suffix}").read_bytes()).hexdigest()
-            for node in ("A", "B", "C", "D", "M") for suffix in ("npz", "meta.json")}
+    hashes = {
+        f"agent_{node}.{suffix}": hashlib.sha256((folder / f"agent_{node}.{suffix}").read_bytes()).hexdigest()
+        for node in ("A", "B", "C", "D", "M")
+        for suffix in ("pt", "meta.json")
+    }
+    for suffix in ("pt", "meta.json"):
+        global_path = folder / f"global_q_net.{suffix}"
+        if global_path.is_file():
+            hashes[f"global_q_net.{suffix}"] = hashlib.sha256(global_path.read_bytes()).hexdigest()
+    return hashes
 
 
 def command(mode, run_id, models):

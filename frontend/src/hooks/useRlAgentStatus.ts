@@ -5,13 +5,14 @@
  * DQN controller); polling only runs while `enabled` is true.
  */
 import { useQuery } from '@tanstack/react-query'
-import type { LiveAgentStatus, LiveGlobalMetrics } from '@/types/liveTraffic'
+import type { LiveAgentStatus, LiveDecisionHistoryItem, LiveGlobalMetrics } from '@/types/liveTraffic'
 
 export interface RlStatusResponse {
   enabled: boolean
   mode: string | null
   agents: LiveAgentStatus[]
   globalMetrics: LiveGlobalMetrics
+  history?: LiveDecisionHistoryItem[]
 }
 
 async function fetchRlStatus(): Promise<RlStatusResponse> {
@@ -35,6 +36,7 @@ export function useRlAgentStatus(enabled = true) {
     mode: query.data?.mode ?? null,
     agents: query.data?.agents ?? [],
     globalMetrics: query.data?.globalMetrics,
+    history: query.data?.history ?? [],
     isLoading: query.isLoading,
     isError: query.isError,
   }

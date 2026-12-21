@@ -1,270 +1,313 @@
-"""Deep Q-Network (DQN) agent with experience replay and target network.
-
-Implements the reinforcement learning policy inspired by IntelliTraffic:
-- Multi-layer perceptron (Dense layers with ReLU and linear output)
-- Experience replay buffer with minibatch sampling
-- Target network for stable Q-learning target computation
-- Epsilon-greedy action selection with exponential decay
-- Adam optimizer for weight updates
-- Cross-platform, robust NumPy tensor execution with optional Keras/TF integration
-"""
+"""PyTorch Masked Double DQN agent with Huber loss, gradient clipping, and FedDQN hooks."""
 from __future__ import annotations
 
+from collections import OrderedDict, deque
 import json
 import logging
-import random
-from collections import deque
+import math
 from pathlib import Path
-from typing import Deque, List, Optional, Tuple, Sequence
+import random
+from typing import Dict, Optional, Sequence
 
 import numpy as np
-
-# NumPy 2.x compatibility fix
-if not hasattr(np, "long"):
-    np.long = int  # type: ignore[attr-defined]
-if not hasattr(np, "ulong"):
-    np.ulong = int  # type: ignore[attr-defined]
+import torch
+import torch.nn as nn
+import torch.optim as optim
 
 from AI_Control_Traffic_Light.config.settings import RLConfig
 
 log = logging.getLogger(__name__)
 
 
-class MLPNetwork:
-    """Multi-Layer Perceptron with Adam optimizer for Q-value estimation."""
+def resolve_torch_device(device_pref: str = "auto") -> torch.device:
+    if device_pref == "auto":
+        return torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    return torch.device(device_pref)
+
+
+class QNetwork(nn.Module):
+    """Lightweight MLP Q-network (ReLU hidden layers, linear output, no BatchNorm/Dropout)."""
 
     def __init__(
         self,
         input_dim: int,
         output_dim: int,
-        hidden_layers: Sequence[int] = (128, 64, 32),
-        learning_rate: float = 0.001,
+        hidden_layers: Sequence[int] = (64, 64),
     ) -> None:
-        self.input_dim = input_dim
-        self.output_dim = output_dim
-        self.hidden_layers = list(hidden_layers)
-        self.learning_rate = learning_rate
+        super().__init__()
+        self.input_dim = int(input_dim)
+        self.output_dim = int(output_dim)
+        self.hidden_layers = [int(h) for h in hidden_layers]
 
-        self.layer_dims = [input_dim] + self.hidden_layers + [output_dim]
-        self.weights: List[np.ndarray] = []
-        self.biases: List[np.ndarray] = []
+        layers = []
+        prev = self.input_dim
+        for h in self.hidden_layers:
+            linear = nn.Linear(prev, h)
+            nn.init.kaiming_normal_(linear.weight, nonlinearity="relu")
+            nn.init.zeros_(linear.bias)
+            layers.append(linear)
+            layers.append(nn.ReLU())
+            prev = h
+        out_layer = nn.Linear(prev, self.output_dim)
+        nn.init.kaiming_normal_(out_layer.weight, nonlinearity="linear")
+        nn.init.zeros_(out_layer.bias)
+        layers.append(out_layer)
+        self.net = nn.Sequential(*layers)
 
-        # He / Xavier initialization
-        for i in range(len(self.layer_dims) - 1):
-            fan_in = self.layer_dims[i]
-            fan_out = self.layer_dims[i + 1]
-            limit = np.sqrt(2.0 / max(fan_in, 1))
-            self.weights.append(np.random.randn(fan_in, fan_out).astype(np.float32) * limit)
-            self.biases.append(np.zeros((1, fan_out), dtype=np.float32))
-
-        # Adam optimizer state
-        self.m_w = [np.zeros_like(w) for w in self.weights]
-        self.v_w = [np.zeros_like(w) for w in self.weights]
-        self.m_b = [np.zeros_like(b) for b in self.biases]
-        self.v_b = [np.zeros_like(b) for b in self.biases]
-        self.t = 0
-
-    def forward(self, x: np.ndarray) -> Tuple[np.ndarray, List[np.ndarray]]:
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
         if x.ndim == 1:
-            x = x.reshape(1, -1)
-        h = x
-        activations = [h]
-        for i in range(len(self.weights) - 1):
-            h = np.maximum(0.0, h @ self.weights[i] + self.biases[i])
-            activations.append(h)
-        out = h @ self.weights[-1] + self.biases[-1]
-        activations.append(out)
-        return out, activations
+            x = x.unsqueeze(0)
+        return self.net(x)
 
+    @torch.no_grad()
     def predict(self, x: np.ndarray) -> np.ndarray:
-        out, _ = self.forward(x)
-        return out
+        device = next(self.parameters()).device
+        t = torch.as_tensor(x, dtype=torch.float32, device=device)
+        out = self.forward(t)
+        return out.detach().cpu().numpy()
 
-    def copy_weights_from(self, source: "MLPNetwork") -> None:
-        self.weights = [w.copy() for w in source.weights]
-        self.biases = [b.copy() for b in source.biases]
 
-    def train_on_batch(
-        self,
-        states: np.ndarray,
-        actions: np.ndarray,
-        targets: np.ndarray,
-    ) -> float:
-        """One step of backpropagation with Adam optimizer on (states, actions, targets)."""
-        out, activations = self.forward(states)
-        batch_size = states.shape[0]
-
-        # Compute gradient wrt outputs: grad_out[b, a] = (Q(s, a) - target) / batch_size
-        grad_out = np.zeros_like(out, dtype=np.float32)
-        diff = out[np.arange(batch_size), actions] - targets
-        grad_out[np.arange(batch_size), actions] = np.clip(diff, -1.0, 1.0) / batch_size
-        abs_diff = np.abs(diff)
-        loss = float(np.mean(np.where(abs_diff <= 1.0, 0.5 * diff**2, abs_diff - 0.5)))
-
-        self.t += 1
-        delta = grad_out
-        beta1, beta2, eps = 0.9, 0.999, 1e-8
-
-        for i in reversed(range(len(self.weights))):
-            a_prev = activations[i]
-            grad_w = a_prev.T @ delta
-            grad_b = np.sum(delta, axis=0, keepdims=True)
-
-            if i > 0:
-                delta = (delta @ self.weights[i].T) * (a_prev > 0)
-
-            # Adam update weights
-            self.m_w[i] = beta1 * self.m_w[i] + (1 - beta1) * grad_w
-            self.v_w[i] = beta2 * self.v_w[i] + (1 - beta2) * (grad_w ** 2)
-            m_hat = self.m_w[i] / (1.0 - beta1 ** self.t)
-            v_hat = self.v_w[i] / (1.0 - beta2 ** self.t)
-            self.weights[i] -= self.learning_rate * m_hat / (np.sqrt(v_hat) + eps)
-
-            # Adam update biases
-            self.m_b[i] = beta1 * self.m_b[i] + (1 - beta1) * grad_b
-            self.v_b[i] = beta2 * self.v_b[i] + (1 - beta2) * (grad_b ** 2)
-            m_b_hat = self.m_b[i] / (1.0 - beta1 ** self.t)
-            v_b_hat = self.v_b[i] / (1.0 - beta2 ** self.t)
-            self.biases[i] -= self.learning_rate * m_b_hat / (np.sqrt(v_b_hat) + eps)
-
-        return loss
-
-    def get_weights_dict(self) -> dict:
-        data = {}
-        for idx, (w, b) in enumerate(zip(self.weights, self.biases)):
-            data[f"w_{idx}"] = w
-            data[f"b_{idx}"] = b
-        return data
-
-    def set_weights_dict(self, data: dict) -> None:
-        new_w, new_b = [], []
-        idx = 0
-        while f"w_{idx}" in data:
-            new_w.append(data[f"w_{idx}"].copy())
-            new_b.append(data[f"b_{idx}"].copy())
-            idx += 1
-        if new_w and new_b:
-            self.weights = new_w
-            self.biases = new_b
+# Alias for backward compatibility
+MLPNetwork = QNetwork
 
 
 class DQNAgent:
-    """Masked Double DQN with Huber loss and per-update soft target copies."""
-    def __init__(self, agent_id, config, *, state_dim=None, trainable=True):
-        self.agent_id, self.config = agent_id, config
-        self.state_dim = state_dim or config.state_dim
-        self.action_size = config.action_size
-        self.epsilon = config.epsilon_start
+    """Masked Double DQN with SmoothL1 (Huber) loss, gradient clipping, and Polyak/Hard target sync."""
+
+    def __init__(
+        self,
+        agent_id: str,
+        config: RLConfig,
+        *,
+        state_dim: Optional[int] = None,
+        trainable: bool = True,
+    ) -> None:
+        self.agent_id = agent_id
+        self.config = config
+        self.state_dim = int(state_dim or config.state_dim)
+        self.action_size = int(config.action_size)
+        self.epsilon = float(config.epsilon_start)
         self.decision_steps = 0
         self.trainable = trainable
-        self.gamma = config.gamma
-        self.memory = deque(maxlen=config.memory_size)
-        self.online = MLPNetwork(self.state_dim, self.action_size, config.hidden_layers, config.learning_rate)
-        self.target = MLPNetwork(self.state_dim, self.action_size, config.hidden_layers, config.learning_rate)
+        self.gamma = float(config.gamma)
+        self.device = resolve_torch_device(getattr(config, "device", "auto"))
+
+        self.memory = deque(maxlen=int(config.memory_size))
+        self.q_net = QNetwork(self.state_dim, self.action_size, config.hidden_layers).to(self.device)
+        self.target_net = QNetwork(self.state_dim, self.action_size, config.hidden_layers).to(self.device)
+        self.online = self.q_net
+        self.target = self.target_net
+
+        self.optimizer = optim.Adam(self.q_net.parameters(), lr=float(config.learning_rate))
+        self.loss_fn = nn.SmoothL1Loss(beta=1.0)
         self.update_target()
-        self.last_loss = None
-        self.last_q_mean = 0.0
-        self.last_q_max = 0.0
-        self.update_count = 0
+
+        self.last_loss: Optional[float] = None
+        self.last_q_mean: float = 0.0
+        self.last_q_max: float = 0.0
+        self.last_q_values: list[float] = [0.0] * self.action_size
+        self.update_count: int = 0
+
+        # Round-level telemetry for GlobalCoordinator weighting
+        self.round_positive_rewards: int = 0
+        self.round_reward_sum: float = 0.0
+        self.round_samples: int = 0
 
     @property
-    def state_size(self):
+    def state_size(self) -> int:
         return self.state_dim
 
-    def _mask(self, mask):
+    def reset_round_stats(self) -> None:
+        self.round_positive_rewards = 0
+        self.round_reward_sum = 0.0
+        self.round_samples = 0
+
+    def get_round_stats(self) -> Dict[str, float]:
+        return {
+            "positive_rewards": int(self.round_positive_rewards),
+            "reward_sum": float(self.round_reward_sum),
+            "samples": int(self.round_samples),
+            "last_loss": float(self.last_loss) if self.last_loss is not None else 0.0,
+        }
+
+    def set_epsilon(self, epsilon: float) -> None:
+        self.epsilon = float(max(0.0, min(1.0, epsilon)))
+
+    def set_learning_rate(self, lr: float) -> None:
+        for group in self.optimizer.param_groups:
+            group["lr"] = float(lr)
+
+    def reset_optimizer_state(self) -> None:
+        self.optimizer.state.clear()
+
+    def _mask(self, mask) -> np.ndarray:
         m = np.ones(self.action_size, dtype=bool) if mask is None else np.asarray(mask, dtype=bool)
         if m.shape != (self.action_size,) or not m.any():
             raise ValueError("Action mask must have action_size elements and at least one valid action")
         return m
 
-    def act(self, state, *, greedy=False, mask=None):
+    def act(self, state, *, greedy: bool = False, mask=None, auto_decay: bool = True) -> int:
         valid = np.flatnonzero(self._mask(mask))
-        q = self.online.predict(np.asarray(state).reshape(1, -1))[0]
+        q = self.q_net.predict(np.asarray(state, dtype=np.float32).reshape(1, -1))[0]
         if not np.isfinite(q).all():
             raise FloatingPointError("Non-finite Q values")
         self.last_q_mean, self.last_q_max = float(q.mean()), float(q.max())
+        self.last_q_values = [float(v) for v in q.tolist()]
         if not greedy and random.random() < self.epsilon:
             action = int(random.choice(valid))
         else:
             action = int(valid[np.argmax(q[valid])])
         if not greedy and self.trainable:
             self.decision_steps += 1
-            fraction = min(1.0, self.decision_steps / max(1, self.config.epsilon_decay_steps))
-            self.epsilon = self.config.epsilon_start + fraction * (self.config.epsilon_min - self.config.epsilon_start)
+            if auto_decay:
+                fraction = min(1.0, self.decision_steps / max(1, self.config.epsilon_decay_steps))
+                self.epsilon = self.config.epsilon_start + fraction * (self.config.epsilon_min - self.config.epsilon_start)
         return action
 
-    def remember(self, state, action, reward, next_state, done=False, next_mask=None):
-        if not 0 <= action < self.action_size:
+    def remember(self, state, action, reward, next_state, done: bool = False, next_mask=None) -> None:
+        if not 0 <= int(action) < self.action_size:
             raise ValueError("Invalid replay action")
-        self.memory.append((np.array(state, copy=True), action, float(reward),
-                            np.array(next_state, copy=True), bool(done), self._mask(next_mask).copy()))
+        r = float(reward)
+        self.memory.append((
+            np.array(state, dtype=np.float32, copy=True),
+            int(action),
+            r,
+            np.array(next_state, dtype=np.float32, copy=True),
+            bool(done),
+            self._mask(next_mask).copy(),
+        ))
+        self.round_samples += 1
+        self.round_reward_sum += r
+        if r > 0.0:
+            self.round_positive_rewards += 1
 
-    def replay(self, batch_size=None):
-        bs = batch_size or self.config.batch_size
+    def replay(self, batch_size: Optional[int] = None) -> Optional[float]:
+        bs = int(batch_size or self.config.batch_size)
         if not self.trainable or len(self.memory) < bs:
             return None
         batch = random.sample(self.memory, bs)
-        states = np.asarray([b[0] for b in batch], dtype=np.float32)
-        actions = np.asarray([b[1] for b in batch], dtype=np.int32)
-        rewards = np.asarray([b[2] for b in batch], dtype=np.float32)
-        next_states = np.asarray([b[3] for b in batch], dtype=np.float32)
-        dones = np.asarray([b[4] for b in batch], dtype=np.float32)
-        masks = np.asarray([b[5] for b in batch], dtype=bool)
-        online_q = self.online.predict(next_states)
-        best = np.argmax(np.where(masks, online_q, -np.inf), axis=1)
-        next_q = self.target.predict(next_states)[np.arange(bs), best]
-        targets = rewards + (1.0 - dones) * self.gamma * next_q
-        self.last_loss = float(self.online.train_on_batch(states, actions, targets))
-        if not np.isfinite(self.last_loss):
+        states = torch.as_tensor(np.asarray([b[0] for b in batch], dtype=np.float32), device=self.device)
+        actions = torch.as_tensor(np.asarray([b[1] for b in batch], dtype=np.int64), device=self.device)
+        rewards = torch.as_tensor(np.asarray([b[2] for b in batch], dtype=np.float32), device=self.device)
+        next_states = torch.as_tensor(np.asarray([b[3] for b in batch], dtype=np.float32), device=self.device)
+        dones = torch.as_tensor(np.asarray([b[4] for b in batch], dtype=np.float32), device=self.device)
+        masks = torch.as_tensor(np.asarray([b[5] for b in batch], dtype=bool), device=self.device)
+
+        with torch.no_grad():
+            online_next_q = self.q_net(next_states)
+            masked_online_q = online_next_q.masked_fill(~masks, float("-inf"))
+            best_actions = masked_online_q.argmax(dim=1, keepdim=True)
+            next_q = self.target_net(next_states).gather(1, best_actions).squeeze(1)
+            targets = rewards + (1.0 - dones) * self.gamma * next_q
+
+        current_q = self.q_net(states).gather(1, actions.unsqueeze(1)).squeeze(1)
+        loss = self.loss_fn(current_q, targets)
+
+        self.optimizer.zero_grad()
+        loss.backward()
+        if self.config.grad_clip_norm and self.config.grad_clip_norm > 0:
+            nn.utils.clip_grad_norm_(self.q_net.parameters(), float(self.config.grad_clip_norm))
+        self.optimizer.step()
+
+        loss_val = float(loss.item())
+        if not math.isfinite(loss_val):
             raise FloatingPointError("Non-finite training loss")
-        tau = self.config.target_tau
-        for dst, src in zip(self.target.weights + self.target.biases, self.online.weights + self.online.biases):
-            dst *= 1.0 - tau
-            dst += tau * src
+        self.last_loss = loss_val
+
+        # Polyak soft target update
+        tau = float(self.config.target_tau)
+        with torch.no_grad():
+            for dst, src in zip(self.target_net.parameters(), self.q_net.parameters()):
+                dst.mul_(1.0 - tau).add_(src, alpha=tau)
+
         self.update_count += 1
         return self.last_loss
 
-    def update_target(self):
-        self.target.copy_weights_from(self.online)
+    @torch.no_grad()
+    def compute_td_loss(self, state, action: int, reward: float, next_state, done: bool = False, next_mask=None) -> float:
+        """Compute Masked Double DQN Huber TD-loss on one transition without updating weights."""
+        s = torch.as_tensor(np.asarray(state, dtype=np.float32).reshape(1, -1), device=self.device)
+        ns = torch.as_tensor(np.asarray(next_state, dtype=np.float32).reshape(1, -1), device=self.device)
+        m = torch.as_tensor(self._mask(next_mask).reshape(1, -1), dtype=torch.bool, device=self.device)
+        online_next_q = self.q_net(ns).masked_fill(~m, float("-inf"))
+        best_action = online_next_q.argmax(dim=1, keepdim=True)
+        next_q = self.target_net(ns).gather(1, best_action).squeeze(1)
+        target = torch.tensor([float(reward)], dtype=torch.float32, device=self.device) + (0.0 if done else self.gamma) * next_q
+        pred = self.q_net(s)[0, int(action)].unsqueeze(0)
+        loss_val = float(self.loss_fn(pred, target).item())
+        self.last_loss = loss_val
+        return loss_val
 
-    def update_target_model(self):
+    def get_state_dict(self) -> OrderedDict:
+        return OrderedDict((k, v.detach().cpu().clone()) for k, v in self.q_net.state_dict().items())
+
+    def load_state_dict(
+        self,
+        state_dict: Dict[str, torch.Tensor],
+        *,
+        sync_target: str = "hard",
+        reset_optimizer: bool = False,
+    ) -> None:
+        moved = OrderedDict((k, v.to(device=self.device, dtype=torch.float32)) for k, v in state_dict.items())
+        self.q_net.load_state_dict(moved)
+        if sync_target == "hard":
+            self.target_net.load_state_dict(moved)
+        if reset_optimizer:
+            self.reset_optimizer_state()
+
+    def update_target(self) -> None:
+        self.target_net.load_state_dict(self.q_net.state_dict())
+
+    def update_target_model(self) -> None:
         self.update_target()
 
-    def decay_epsilon(self):
-        """Legacy entry point; new trainers advance epsilon in act()."""
+    def decay_epsilon(self) -> None:
+        """Legacy entry point; trainers advance epsilon in act() or GlobalCoordinator."""
         self.epsilon = max(self.config.epsilon_min, self.epsilon * self.config.epsilon_decay)
 
-    def save(self, path):
+    def save(self, path) -> None:
         p = Path(path)
         p.parent.mkdir(parents=True, exist_ok=True)
-        np.savez(p.with_suffix(".npz"), **self.online.get_weights_dict())
-        meta = dict(agent_id=self.agent_id, epsilon=self.epsilon, state_dim=self.state_dim,
-                    action_size=self.action_size, gamma=self.gamma, hidden_layers=self.online.hidden_layers,
-                    observation_version=self.config.observation_version, decision_steps=self.decision_steps)
+        torch.save(self.get_state_dict(), p.with_suffix(".pt"))
+        meta = dict(
+            agent_id=self.agent_id,
+            epsilon=self.epsilon,
+            state_dim=self.state_dim,
+            action_size=self.action_size,
+            gamma=self.gamma,
+            hidden_layers=self.q_net.hidden_layers,
+            observation_version=self.config.observation_version,
+            decision_steps=self.decision_steps,
+            use_neighbor_messages=self.config.use_neighbor_messages,
+        )
         p.with_suffix(".meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
-        if p.suffix == ".keras":
-            p.touch(exist_ok=True)  # compatibility marker only
 
-    def load(self, path):
+    def load(self, path) -> None:
         p = Path(path)
-        weights, metadata = p.with_suffix(".npz"), p.with_suffix(".meta.json")
-        if not weights.is_file() or not metadata.is_file():
-            raise FileNotFoundError(f"Checkpoint requires both {weights} and {metadata}")
-        meta = json.loads(metadata.read_text(encoding="utf-8"))
-        expected = dict(agent_id=self.agent_id, state_dim=self.state_dim, action_size=self.action_size,
-                        hidden_layers=self.online.hidden_layers, observation_version=self.config.observation_version)
+        weights_path = p.with_suffix(".pt")
+        meta_path = p.with_suffix(".meta.json")
+        if not weights_path.is_file() or not meta_path.is_file():
+            raise FileNotFoundError(f"Checkpoint requires both {weights_path} and {meta_path}")
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        expected = dict(
+            state_dim=self.state_dim,
+            action_size=self.action_size,
+            hidden_layers=self.q_net.hidden_layers,
+            observation_version=self.config.observation_version,
+        )
         for key, value in expected.items():
             if meta.get(key) != value:
-                raise ValueError(f"Incompatible checkpoint {p}: {key}={meta.get(key)!r}, expected {value!r}; retrain old models")
-        with np.load(weights, allow_pickle=False) as loaded:
-            expected_weights = self.online.get_weights_dict()
-            if set(loaded.files) != set(expected_weights):
-                raise ValueError(f"Invalid weight keys in {weights}")
-            data = {k: loaded[k] for k in loaded.files}
-            for key, value in data.items():
-                if value.shape != expected_weights[key].shape or not np.isfinite(value).all():
-                    raise ValueError(f"Invalid shape/non-finite weight {key} in {weights}")
-        self.online.set_weights_dict(data)
+                raise ValueError(
+                    f"Incompatible checkpoint {p}: {key}={meta.get(key)!r}, expected {value!r}; retrain models"
+                )
+        state = torch.load(weights_path, map_location=self.device, weights_only=True)
+        expected_state = self.q_net.state_dict()
+        if set(state.keys()) != set(expected_state.keys()):
+            raise ValueError(f"Invalid weight keys in {weights_path}")
+        for key, tensor in state.items():
+            if tensor.shape != expected_state[key].shape or not torch.isfinite(tensor).all():
+                raise ValueError(f"Invalid shape/non-finite weight {key} in {weights_path}")
+        self.q_net.load_state_dict(state)
         self.update_target()
         self.epsilon = float(meta["epsilon"])
         self.decision_steps = int(meta.get("decision_steps", 0))

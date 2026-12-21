@@ -30,24 +30,35 @@ def test_communication_bus_deliver():
 
 def test_state_builder_dimensions():
     cfg = load_rl_config()
-    sb = StateBuilder(cfg)
     snap = {
         "phase": "NS_GREEN",
         "phase_elapsed": 20,
         "directions": {
             d: {
+                "vehicle_count": 10,
                 "queue_length_vehicles": 5,
                 "waiting_vehicle_count": 2,
+                "estimated_density_veh_per_km": 80,
+                "average_speed_kmh": 25.0,
                 "occupancy_pct": 30,
             }
             for d in ("North", "South", "East", "West")
         },
     }
-    local = sb.local_vector(snap)
-    assert local.shape == (17,)
+    # Pure FedDQN default: 21-dim local state (queue, waiting, density, speed)
+    sb_local = StateBuilder(cfg)
+    local = sb_local.local_vector(snap)
+    assert local.shape == (21,)
+    assert local[2] > 0.0  # normalized density
+    assert abs(local[3] - 0.5) < 1e-6  # 25 / 50 km/h
+    assert sb_local.full_observation("B", snap, []).shape == (21,)
+
+    # Cooperative neighbor-message mode: 77-dim state
+    cfg.use_neighbor_messages = True
+    sb = StateBuilder(cfg)
     full = sb.full_observation("B", snap, [], cooperative=True)
     assert full.shape == (cfg.state_dim,)
-    blocks = full[17:].reshape(cfg.max_neighbors, cfg.neighbor_block_dim)
+    blocks = full[21:].reshape(cfg.max_neighbors, cfg.neighbor_block_dim)
     assert blocks[0, 11] == 1  # known neighbor, missing data
     assert blocks[0, 12] == 0
     assert np.all(blocks[-1] == 0)  # no neighbor in this slot

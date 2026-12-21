@@ -23,10 +23,23 @@ class StateBuilder:
 
     def local_vector(self, snapshot):
         parts = []
+        directions = snapshot.get("directions", {})
         for d in ("North", "South", "East", "West"):
-            dd = snapshot.get("directions", {}).get(d, {})
-            parts.extend([log_scale(float(dd.get("stopped_pcu", dd.get("queue_length_vehicles", 0)) or 0), self.config.max_queue_veh),
-                          log_scale(float(dd.get("waiting_vehicle_count") or 0), self.config.max_waiting), occupancy(dd)])
+            if d not in directions:
+                parts.extend([0.0, 0.0, 0.0, 0.0])
+                continue
+            dd = directions[d] or {}
+            veh_count = float(dd.get("vehicle_count") or 0)
+            if veh_count <= 0:
+                speed_norm = 1.0  # free-flow on empty existing approach
+            else:
+                speed_norm = float(np.clip(float(dd.get("average_speed_kmh") or 0) / self.config.max_speed_kmh, 0.0, 1.0))
+            parts.extend([
+                log_scale(float(dd.get("stopped_pcu", dd.get("queue_length_vehicles", 0)) or 0), self.config.max_queue_veh),
+                log_scale(float(dd.get("waiting_vehicle_count") or 0), self.config.max_waiting),
+                log_scale(float(dd.get("estimated_density_veh_per_km") or 0), self.config.max_density_pcu_per_km),
+                speed_norm,
+            ])
         parts.extend(self.phase_one_hot(snapshot.get("phase")).tolist())
         parts.append(float(np.clip(snapshot.get("phase_elapsed", 0) / self.config.max_green_sec, 0, 1)))
         vec = np.asarray(parts, dtype=np.float32)
@@ -76,8 +89,13 @@ class StateBuilder:
         assert len(vec) == self.config.neighbor_block_dim, (len(vec), self.config.neighbor_block_dim)
         return vec
 
-    def full_observation(self, node_id, snapshot, neighbor_messages, *, cooperative=True):
-        neighbors = neighbors_of(node_id) if cooperative else []
+    def full_observation(self, node_id, snapshot, neighbor_messages, *, cooperative=None):
+        if not self.config.use_neighbor_messages:
+            vec = self.local_vector(snapshot)
+            assert vec.shape == (self.config.state_dim,)
+            return vec
+        use_coop = self.config.use_neighbor_messages if cooperative is None else cooperative
+        neighbors = neighbors_of(node_id) if use_coop else []
         if len(neighbors) > self.config.max_neighbors:
             raise ValueError("max_neighbors cannot cover the SUMO corridor graph")
         by_sender = {m.sender_id: m for m in neighbor_messages}

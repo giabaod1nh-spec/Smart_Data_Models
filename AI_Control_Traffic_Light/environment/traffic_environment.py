@@ -1,23 +1,33 @@
 """Single-SUMO environment for training and paired-seed baseline evaluation."""
 import math
 import logging
+import os
 from AI_Control_Traffic_Light.agents.agent_manager import AgentManager
 from AI_Control_Traffic_Light.environment.action_executor import ActionExecutor
 from AI_Control_Traffic_Light.environment.baselines import configure_actuated, max_pressure_action
 from AI_Control_Traffic_Light.utils.path_setup import ensure_paths
 
 log = logging.getLogger(__name__)
-MODES = ("fixed", "actuated", "max_pressure", "independent", "cooperative")
+MODES = ("fixed", "actuated", "max_pressure", "independent", "cooperative", "centralized", "federated")
+RL_MODES = ("independent", "cooperative", "centralized", "federated")
+
 
 class TrafficEnvironment:
-    def __init__(self, config, *, mode="cooperative", use_gui=False,
+    def __init__(self, config, *, mode="federated", use_gui=False,
                  max_sim_time_sec=None, warmup_seconds=None):
+        os.environ.setdefault("SUMO_STEP_LENGTH", str(config.sumo_step_length))
         ensure_paths()
         if mode not in MODES:
             raise ValueError(f"Unknown control mode {mode}")
         self.config, self.mode = config, mode
-        self.manager = AgentManager(config, config.agent_nodes,
-            cooperative=mode == "cooperative", trainable=mode in ("cooperative", "independent"))
+        self.manager = AgentManager(
+            config,
+            config.agent_nodes,
+            cooperative=mode == "cooperative" or (mode == "federated" and config.use_neighbor_messages),
+            trainable=mode in RL_MODES,
+            federated=mode == "federated",
+            centralized=mode == "centralized",
+        )
         self.node_ids = list(self.manager.node_ids)
         self.action_exec = ActionExecutor(config)
         self.backend = None
@@ -45,7 +55,7 @@ class TrafficEnvironment:
             self.backend.step()
         self.backend.runtime.demand.intensity = demand_scale
         self._apply_scenario(scenario)
-        if self.mode in ("cooperative", "independent", "max_pressure"):
+        if self.mode in (*RL_MODES, "max_pressure"):
             self.action_exec.enter_adaptive_mode(self.backend.signals, self.backend._traci)
         elif self.mode == "actuated":
             configure_actuated(self.backend, self.config)
@@ -55,14 +65,17 @@ class TrafficEnvironment:
 
     def _apply_scenario(self, scenario):
         import configuration.config as cfg
-        profile = cfg.normalize_demand_profile_id(cfg.normalize_scenario_id(scenario))
+        canonical = cfg.normalize_scenario_id(scenario)
+        profile = cfg.normalize_demand_profile_id(canonical)
         if profile in ("normal", "peak", "oversaturated"):
             self.backend.set_demand_profile(profile)
-        else:
-            if cfg.normalize_scenario_id(scenario) in ("rain", "incident"):
-                self.backend.set_demand_profile("peak")
+        elif canonical == "rain":
             for nid in self.node_ids:
                 self.backend.set_scenario(scenario, target_intersection=nid)
+        else:
+            # Single-node disturbance (incident/construction) per Visualize scenario_runtime contract
+            target = "M" if "M" in self.node_ids else self.node_ids[0]
+            self.backend.set_scenario(scenario, target_intersection=target)
 
     def _observe_baseline(self):
         snaps = self.manager._collect_snapshots(self.backend)
@@ -71,7 +84,7 @@ class TrafficEnvironment:
         return snaps, global_r, {}, tp
 
     def step_once(self, *, train=False):
-        if self.mode in ("independent", "cooperative"):
+        if self.mode in RL_MODES:
             self._last_step = self.manager.decision_step(self.backend, train=train, greedy=not train)
         else:
             self._last_step = self._observe_baseline()
@@ -94,7 +107,7 @@ class TrafficEnvironment:
         self.reset(scenario, seed=self.config.seed + episode if seed is None else seed, demand_scale=demand_scale)
         collector = MetricsCollector()
         collector.begin_backend(self.backend)
-        learning = train and self.mode in ("independent", "cooperative")
+        learning = train and self.mode in RL_MODES
         while True:
             running = self.step_once(train=learning)
             collector.record_step(*self._last_step)
@@ -102,7 +115,7 @@ class TrafficEnvironment:
             if not running:
                 final = (self.manager.decision_step(self.backend, train=learning,
                          done=self._terminated, truncated=not self._terminated)
-                         if self.mode in ("independent", "cooperative") else self._observe_baseline())
+                         if self.mode in RL_MODES else self._observe_baseline())
                 collector.record_step(*final)
                 collector.record_backend(self.backend, self.manager, self.config.decision_interval_sec)
                 break

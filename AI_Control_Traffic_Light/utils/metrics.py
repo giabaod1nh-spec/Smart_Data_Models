@@ -11,6 +11,7 @@ from typing import Dict, List
 class EpisodeMetrics:
     episode: int = 0
     global_reward: float = 0.0
+    cumulative_reward: float = 0.0
     local_rewards: Dict[str, float] = field(default_factory=dict)
     avg_waiting: float = 0.0
     avg_queue: float = 0.0
@@ -23,6 +24,8 @@ class EpisodeMetrics:
     demand_pending: int = 0
     sumo_pending: int = 0
     overdue_demand_seconds: float = 0.0
+    avg_loss: float = 0.0
+    avg_q_mean: float = 0.0
     agent_diagnostics: dict = field(default_factory=dict)
     queue_distribution_pcu: dict = field(default_factory=dict)
     backlog_samples: list = field(default_factory=list)
@@ -38,6 +41,7 @@ class MetricsCollector:
         self.spillback_events = 0
         self.throughput = 0.0
         self.global_reward = 0.0
+        self.cumulative_reward = 0.0
         self.local_rewards: Dict[str, float] = {}
         self.steps = 0
         self.backend_metrics = {}
@@ -67,10 +71,15 @@ class MetricsCollector:
                     samples[key].append(value)
             diagnostics[node] = {k: float(np.mean(v)) if v else None for k, v in samples.items()}
             diagnostics[node].update(epsilon=agent.epsilon, updates=agent.update_count, decisions=agent.decision_steps)
+        all_losses = [d["loss"] for d in diagnostics.values() if d.get("loss") is not None]
+        all_q = [d["q_mean"] for d in diagnostics.values() if d.get("q_mean") is not None]
         self.backend_metrics = dict(total_waiting_vehicle_seconds=backend.trips.total_waiting_seconds-self._waiting_base,
             avg_completed_travel_time_sec=(backend.trips.completed_travel_seconds-self._travel_base)/max(1,trips),
             completed_trips_measured=trips, demand_pending=pending, sumo_pending=sumo_pending,
-            overdue_demand_seconds=overdue, agent_diagnostics=diagnostics)
+            overdue_demand_seconds=overdue,
+            avg_loss=float(np.mean(all_losses)) if all_losses else 0.0,
+            avg_q_mean=float(np.mean(all_q)) if all_q else 0.0,
+            agent_diagnostics=diagnostics)
 
     def reset(self) -> None:
         self.waiting_samples.clear()
@@ -78,6 +87,7 @@ class MetricsCollector:
         self.spillback_events = 0
         self.throughput = 0.0
         self.global_reward = 0.0
+        self.cumulative_reward = 0.0
         self.local_rewards = {}
         self.steps = 0
 
@@ -98,7 +108,9 @@ class MetricsCollector:
             for d in dirs.values():
                 self.waiting_samples.append(float(d.get("waiting_vehicle_count") or 0))
                 self.queue_samples.append(float(d.get("queue_length_vehicles") or 0))
-                self.pcu_samples.append(float(d.get("stopped_pcu") or 0))
+                pcu = float(d.get("stopped_pcu", d.get("queue_length_vehicles", 0)) or 0)
+                self.pcu_samples.append(pcu)
+                self.cumulative_reward -= pcu
             if snap.get("spillback_detected"):
                 self.spillback_events += 1
 
@@ -109,6 +121,7 @@ class MetricsCollector:
         return EpisodeMetrics(
             episode=episode,
             global_reward=self.global_reward,
+            cumulative_reward=self.cumulative_reward,
             local_rewards=dict(self.local_rewards),
             avg_waiting=sum(self.waiting_samples) / n_w,
             avg_queue=sum(self.queue_samples) / n_q,

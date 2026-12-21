@@ -69,7 +69,7 @@ def test_dqn_agent_lifecycle():
 
     # Test save and load
     with tempfile.TemporaryDirectory() as tmpdir:
-        save_path = Path(tmpdir) / "test_agent.keras"
+        save_path = Path(tmpdir) / "test_agent.pt"
         agent.save(save_path)
         assert save_path.is_file()
 
