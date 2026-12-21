@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { LaneHeatmap, useLaneRun } from '@/components/analytics/vi/LaneLos'
 import { useCurrentRun } from '@/hooks/useCurrentRun'
 import { CONDITIONS, PURPOSES, viText, viScope, reason } from '@/components/analytics/vi/presentation'
 import { useQueryClient } from '@tanstack/react-query'
@@ -23,17 +24,18 @@ export function ResearchAnalyticsPage() {
   const condition = params.get('condition') ?? ''
   const strategy = params.get('strategy') ?? ''
   const runs = (catalog.data ?? []).filter(r => r.publication.runId === params.get('run') || (!condition || at(r.metadata, 'manifest', 'measurement', 'traffic_condition') === condition) && (!strategy || at(r.metadata, 'manifest', 'control_mode') === strategy))
-  const runId = params.get('run') ?? ''
+  const runId = params.get('run') ?? params.get('losRun') ?? ''
   const defaultRunId = (runs.find(r => r.publication.runId === current.data?.simulationRunId) ?? runs.find(r => r.publication.status === 'PUBLISHED') ?? runs[0])?.publication.runId
   useEffect(() => {
-    if (!params.get('run') && defaultRunId) setParams(prev => {
+    if (!params.get('run') && (params.get('losRun') || defaultRunId)) setParams(prev => {
       if (prev.get('run')) return prev
-      const next = new URLSearchParams(prev); next.set('run', defaultRunId); return next
+      const next = new URLSearchParams(prev); next.set('run', prev.get('losRun') || defaultRunId!); next.delete('losRun'); next.delete('los23'); return next
     }, { replace: true })
   }, [defaultRunId, params, setParams])
   const selected = runs.find(r => r.publication.runId === runId)
   const purpose: Purpose = PURPOSES.includes(params.get('purpose') as Purpose) ? params.get('purpose') as Purpose : 'OPERATIONAL_60'
   const filters = { purpose, startTime: params.get('start') ? Number(params.get('start')) : undefined, endTime: params.get('end') ? Number(params.get('end')) : undefined }
+  const laneRun = useLaneRun(runId)
   const network = useResearchDataset(runId, 'network', filters)
   const evaluation = useResearchDataset(runId, 'evaluation', filters)
   const chosen = network.data?.items.find(r => windowId(r) === params.get('window')) ?? network.data?.items.at(-1)
@@ -78,12 +80,15 @@ export function ResearchAnalyticsPage() {
       <label>Từ (giây mô phỏng)<input type="number" min="0" value={params.get('start') ?? ''} placeholder="Tất cả" onChange={e => set({ start: e.target.value, window: '' })} /></label>
       <label>Đến (giây mô phỏng)<input type="number" min="0" value={params.get('end') ?? ''} placeholder="Tất cả" onChange={e => set({ end: e.target.value, window: '' })} /></label>
     </div></Panel>
+    {laneRun && <LaneHeatmap key={runId} run={laneRun} start={filters.startTime} end={filters.endTime} />}
+    {laneRun && selected?.metadata.publication_stage === 'INTERRUPTED_PREFIX' &&
+      <p className="research-context">Gold gốc bị gián đoạn tại {text(selected.metadata.actual_cutoff)} s. Heatmap LOS phía trên dùng tệp SUMO của cùng lượt, không bù dữ liệu thiếu cho các biểu đồ khác.</p>}
     {catalog.isLoading ? <DataNotice state="loading" title="Đang tải danh sách lượt mô phỏng" description="Đang tải thông tin kết quả Gold qua máy chủ." /> : catalog.isError ? <DataNotice state="error" title="Không tải được danh sách lượt mô phỏng" description="Kiểm tra cấu hình Analytics của Spring và kết nối ClickHouse, sau đó làm mới dữ liệu." /> : !runs.length ? <DataNotice state="empty" title="Chưa có lượt mô phỏng phù hợp với bộ lọc" description="Gold công bố các khoảng đo đã kết thúc sau giai đoạn khởi động và chốt kết quả theo thời điểm dừng thực tế. Danh sách tự cập nhật mỗi 15 giây." /> : <>
       <PublicationNotice run={activeRun} />
       {hasError ? <DataNotice state="error" title="Không truy vấn được dữ liệu phân tích" description={'Không tải được dữ liệu. Kiểm tra kết nối và khoảng đã chọn, sau đó làm mới.'} /> : mismatch ? <DataNotice state="warning" title="Phiên bản kết quả đã thay đổi" description="Làm mới để xem cùng một phiên bản kết quả. Dữ liệu thuộc các phiên bản khác nhau được tạm ẩn." /> : network.isLoading ? <DataNotice state="loading" title="Đang tải số liệu Gold" description="Giữ nguyên trạng thái thiếu dữ liệu, chất lượng và ranh giới khoảng đo gốc." /> : activeRun?.publication.status !== 'PUBLISHED' ? null : missingOfficial ? <DataNotice state="warning" title="Chưa có đánh giá chính thức" description={`${evaluation.data?.items.flatMap(r => Object.values(r.metrics).flatMap(m => m.reasons)).filter((v, i, a) => a.indexOf(v) === i).map(reason).join(' · ') || 'Chưa có khoảng đánh giá chính thức đủ điều kiện.'} Thời điểm chốt thực tế ${text(selected?.metadata.actual_cutoff)} s; khởi động ${text(at(selected?.metadata, 'manifest', 'measurement', 'warmup_duration'))} s. Kết quả chẩn đoán và vận hành không được dùng thay cho đánh giá chính thức.`} action={<button className="research-button" onClick={() => set({ purpose: 'DIAGNOSTIC', window: '' })}>Xem kết quả chẩn đoán</button>} /> : !chosen ? <DataNotice state="empty" title="Chưa có khoảng dữ liệu phù hợp" description="Chọn khoảng thời gian hoặc loại phân tích khác. Các khoảng đo được giữ nguyên theo kết quả đã công bố." /> : <>
         {allDirections.isLoading || allIntersections.isLoading
           ? <DataNotice state="loading" title="Đang tổng hợp theo hướng" description="Đang tải các khoảng đo đã công bố." />
-          : <TrafficOverview network={network.data?.items ?? []} directions={allDirections.data?.items ?? []}
+          : <TrafficOverview hasLaneHeatmap={!!laneRun?.windows.length} network={network.data?.items ?? []} directions={allDirections.data?.items ?? []}
               intersections={allIntersections.data?.items ?? []} cycle={typeof cycle === 'number' ? cycle : undefined}
               selectedWindow={windowId(chosen)}
               scope={[intersection, direction].filter(Boolean).join('/')}

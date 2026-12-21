@@ -32,8 +32,21 @@ tasks:
     cmds:
       - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-shared-stack.ps1
 
+  los23:
+    desc: Run a private mixed FIXED study and publish to the LOS dashboard
+    platforms: [windows]
+    cmds:
+      - powershell -NoProfile -Command "Visualize\.venv\Scripts\python.exe -B -m de.los23 --profile mixed --cycles 7 --radius-mode EXTENDED_STUDY --publish --out (Join-Path .. ('LOS23-mixed-' + (Get-Date -Format yyyyMMdd-HHmmss))) {{.CLI_ARGS}}; exit $LASTEXITCODE"
+
   sumo:
-    desc: SUMO FIXED using the Docker stack's shared run authority — Windows
+    desc: SUMO FIXED mixed 4800 veh/h with automatic end-of-run LOS reporting
+    interactive: true
+    platforms: [ windows ]
+    cmds:
+      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-shared-sumo.ps1 -MixedLos {{.CLI_ARGS}}
+
+  sumo-normal:
+    desc: Original SUMO FIXED normal demand without the mixed study
     interactive: true
     platforms: [ windows ]
     cmds:

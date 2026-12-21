@@ -107,7 +107,7 @@ function IntersectionDashboard({ intersectionId, query, scope, onBack }: {
 
     {UI_PREVIEW_MODE&&!run&&!data
       ? <PreviewSignalTable node={node}/>
-      : <ApproachMonitoringTable node={node} run={metadata?.simulationRunId??undefined} rows={rows} lights={lights} loading={isLoading}
+      : <ApproachMonitoringTable node={node} run={metadata?.simulationRunId??run?.simulationRunId??undefined} rows={rows} lights={lights} loading={isLoading}
           stale={delayed||terminal||!running||run?.runtimeLiveness==='UNCERTAIN'} time={metadata?.simulationTime} />}
     <div className="id-monitoring-grid">
       <IntersectionSignalPanel node={node} rows={rows} lights={lights} time={metadata?.simulationTime}

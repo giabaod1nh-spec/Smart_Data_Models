@@ -10,6 +10,7 @@ import './trafficOverview.css'
 const colors = ['#46d8a1','#97d974','#f3d467','#ffa954','#fc7373','#df83bf','#64788c']
 const badge = (g: number) => <b className="ta-grade" style={{ color: colors[g], background: colors[g]+'23' }}>{grades[g]}</b>
 type Props = {
+  hasLaneHeatmap?: boolean
   network: ResearchRow[]
   directions: ResearchRow[]
   intersections: ResearchRow[]
@@ -19,7 +20,7 @@ type Props = {
   select: (id: string, window?: string) => void
 }
 
-export function TrafficOverview({ network, directions, intersections, scope, selectedWindow, cycle, select }: Props) {
+export function TrafficOverview({ hasLaneHeatmap, network, directions, intersections, scope, selectedWindow, cycle, select }: Props) {
   const [byNode, setByNode] = useState(false)
   const speed = network.some(r => r.metrics.time_weighted_speed_kmh) ? 'time_weighted_speed_kmh' : 'average_speed_kmh'
   const windows = useMemo(() => [...network].sort((a,b) => a.startTime - b.startTime), [network])
@@ -69,7 +70,7 @@ export function TrafficOverview({ network, directions, intersections, scope, sel
       <article><span>{qualifiedOnly ? 'Hướng có làn từng ở mức E hoặc F' : 'Hướng có lúc ở mức E hoặc F'}</span><strong>{assessed.length ? assessed.filter(s => s.longest > 0).length + ' / ' + assessed.length : '—'}</strong><small>Trong số hướng có dữ liệu độ trễ</small></article>
     </div>
     {!hasDensity && <p className="ta-note">Lượt này chưa công bố mật độ. Chạy lượt mới sau khi cập nhật Gold và bộ thu SUMO để có đủ chỉ số.</p>}
-    <Panel>
+    {!hasLaneHeatmap && <Panel>
       <PanelHeader title={qualifiedOnly ? 'Diễn biến LOS của các làn đủ điều kiện' : 'Diễn biến mức phục vụ theo thời gian'} description={sorting[order] + ' · Mỗi ô lấy độ trễ trung bình lớn nhất trong các làn trong khoảng đo. Xếp mức xe cơ giới theo Bảng 4 TCCS 24:2018.'} actions={ordering} />
       {!assessed.length && arms.length > 0 && <p className="ta-note">Chưa có hướng nào đủ điều kiện xếp LOS. Ví dụ {viScope(arms[0].id)} ở khoảng đầu · {missingDelay(arms[0].ordered[0])} Trỏ vào từng ô để xem lý do.</p>}
       <div className="ta-toolbar">
@@ -100,8 +101,13 @@ export function TrafficOverview({ network, directions, intersections, scope, sel
         </table>
       </div>
       <p className="ta-caption">Các ô bên trái xếp theo thời gian. Thanh bên phải cộng số giây theo từng mức A–F và phần thiếu dữ liệu. Trỏ vào ô xám để xem lý do.</p>
-    </Panel>
+    </Panel>}
     <Panel>
+      {hasLaneHeatmap && <div className="ta-toolbar">
+        <button type="button" aria-pressed={!byNode} onClick={() => setByNode(false)}>Hướng vào</button>
+        <button type="button" aria-pressed={byNode} onClick={() => setByNode(true)}>Giao lộ</button>
+        <span>Xếp hạng theo Gold gốc · Không gồm ước tính mở rộng</span>
+      </div>}
       <PanelHeader title={(qualifiedOnly ? 'Xếp hạng các làn đủ điều kiện theo ' : 'Xếp hạng ') + (byNode ? 'giao lộ' : 'hướng vào')} actions={ordering} description={sorting[order] + '. Tính trung bình độ trễ F.5 của từng làn theo lượng xe đến quy đổi (PCU), rồi chọn làn có độ trễ cao nhất. Chỉ xét các khoảng đủ điều kiện.'} />
       <div className="ta-scroll"><table className="research-table"><thead><tr>
         {['Vị trí',qualifiedOnly ? 'LOS của làn' : 'LOS TCCS','Độ trễ trung bình (giây/xe)','Thời gian có LOS (s)','Thời gian E/F (%)','E/F liên tục dài nhất (s)','Mật độ trung bình (xe/km/làn)','Vận tốc trung bình (km/h)','Làn có độ trễ cao nhất'].map(h => <th key={h}>{h}</th>)}

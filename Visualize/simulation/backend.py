@@ -203,6 +203,12 @@ class SumoBackend:
         experiment = self.behavior_experiment
         behavior_profile = experiment.get("profile", behavior_config()["active_profile"])
         resolution = experiment.get("lateral_resolution", .4 if behavior_profile in ("lateral", "integrated") else None)
+        mixed = None
+        if os.environ.get("SUMO_LOS23_MIXED") == "1":
+            if not self.analytics_measurements or (control_mode or self.control_mode) != "FIXED":
+                raise ValueError("Mixed LOS capture requires FIXED and measurements")
+            from de.los23.live import prepare, capture_options
+            mixed = prepare(self.runtime, reg, run_dir, config_path, net_path, self.sumo_seed, cfg.SUMO_STEP_LENGTH)
         routes = runtime_route_files(config_path, run_dir, reg.boundary_sources(),
                                      behavior_profile=behavior_profile,
                                      behavior_overrides=experiment.get("overrides"),
@@ -317,7 +323,8 @@ class SumoBackend:
                 "controller_identity": {"strategy": control_mode or self.control_mode, "git_commit_reference": "git_commit",
                                         "model_checkpoint": None, "controller_seed": None},
                 "network_identity_reference": "assets.net_file.sha256",
-                "demand_profile_identity": {"profile": self.runtime.state.demand_profile_id,
+                "demand_profile_identity": {"profile": "mixed" if mixed else self.runtime.state.demand_profile_id,
+                                            **({"source_hash": mixed["source_hash"]} if mixed else {}),
                                             "config_hash": reg.config_hash},
                 "vehicle_composition_identity": reg.export_effective_config().get("composition"),
                 "simulation_step_length": self.behavior_experiment.get("step_length", cfg.SUMO_STEP_LENGTH),
@@ -369,6 +376,8 @@ class SumoBackend:
                              "--tripinfo-output.write-unfinished", "true",
                              "--tripinfo-output.write-undeparted", "true"])
 
+        if mixed:
+            sumo_cmd.extend(capture_options(run_dir / "los23", config_path))
         self.research_sumo_command = list(sumo_cmd)
         log.info("Starting SUMO: %s", " ".join(sumo_cmd))
         try:

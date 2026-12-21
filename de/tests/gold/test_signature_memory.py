@@ -55,5 +55,5 @@ def test_result_signatures_preserve_duplicate_conflict_and_payload_hash_rules():
 def test_v1_gold_applies_memory_migration_after_publication_views():
     from de.scripts.migrate_clickhouse import select_migrations
     paths = select_migrations(Path('de/migrations'), v1_gold=True)
-    assert [p.name for p in paths][-2:] == [
-        '010_create_gold_analytics_v1.sql', '011_bound_gold_signature_memory.sql']
+    assert [p.name for p in paths][-3:] == [
+        '010_create_gold_analytics_v1.sql', '011_bound_gold_signature_memory.sql', '012_los23_studies.sql']

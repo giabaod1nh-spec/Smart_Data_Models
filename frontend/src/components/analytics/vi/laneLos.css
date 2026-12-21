@@ -1,0 +1,19 @@
+ .lane-los {min-width:0;max-width:100%;padding:14px 0;color:var(--text-primary);font-size:13px;line-height:1.55}
+.lane-los p {color:var(--text-secondary);margin:10px 0}
+.lane-tools {display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0}
+.lane-tools button,.lane-grid button {background:#142737;border:1px solid #365064;border-radius:6px;color:#e0e8ef;font:inherit;padding:7px 11px;cursor:pointer}
+.lane-tools [aria-pressed=true] {border-color:#48c9b0;background:#113738;color:#aff6eb}
+.lane-tools button:disabled {opacity:.55}
+.lane-scroll {overflow:auto;max-width:100%;max-height:540px;margin:10px 0}
+.lane-los .lane-scroll table {width:100%;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums;text-align:left;white-space:nowrap}
+.lane-scroll td,.lane-scroll th {padding:6px 9px;border-bottom:1px solid var(--border)}
+.lane-scroll th {color:#bdd1de;font-size:12px;background:#11212e;font-weight:500}
+.lane-scroll thead th {position:sticky;top:0;z-index:2}
+.lane-scroll .lane-grid th:first-child {position:sticky;left:0;max-width:220px;min-width:128px;white-space:normal;overflow-wrap:anywhere}
+.lane-grid th:not(:first-child){text-align:center}
+.lane-scroll .lane-grid td {padding:3px}
+.lane-grid button {width:100%;min-width:65px;border-color:transparent;font-weight:700}
+.lane-grid button:hover,.lane-grid [aria-pressed=true] {border-color:currentColor}
+.lane-period {display:flex;align-items:center;gap:12px;font-size:13px;margin:12px 0}
+.lane-period select {background:#11212e;color:#dbeaf2;border:1px solid #365064;border-radius:6px;padding:7px}
+.lane-link {display:inline-block;margin-inline-start:12px;color:#7bd8f7;text-decoration:underline}

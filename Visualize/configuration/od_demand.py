@@ -64,7 +64,14 @@ def condition_demand(name, registry, *, total_vph=None):
     normal = {"left": .28, "straight": .42, "right": .30}
     bias = normal if name == "NORMAL" else ({"left": .65, "straight": .30, "right": .05}
                                              if name == "MORNING_PEAK" else {"left": .05, "straight": .30, "right": .65})
+    def distribution(source, mix):
+        # The optional mixed feeders are single-movement sources. Keep the
+        # existing ordering and validation for the regular network profiles.
+        if getattr(registry, "profile", None) == "mixed" and len(source["destinations"]) == 1:
+            return {source["destinations"][0]["movement"]: 1.0}
+        return mix
+
     rows = [dict(start=start, total_vph=total * factor, sources=allocation,
-                 composition=composition, movements={sid: mix for sid in sources})
+                 composition=composition, movements={sid: distribution(src, mix) for sid, src in sources.items()})
             for start, factor, mix in ((0, 1, bias), (300, 1, bias), (900, .75, normal))]
     return ODDemand(rows, sources, composition)

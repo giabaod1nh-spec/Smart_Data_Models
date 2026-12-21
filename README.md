@@ -89,6 +89,13 @@ Có thể dùng npm.cmd install nếu không dùng pnpm. frontend/.env.local đ�
 
 ## 5. Chạy toàn bộ luồng V1
 
+Trên Windows, `task sumo` dùng FIXED mixed (tổng mục tiêu 4.800 xe/h). Sau khi
+chạy xong 420 giây, giữ terminal mở đến khi thấy `Verified Gold LOS23`. Trong
+Traffic Analytics, heatmap tự cập nhật theo mã lượt chạy. Chọn một ô để xem các làn.
+Intersection Details hiển thị LOS toàn lượt của hướng đang chọn. Cần Spring mới chạy với profile analytics
+và migration 012. Dùng `task sumo-normal` để chạy phân bố normal cũ, không thu
+LOS mở rộng. `task sumo-ai` giữ điều khiển thích nghi. Xem [chi tiết LOS](de/los23/README.md).
+
 Chạy từ repository root (thư mục chứa `Taskfile.yaml`). Mỗi lệnh `task spring`, `task sumo`, `task fe` dùng một terminal riêng.
 
 ~~~powershell

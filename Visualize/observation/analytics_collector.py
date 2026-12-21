@@ -9,6 +9,7 @@ from collections import Counter, defaultdict
 import hashlib
 import json
 import math
+import os
 import re
 from pathlib import Path
 import xml.etree.ElementTree as ET
@@ -73,6 +74,7 @@ class MeasurementCollector:
         self.tc, self.trips, self.runtime = tc, trips, runtime
         self.accumulator = AnalyticsAccumulator(run_id)
         self.outbox_mode = outbox_mode
+        self.emit_approach_loss = not outbox_mode or os.getenv("SUMO_V1_APPROACH_LOSS", "1") == "1"
         self.persist_pending = None
         self.collection_errors = []
         self.source_complete = False
@@ -324,7 +326,8 @@ class MeasurementCollector:
             entry = self.entry_losses.get(vid, {}).pop(zone, None)
             if (entry and entry[0] == visit and now > entry[1] and self._number(loss)
                     and self._number(entry[2]) and loss >= entry[2]):
-                extra["approach_time_loss_sec"] = loss - entry[2]
+                if self.emit_approach_loss:
+                    extra["approach_time_loss_sec"] = loss - entry[2]
         self.accumulator.add("crossings", dict(vehicle_id=vid,
             **extra,
             vehicle_class=state["vehicle_class"], source_role=self.trips.measurement_role(vid),

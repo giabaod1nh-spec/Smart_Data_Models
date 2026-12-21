@@ -30,7 +30,7 @@ def select_migrations(
     if v1_gold:
         return [migrations_dir / name for name in ('008_create_silver_v1.sql',
             '009_create_silver_analytics_v1.sql', '010_create_gold_analytics_v1.sql',
-            '011_bound_gold_signature_memory.sql')]
+            '011_bound_gold_signature_memory.sql', '012_los23_studies.sql')]
     if v1_silver:
         return [migrations_dir / "008_create_silver_v1.sql", migrations_dir / "009_create_silver_analytics_v1.sql"]
     if v1_bronze:

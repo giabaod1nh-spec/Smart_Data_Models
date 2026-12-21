@@ -1,6 +1,7 @@
 param(
     [ValidateSet('FIXED', 'ADAPTIVE')][string]$ControlMode = 'FIXED',
     [double]$MaxSimTime = 420,
+    [switch]$MixedLos,
     [switch]$Headless,
     [switch]$Fast,
     [string]$ModelsDir = $env:RL_MODELS_DIR,
@@ -45,6 +46,27 @@ $settings = @{
     KAFKA_OUTBOX_ENABLED = 'false'
     KAFKA_PUBLISH_ENABLED = 'false'
 }
+if ($MixedLos) {
+    if ($ControlMode -ne 'FIXED') { throw 'Mixed LOS requires FIXED.' }
+    if (!$RunId) { $RunId = [guid]::NewGuid().ToString() }
+    if ($RunId -notmatch '^[a-zA-Z0-9][a-zA-Z0-9_.-]*$') { throw 'Invalid simulation run ID.' }
+    $settings['SUMO_LOS23_MIXED'] = '1'
+    $settings['PYTHONPATH'] = "$repoRoot;$visualizeRoot;$env:PYTHONPATH"
+    Write-Host "LOS23 mixed / 4800 veh/h / run $RunId"
+}
+# The shared Docker stack can be built from an older checkout. Negotiate
+# the optional field before the producer computes the V1 payload hash.
+$rawIds = @(docker ps --filter label=com.docker.compose.service=de-kafka-raw-v1 --format '{{.ID}}')
+$supportsLoss = $false
+if ($rawIds.Count -eq 1) {
+    $schema = docker exec $rawIds[0] cat /app/contracts/events/intersection-observation-v1.schema.json
+    if ($LASTEXITCODE -eq 0) {
+        $contract = ($schema -join "`n") | ConvertFrom-Json
+        $supportsLoss = $null -ne $contract.'$defs'.analytics_crossings.properties.approach_time_loss_sec
+    }
+}
+$settings['SUMO_V1_APPROACH_LOSS'] = if ($supportsLoss) { '1' } else { '0' }
+if (!$supportsLoss) { Write-Host 'Raw V1 compatibility: omitting optional approach_time_loss_sec.' }
 $previous = @{}
 foreach ($key in $settings.Keys) {
     $previous[$key] = [Environment]::GetEnvironmentVariable($key, 'Process')
@@ -61,6 +83,13 @@ Push-Location $visualizeRoot
 try {
     & $python @runnerArgs
     if ($LASTEXITCODE -ne 0) { throw "SUMO exited with code $LASTEXITCODE" }
+    if ($MixedLos) {
+        $runFolder = Join-Path $sharedRuns $RunId
+        Write-Host "Calculating LOS from $runFolder"
+        & $python -B -m de.los23.live $runFolder
+        if ($LASTEXITCODE -ne 0) { throw "SUMO completed but LOS was not published. See $runFolder" }
+        Write-Host "http://localhost:5173/analytics?run=$RunId"
+    }
 } finally {
     Pop-Location
     foreach ($key in $previous.Keys) { [Environment]::SetEnvironmentVariable($key, $previous[$key], 'Process') }
