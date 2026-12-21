@@ -14,7 +14,7 @@ export function MetricValue({ metric, name, compact = false }: { metric?: Resear
     </span>}
     {(formatValue(metric) === '—' || (!compact && metric?.status !== 'PARTIAL')) && <small>{viText(metric?.status ?? 'UNAVAILABLE')}</small>}
     <span id={id} className="research-help" role="tooltip">{DEFINITIONS[name] ?? LABELS[name] ?? name}<br />
-      {metric ? `${metric.population} · ${viUnit(metric.unit)}` : 'Chưa có số liệu tổng hợp cho đối tượng này.'}
+      {metric ? `${viText(metric.population)} · ${viUnit(metric.unit)}` : 'Chưa có số liệu tổng hợp cho đối tượng này.'}
       {metric?.reasons.map(r => <span key={r}><br />{reason(r)}</span>)}
       {metric?.denominator !== null && metric?.denominator !== undefined && <span><br />Tử số: {text(metric.numerator)} · mẫu số: {text(metric.denominator)}</span>}
     </span>

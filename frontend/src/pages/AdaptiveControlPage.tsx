@@ -3,7 +3,22 @@ import { BrainCircuit, CircleGauge, Rows3 } from 'lucide-react'
 import { useRlAgentStatus } from '@/hooks/useRlAgentStatus'
 import { useSetControlMode } from '@/hooks/useControlCommand'
 import { DataNotice, MetricStrip, PageHeader, Panel, PanelHeader, StatusPill } from '@/components/operations/OperationalUI'
-import { apiErrorMessage } from '@/utils/apiErrors'
+import { classifyApiError } from '@/utils/apiErrors'
+
+const signals: Record<string, string> = {
+  KEEP_CURRENT_PHASE: 'Giữ pha', SWITCH_TO_NEXT_PHASE: 'Chuyển pha',
+  KEEP: 'Giữ pha', SWITCH: 'Chuyển pha', UNKNOWN: 'Chưa xác định',
+  NS_GREEN: 'Xanh Bắc – Nam', NS_YELLOW: 'Vàng Bắc – Nam',
+  EW_GREEN: 'Xanh Đông – Tây', EW_YELLOW: 'Vàng Đông – Tây', ALL_RED: 'Đỏ tất cả các hướng',
+}
+
+function signalLabel(code?: string | null) {
+  return code ? signals[code] ?? code : '—'
+}
+
+function formatNumber(value: number, digits: number) {
+  return Number(value).toLocaleString('vi-VN', { minimumFractionDigits: digits, maximumFractionDigits: digits })
+}
 
 export function AdaptiveControlPage() {
   const rl = useRlAgentStatus(true)
@@ -14,9 +29,12 @@ export function AdaptiveControlPage() {
     setFeedback(null)
     try {
       const response = await modeMutation.mutateAsync({ mode: 'ADAPTIVE' })
-      setFeedback(response.queued ? 'Adaptive mode command queued. Wait for the runtime status to confirm the switch.' : 'Adaptive mode command accepted by the control runtime.')
+      setFeedback(response.queued ? 'Đã đưa lệnh vào hàng đợi. Chờ bộ điều khiển xác nhận chuyển sang chế độ thích ứng.' : 'Bộ điều khiển đã tiếp nhận lệnh bật chế độ thích ứng.')
     } catch (error) {
-      setFeedback(apiErrorMessage(error, 'Could not activate adaptive mode. Check the Control API and SUMO runtime.'))
+      const kind = classifyApiError(error)
+      setFeedback(kind === 'unauthorized' ? 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'
+        : kind === 'forbidden' ? 'Tài khoản của bạn không có quyền thay đổi chế độ điều khiển.'
+          : 'Không thể bật chế độ thích ứng. Kiểm tra kết nối với API điều khiển và trạng thái SUMO.')
     }
   }
 
@@ -25,40 +43,40 @@ export function AdaptiveControlPage() {
 
   return <div className="ops-page">
     <PageHeader
-      title="Adaptive control"
-      description="Current cooperative DQN outputs and controller metrics. The UI reports runtime evidence without inventing decision explanations."
-      meta={<StatusPill tone={rl.enabled ? 'healthy' : rl.isError ? 'critical' : 'neutral'} pulse={rl.enabled}>{rl.enabled ? `Active · ${rl.mode ?? 'Adaptive'}` : rl.isError ? 'Controller unavailable' : 'Not active'}</StatusPill>}
-      actions={<button className="primary-action" disabled={rl.enabled || modeMutation.isPending} onClick={() => void activateAdaptive()}>{modeMutation.isPending ? 'Sending command…' : rl.enabled ? 'Adaptive mode active' : 'Activate adaptive mode'}</button>}
+      title="Điều khiển thích ứng"
+      description="Theo dõi quyết định điều khiển đèn của các tác nhân DQN và tình trạng hàng chờ tại từng giao lộ."
+      meta={<StatusPill tone={rl.enabled ? 'healthy' : rl.isError ? 'critical' : 'neutral'} pulse={rl.enabled}>{rl.enabled ? 'Đang hoạt động' : rl.isError ? 'Không kết nối được bộ điều khiển' : 'Chưa kích hoạt'}</StatusPill>}
+      actions={<button className="primary-action" disabled={rl.enabled || modeMutation.isPending} onClick={() => void activateAdaptive()}>{modeMutation.isPending ? 'Đang gửi lệnh…' : rl.enabled ? 'Đã bật chế độ thích ứng' : 'Bật chế độ thích ứng'}</button>}
     />
     {feedback && <div className="inline-feedback" role="status">{feedback}</div>}
     <MetricStrip metrics={[
-      { label: 'Active agents', value: String(rl.agents.length), icon: <BrainCircuit size={17} />, meta: 'Reported by /rl/status' },
-      { label: 'Global reward', value: global?.globalReward !== undefined ? Number(global.globalReward).toFixed(3) : '—', icon: <CircleGauge size={17} />, meta: 'Controller-provided metric', unavailable: global?.globalReward === undefined },
-      { label: 'Average queue', value: global?.averageQueue !== undefined ? Number(global.averageQueue).toFixed(1) : '—', unit: 'veh', icon: <Rows3 size={17} />, meta: 'Controller-provided metric', unavailable: global?.averageQueue === undefined },
-      { label: 'Average waiting vehicles', value: global?.averageWaitingVehicles !== undefined ? Number(global.averageWaitingVehicles).toFixed(1) : '—', unit: 'veh', icon: <Rows3 size={17} />, meta: 'Controller-provided metric', unavailable: global?.averageWaitingVehicles === undefined },
-      { label: 'Spillback flags', value: String(spillbackAgents), tone: spillbackAgents ? 'warning' : 'healthy', meta: 'Current agent snapshots' },
+      { label: 'Tác nhân đang hoạt động', value: String(rl.agents.length), icon: <BrainCircuit size={17} />, meta: 'Theo trạng thái bộ điều khiển' },
+      { label: 'Phần thưởng toàn mạng', value: global?.globalReward !== undefined ? formatNumber(global.globalReward, 3) : '—', icon: <CircleGauge size={17} />, meta: 'Theo bộ điều khiển', unavailable: global?.globalReward === undefined },
+      { label: 'Số xe trung bình trong hàng chờ', value: global?.averageQueue !== undefined ? formatNumber(global.averageQueue, 1) : '—', unit: 'xe', icon: <Rows3 size={17} />, meta: 'Theo bộ điều khiển', unavailable: global?.averageQueue === undefined },
+      { label: 'Số xe đang chờ trung bình', value: global?.averageWaitingVehicles !== undefined ? formatNumber(global.averageWaitingVehicles, 1) : '—', unit: 'xe', icon: <Rows3 size={17} />, meta: 'Theo bộ điều khiển', unavailable: global?.averageWaitingVehicles === undefined },
+      { label: 'Cảnh báo tràn hàng chờ', value: String(spillbackAgents), tone: spillbackAgents ? 'warning' : 'healthy', meta: 'Số tác nhân đang báo tràn hàng chờ' },
     ]} />
 
     <div className="adaptive-layout">
       <Panel className="adaptive-agents-panel">
-        <PanelHeader title="Agent state" description="Current action, phase, queue, waiting vehicles, reward and neighbor coordination" />
-        {rl.isLoading ? <DataNotice state="loading" title="Loading adaptive state" description="Polling the controller status endpoint." /> : rl.isError ? <DataNotice state="error" title="Adaptive status unavailable" description="The read-only controller endpoint is not reachable. Traffic realtime data may still be available." /> : !rl.enabled || rl.agents.length === 0 ? <DataNotice state="empty" title="No active agent outputs" description="Adaptive mode must be active before per-agent decisions are exposed." /> : (
-          <div className="ops-table-wrap"><table className="ops-table"><thead><tr><th>Agent</th><th>Action</th><th>Phase</th><th>Queue</th><th>Waiting (veh)</th><th>Reward</th><th>Neighbors</th><th>Spillback</th></tr></thead><tbody>{rl.agents.map((agent) => <tr key={agent.id}><td><strong>{agent.id}</strong></td><td><span className="action-code">{agent.action ?? '—'}</span></td><td><code>{agent.phase ?? '—'}</code></td><td className="numeric">{agent.queue ?? '—'}</td><td className="numeric">{agent.waiting ?? '—'}</td><td className={`numeric ${(agent.reward ?? 0) < 0 ? 'value-critical' : 'value-positive'}`}>{agent.reward !== undefined ? Number(agent.reward).toFixed(3) : '—'}</td><td>{agent.neighbors?.join(', ') || '—'}</td><td>{agent.spillback_detected ? <StatusPill tone="warning">Detected</StatusPill> : <StatusPill tone="healthy">Clear</StatusPill>}</td></tr>)}</tbody></table></div>
+        <PanelHeader title="Trạng thái từng tác nhân" description="Quyết định điều khiển, pha đèn và tình trạng giao thông tại từng giao lộ" />
+        {rl.isLoading ? <DataNotice state="loading" title="Đang tải trạng thái điều khiển" description="Đang lấy dữ liệu từ bộ điều khiển." /> : rl.isError ? <DataNotice state="error" title="Không tải được trạng thái điều khiển thích ứng" description="Không kết nối được với bộ điều khiển. Dữ liệu giao thông trực tiếp vẫn có thể được cập nhật." /> : !rl.enabled || rl.agents.length === 0 ? <DataNotice state="empty" title="Chưa có quyết định điều khiển" description="Quyết định của từng tác nhân sẽ hiển thị khi chế độ thích ứng hoạt động và có dữ liệu." /> : (
+          <div className="ops-table-wrap"><table className="ops-table"><thead><tr><th>Tác nhân</th><th>Quyết định</th><th>Pha đèn</th><th>Hàng chờ (xe)</th><th>Đang chờ (xe)</th><th>Phần thưởng</th><th>Giao lộ lân cận</th><th>Tràn hàng chờ</th></tr></thead><tbody>{rl.agents.map((agent) => <tr key={agent.id}><td><strong>{agent.id}</strong></td><td><span className="action-code">{signalLabel(agent.action)}</span></td><td>{signalLabel(agent.phase)}</td><td className="numeric">{agent.queue?.toLocaleString('vi-VN') ?? '—'}</td><td className="numeric">{agent.waiting?.toLocaleString('vi-VN') ?? '—'}</td><td className={`numeric ${(agent.reward ?? 0) < 0 ? 'value-critical' : 'value-positive'}`}>{agent.reward !== undefined ? formatNumber(agent.reward, 3) : '—'}</td><td>{agent.neighbors?.join(', ') || '—'}</td><td>{agent.spillback_detected ? <StatusPill tone="warning">Có</StatusPill> : <StatusPill tone="healthy">Không</StatusPill>}</td></tr>)}</tbody></table></div>
         )}
       </Panel>
 
       <Panel>
-        <PanelHeader title="Decision interpretation" description="What the current contract can and cannot prove" />
+        <PanelHeader title="Cách đọc quyết định điều khiển" description="Dữ liệu hiện có và giới hạn khi diễn giải" />
         <div className="evidence-list">
-          <div><span>Observed output</span><strong>KEEP / SWITCH</strong><small>Actions are reported directly by the controller status endpoint.</small></div>
-          <div><span>Inputs available</span><strong>Queue, waiting, phase, spillback</strong><small>These values can be displayed beside an action but do not by themselves prove causation.</small></div>
-          <div><span>Decision reason</span><strong>Not exposed</strong><small>No backend decision-log or explanation field is currently available.</small></div>
+          <div><span>Quyết định của tác nhân</span><strong>Giữ pha / Chuyển pha</strong><small>Tác nhân đề xuất duy trì pha đèn hiện tại hoặc chuyển sang pha tiếp theo.</small></div>
+          <div><span>Thông tin đi kèm</span><strong>Hàng chờ, số xe đang chờ, pha đèn và tình trạng tràn hàng chờ</strong><small>Các chỉ số này mô tả tình trạng giao thông tại thời điểm ra quyết định.</small></div>
+          <div><span>Lý do ra quyết định</span><strong>Chưa có dữ liệu</strong><small>Bộ điều khiển chưa cung cấp lý do chọn từng hành động.</small></div>
         </div>
       </Panel>
 
       <Panel>
-        <PanelHeader title="Decision history" description="Traceable controller actions over simulation time" />
-        <DataNotice state="empty" title="Decision-history endpoint not available" description="The current runtime exposes only the latest per-agent snapshot. Add a backend decision log before presenting historical explanations or action timelines." />
+        <PanelHeader title="Lịch sử quyết định" description="Các quyết định theo thời gian mô phỏng" />
+        <DataNotice state="empty" title="Chưa có lịch sử quyết định" description="Hệ thống hiện chỉ cung cấp trạng thái mới nhất của từng tác nhân." />
       </Panel>
     </div>
   </div>

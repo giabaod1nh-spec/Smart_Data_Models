@@ -10,16 +10,16 @@ const NAV_ITEMS = [
   { to: '/operations', label: 'Operations', description: 'Network performance', icon: Activity },
   { to: '/intersections', label: 'Intersections', description: 'Current-run inventory', icon: Network },
   { to: '/analytics', label: 'Traffic Analytics', description: 'Published run evidence', icon: BarChart3 },
-  { to: '/adaptive-control', label: 'Adaptive Control', description: 'DQN decisions', icon: BrainCircuit },
-  { to: '/experiments', label: 'Experiments', description: 'Run comparison', icon: FlaskConical },
+  { to: '/adaptive-control', label: 'Điều khiển thích ứng', description: 'Quyết định của DQN', icon: BrainCircuit },
+  { to: '/experiments', label: 'Thử nghiệm', description: 'So sánh lượt mô phỏng', icon: FlaskConical },
   { to: '/system', label: 'System', description: 'Pipeline health', icon: ServerCog },
 ] as const
 
 function pageTitle(pathname: string): string {
   if (pathname.startsWith('/intersections/')) return 'Intersection detail'
   if (pathname.startsWith('/intersections')) return 'Intersections'
-  if (pathname.startsWith('/adaptive-control')) return 'Adaptive control'
-  if (pathname.startsWith('/experiments')) return 'Experiments'
+  if (pathname.startsWith('/adaptive-control')) return 'Điều khiển thích ứng'
+  if (pathname.startsWith('/experiments')) return 'Thử nghiệm'
   if (pathname.startsWith('/system')) return 'System monitoring'
   if (pathname.startsWith('/analytics')) return 'Gold analytics'
   return 'Traffic operations'
