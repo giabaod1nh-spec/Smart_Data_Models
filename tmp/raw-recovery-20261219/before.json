@@ -1,0 +1,396 @@
+{
+  "run_id": "0d9d4495-4744-41d5-87f6-c44b6e2784a7",
+  "at": "2026-12-19T11:23:06.824529+00:00",
+  "health": {
+    "8097": {
+      "state": "FAULTED",
+      "ready": false,
+      "assigned": [],
+      "raw_deliveries": 51188,
+      "quarantine_deliveries": 0,
+      "buffered_records": 0,
+      "topic_identity": null,
+      "last_successful_persistence_time": null,
+      "last_successful_commit_time": null,
+      "failure_reason": "KafkaError{code=_TIMED_OUT,val=-185,str=\"Failed while waiting for controller: Local: Timed out\"}",
+      "partition_offsets": [],
+      "initial_source_boundaries": [
+        {
+          "topic": "traffic.observations.v1",
+          "partition_id": 0,
+          "topic_identity": "mtX8XigISr6SEIHzSKm04g",
+          "initial_offset": 3
+        },
+        {
+          "topic": "traffic.observations.v1",
+          "partition_id": 1,
+          "topic_identity": "mtX8XigISr6SEIHzSKm04g",
+          "initial_offset": 240
+        },
+        {
+          "topic": "traffic.observations.v1",
+          "partition_id": 2,
+          "topic_identity": "mtX8XigISr6SEIHzSKm04g",
+          "initial_offset": 374
+        }
+      ],
+      "received": 0,
+      "persisted": 0,
+      "retries": 0,
+      "consumer_thread_alive": false
+    },
+    "8098": {
+      "ready": true,
+      "state": "READY",
+      "error": null,
+      "partitions": {
+        "0": {
+          "topic_identity": "mtX8XigISr6SEIHzSKm04g",
+          "next_source_offset": 17909,
+          "safe_next_offset": 17909,
+          "offset_distance": 0
+        },
+        "1": {
+          "topic_identity": "mtX8XigISr6SEIHzSKm04g",
+          "next_source_offset": 17150,
+          "safe_next_offset": 17150,
+          "offset_distance": 0
+        },
+        "2": {
+          "topic_identity": "mtX8XigISr6SEIHzSKm04g",
+          "next_source_offset": 16746,
+          "safe_next_offset": 16746,
+          "offset_distance": 0
+        }
+      },
+      "processed": 0,
+      "source_topic": "traffic.observations.v1",
+      "source_binding": "/raw/ledger.sqlite3",
+      "processor_name": "bronze-v1",
+      "processor_version": "1",
+      "bronze_schema_version": "1",
+      "last_successful_batch_at": "2026-12-19T11:23:05.582675+00:00",
+      "metrics_stale": false,
+      "dependency_measurement_available": true,
+      "processing_status_counts": {
+        "COMPLETED": 51188
+      },
+      "dispositions": {
+        "ACCEPTED_NEW": 51163,
+        "SEMANTIC_DUPLICATE": 25
+      },
+      "pending_delivery_count": 0,
+      "pending_intents": 0,
+      "attempts": 51198,
+      "retries": 10,
+      "recovery_attempts": 0,
+      "cas_failures": 0,
+      "pending_reconciliation": 0,
+      "pending_invalidation_mirrors": 0,
+      "integrity_faults": 0,
+      "batch_latency_sec": 0.15318468599980406,
+      "processing_rate": 0.0
+    },
+    "8095": {
+      "status": "READY",
+      "ready": true,
+      "worker_alive": true,
+      "reader_initialized": true,
+      "clickhouse_ok": true,
+      "sqlite_ok": true,
+      "schema_ok": true,
+      "lifecycle_ok": true,
+      "lifecycle_error": "",
+      "lock_held": true,
+      "namespace": "live",
+      "mode": "main",
+      "shutdown_requested": false,
+      "snapshot_at": "2026-12-19T11:23:05.602037Z",
+      "metrics": {
+        "batches_total": 0,
+        "records_processed_total": 0,
+        "quarantined_total": 0,
+        "idempotent_observed_count": 0,
+        "recovered_partial_count": 0,
+        "uncertain_write_reconciliations": 0,
+        "retries_total": 0,
+        "fault_code": "",
+        "fault_message": "",
+        "last_checkpoint_at": "",
+        "last_batch_at": "",
+        "last_progress_at": "",
+        "source_lag": {
+          "changes": 0,
+          "invalidations": 0
+        },
+        "suppressed_dimension_candidates": 0,
+        "journal_operations": {
+          "retry_wait": {
+            "calls": 3,
+            "failures": 0,
+            "wall_ns": 7001432537,
+            "exclusive_ns": 7001432537,
+            "max_wall_ns": 4000175247
+          },
+          "silver_ping": {
+            "calls": 1695,
+            "failures": 0,
+            "wall_ns": 6338748230,
+            "exclusive_ns": 6338748230,
+            "max_wall_ns": 81412739
+          },
+          "bronze_ping": {
+            "calls": 1695,
+            "failures": 0,
+            "wall_ns": 5306805366,
+            "exclusive_ns": 5306805366,
+            "max_wall_ns": 16475266
+          },
+          "sqlite_probe": {
+            "calls": 1695,
+            "failures": 0,
+            "wall_ns": 1770640113,
+            "exclusive_ns": 1770640113,
+            "max_wall_ns": 17601475
+          },
+          "source_binding": {
+            "calls": 1695,
+            "failures": 0,
+            "wall_ns": 20667360046,
+            "exclusive_ns": 20667360046,
+            "max_wall_ns": 58971105
+          },
+          "journal_pass": {
+            "calls": 1695,
+            "failures": 0,
+            "wall_ns": 25258163086,
+            "exclusive_ns": 4590803040,
+            "max_wall_ns": 68104307
+          },
+          "poll_wait": {
+            "calls": 1694,
+            "failures": 0,
+            "wall_ns": 3388396040604,
+            "exclusive_ns": 3388396040604,
+            "max_wall_ns": 2028491832
+          }
+        }
+      },
+      "fault_code": "",
+      "fault_message": "",
+      "streams": []
+    },
+    "8096": {
+      "state": "READY",
+      "status": "READY",
+      "snapshot_at": "2026-12-19T11:23:06.601846+00:00",
+      "ready": true,
+      "foundation_ready": true,
+      "analytics_ready": true,
+      "analytics_job": {
+        "state": "INELIGIBLE",
+        "run_id": "0e4cb0dc-36f1-49da-b9be-e55949b92df3",
+        "attempts": 0,
+        "reason": "RUN_HAS_NO_TCCS_MEASUREMENT_CAPTURE"
+      },
+      "namespace": "live",
+      "source_namespace": "live",
+      "source_binding_id": "sha256:b91a15b4228c37939f67b2927c75ff8b6b78a24cb0dd537f76665edd3fa87ea5",
+      "cursors": {
+        "CHANGE": 51163,
+        "INVALIDATION": 0
+      },
+      "fault_status": {},
+      "metrics": {
+        "cpu_sec": 77.503873422,
+        "sqlite_bytes": 231776256,
+        "sqlite_wal_bytes": 4560872,
+        "disk_free_bytes": 21006909440,
+        "peak_rss_bytes": 125825024,
+        "process_disk_read_bytes": 25968640,
+        "process_disk_write_bytes": 9523200,
+        "promotion_pending_runs": 0,
+        "promotion_queue_oldest_sec": 0,
+        "open_work": 134,
+        "dirty_work": 0,
+        "retry_AUTHORITY_UNAVAILABLE": 3,
+        "startup_lane_calls": 4,
+        "startup_lane_wall_sec": 0.6870812550000007,
+        "startup_lane_backoff_skips": 1,
+        "discovery_lane_calls": 3284,
+        "discovery_lane_wall_sec": 45.48411419000527,
+        "invalidation_lane_calls": 3284,
+        "invalidation_lane_wall_sec": 1.1913889330008534,
+        "change_lane_calls": 3284,
+        "change_lane_wall_sec": 85.04527226299352,
+        "work_lane_calls": 3284,
+        "work_lane_wall_sec": 4.059842653001002,
+        "change_backlog_rate_per_sec": 0.0,
+        "invalidation_backlog_rate_per_sec": 0.0,
+        "change_ack_rate_per_sec": 0.0,
+        "invalidation_ack_rate_per_sec": 0.0,
+        "startup_recovery_sec": {
+          "samples": 1,
+          "max": 4.3239870190000005,
+          "p50": 4.3239870190000005,
+          "p95": 4.3239870190000005,
+          "p99": 4.3239870190000005
+        },
+        "change_page_read_verify_sec": {
+          "samples": 2048,
+          "max": 0.10119042900009845,
+          "p50": 0.022570335999716917,
+          "p95": 0.03912792799997078,
+          "p99": 0.0490212969998538
+        },
+        "window_promotion_sec": {
+          "samples": 2048,
+          "max": 0.004714812000202073,
+          "p50": 0.0003702969997902983,
+          "p95": 0.0007544820000475738,
+          "p99": 0.001356584999939514
+        }
+      },
+      "progress": {
+        "bronze_change": 51163,
+        "bronze_invalidation": 0,
+        "silver_change": 51163,
+        "silver_invalidation": 0,
+        "gold_change": 51163,
+        "gold_invalidation": 0,
+        "change_backlog": 0,
+        "invalidation_backlog": 0
+      }
+    },
+    "8094": {
+      "selectedRunId": "0d9d4495-4744-41d5-87f6-c44b6e2784a7",
+      "selectedGeneration": 70,
+      "selectedStatus": "COMPLETE",
+      "selectedRuntimeLiveness": "COMPLETED",
+      "selectedLastHeartbeatAt": "2026-12-19T10:53:11.957492Z",
+      "selectedTerminatedAt": "2026-12-19T10:53:17.984109Z",
+      "selectedTerminationReason": "NATURAL_COMPLETION",
+      "reconciledGeneration": 70,
+      "reconciliationStatus": "READY",
+      "projectionReady": true,
+      "fault": null
+    }
+  },
+  "containers": {
+    "/do_an_tttn_v0-de-kafka-raw-v1-1": {
+      "id": "4867fd4744af972d9ce1415ae80e8cad511426d14e6281b590ac276ef6151abd",
+      "started_at": "2026-12-19T10:25:47.939045522Z",
+      "restarts": 1,
+      "status": "unhealthy",
+      "image": "sha256:d410a110bfdfc4019db73c460f0840c277e3e0d246ce7229e76e8510f76edc6a"
+    },
+    "/smart-traffic-kafka": {
+      "id": "314fa6010475917b6c8d615d93e14688ace5fa1770ba7846ed7caba361f81afc",
+      "started_at": "2026-12-19T10:25:44.885655262Z",
+      "restarts": 0,
+      "status": "healthy",
+      "image": "sha256:1756e53f57e1c70531e632b1405b0a820dabdf449c9abeed911cb1c436b0c074"
+    },
+    "/orion-projector-v1": {
+      "id": "6915e79a5b216876a616d46e93ff85584a10a23784197ae053cdbe26e7185797",
+      "started_at": "2026-12-19T10:25:44.882148871Z",
+      "restarts": 0,
+      "status": "healthy",
+      "image": "sha256:4979ac32827e7899f2e28a9e69760e63231cecf1756d4114f8f9ed02b64b44dd"
+    },
+    "/do_an_tttn_v0-de-bronze-v1-1": {
+      "id": "b17f6a9eb9422ceb72b54ff0b625e9e5cb89adaa849b3663141d6997d99c73b8",
+      "started_at": "2026-12-19T10:25:49.129609609Z",
+      "restarts": 1,
+      "status": "healthy",
+      "image": "sha256:486469a9c443a2f82360b55ae32bb9639d8a5f4a44f4c9924f787c721843a11f"
+    },
+    "/de-silver-processor": {
+      "id": "d54eea107419ca8c17277c48bda66c7f65e68314b899b9e98686cf48e76d307b",
+      "started_at": "2026-12-19T10:25:44.880067269Z",
+      "restarts": 0,
+      "status": "healthy",
+      "image": "sha256:5df7733778f2f865e918823220353e07b43d55d71fd50496766e2b5c0bee0c1c"
+    },
+    "/de-gold-runtime": {
+      "id": "5d9e5bd9f9272b9878e8887fa4e5aedfe3df9b6cca2ecf7abc1db8e06e883f41",
+      "started_at": "2026-12-19T10:25:44.876941014Z",
+      "restarts": 0,
+      "status": "healthy",
+      "image": "sha256:ab338386d03d96eb59aca45a1440eb9eddf0e37b67dc8d997b9aaae7d868f5bd"
+    },
+    "/de-clickhouse": {
+      "id": "4ee0275d1c11a1899fca56435ca57e8d7f389adea730f51512b82a64c0e65f76",
+      "started_at": "2026-12-19T10:25:44.884250498Z",
+      "restarts": 0,
+      "status": "healthy",
+      "image": "sha256:cd3b547d16ce8ab9e122ff96fe3379564535b85d5d9a7ab8237dd8b65e964b4b"
+    }
+  },
+  "raw_progress": [
+    [
+      "traffic.observations.v1",
+      0,
+      "mtX8XigISr6SEIHzSKm04g",
+      17909,
+      17909
+    ],
+    [
+      "traffic.observations.v1",
+      1,
+      "mtX8XigISr6SEIHzSKm04g",
+      17150,
+      17150
+    ],
+    [
+      "traffic.observations.v1",
+      2,
+      "mtX8XigISr6SEIHzSKm04g",
+      16746,
+      16746
+    ]
+  ],
+  "boundaries": [
+    [
+      "traffic.observations.v1",
+      0,
+      "mtX8XigISr6SEIHzSKm04g",
+      3,
+      "2026-11-29T13:28:13.621253+00:00"
+    ],
+    [
+      "traffic.observations.v1",
+      1,
+      "mtX8XigISr6SEIHzSKm04g",
+      240,
+      "2026-11-29T13:28:13.621519+00:00"
+    ],
+    [
+      "traffic.observations.v1",
+      2,
+      "mtX8XigISr6SEIHzSKm04g",
+      374,
+      "2026-11-29T13:28:13.621537+00:00"
+    ]
+  ],
+  "raw_states": [
+    [
+      "COMMITTED",
+      51188
+    ]
+  ],
+  "integrity_faults": [],
+  "bronze_run": [],
+  "silver_run": [],
+  "outbox_run": [
+    [
+      "ACKED",
+      2103
+    ]
+  ],
+  "backup": {
+    "path": "D:\\DO_AN_TTTN_v1\\Smart_Data_Models\\tmp\\raw-recovery-20261219\\ledger-before.sqlite3",
+    "bytes": 1322696704,
+    "integrity_check": "ok"
+  }
+}

@@ -1,4 +1,5 @@
-// Intersection monitoring uses coherent Orion observations. No vehicle-stream subscription.
+import {PreviewSignalTable} from '@/components/intersection/PreviewSignalTable'
+import {UI_PREVIEW_MODE} from '@/utils/uiPreviewMode'
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Clock3, RefreshCw } from 'lucide-react'
@@ -7,14 +8,13 @@ import { useIntersectionControlContext } from '@/hooks/useIntersectionControlCon
 import { useRealtimeEventFeed } from '@/hooks/useRealtimeEventFeed'
 import { RealtimeEventFeed } from '@/components/feedback/RealtimeEventFeed'
 import { DataNotice, StatusPill } from '@/components/operations/OperationalUI'
-import { DetailValue } from '@/components/intersection/DetailPrimitives'
 import { ApproachMonitoringTable } from '@/components/intersection/ApproachMonitoringTable'
 import { IntersectionSignalPanel } from '@/components/intersection/IntersectionSignalPanel'
 import { IntersectionConditionsPanel } from '@/components/intersection/IntersectionConditionsPanel'
 import { IntersectionScenarioPanel } from '@/components/intersection/IntersectionScenarioPanel'
 import { IntersectionTrends } from '@/components/intersection/IntersectionTrends'
-import { arrivalFlowPcuPerHour, avgSpeed, formatScenarioLabel, formatSimSec } from '@/transforms/realtimeTransforms'
-import { buildApproachRows, detailScope, finiteNumber, snapshotCaptureAge, spatialQueueTotal } from '@/utils/intersectionDetail'
+import { formatScenarioLabel, formatSimSec } from '@/transforms/realtimeTransforms'
+import { buildApproachRows, detailScope, snapshotCaptureAge } from '@/utils/intersectionDetail'
 import { intersectionName } from '@/utils/trafficPresentation'
 import { setStoredSelectedIntersectionId } from '@/utils/navigation'
 import { apiErrorMessage, classifyApiError } from '@/utils/apiErrors'
@@ -73,13 +73,6 @@ function IntersectionDashboard({ intersectionId, query, scope, onBack }: {
     : controls.isError ? apiErrorMessage(controls.error, 'Control engine unavailable; monitoring continues.')
     : !participant ? 'This intersection is not advertised as a control target.' : 'Control engine is aligned with the selected run.'
   const { events, addCommandEvent, clearFeed } = useRealtimeEventFeed(data)
-  const phaseValues = [...new Set(lights.flatMap(light => light.currentPhase ? [light.currentPhase] : []))]
-  const phase = intersection?.currentPhase ?? (phaseValues.length === 1 ? phaseValues[0] : null)
-  const count = intersection?.totalVehicleCount
-  const completeArrival = rows.length > 0 && rows.every(row => finiteNumber(row.sensor?.arrivalRatePcuPerSec))
-  const arrival = completeArrival ? arrivalFlowPcuPerHour(sensors) : null
-  const speed = avgSpeed(sensors)
-  const queue = spatialQueueTotal(rows)
   const completeSensors = rows.length > 0 && rows.every(row => row.sensor !== null)
   const status = terminal ? run!.status : !data ? isLoading ? 'Loading' : run ? 'Awaiting observation' : 'Idle' : delayed ? 'Awaiting update' : 'Current snapshot'
 
@@ -93,7 +86,7 @@ function IntersectionDashboard({ intersectionId, query, scope, onBack }: {
     <header className="id-header">
       <div className="id-breadcrumb"><button className="id-back" onClick={onBack} id="detail-back-btn"><ArrowLeft size={14} /> {params.get('from')==='operations'?'Về bản đồ':'Back to analytics'}</button><span>Intersection monitoring</span></div>
       <div className="id-title-row"><div><p className="id-eyebrow">Giao lộ {node}</p><h1>{intersectionName(intersectionId, intersection?.name)}</h1>
-        <p className="id-description">Các chỉ số tổng quan áp dụng cho toàn giao lộ. Chọn hướng vào để xem từng đoạn đường.</p></div>
+        <p className="id-description">Chọn hướng vào để xem tình trạng giao thông và đèn tín hiệu trên từng đoạn đường.</p></div>
         <div className="id-header-actions"><StatusPill tone={terminal ? 'neutral' : data ? 'info' : 'neutral'}>{status}</StatusPill>
           <button className="id-button" onClick={() => void query.refetch()} disabled={query.isFetching} aria-label="Refresh intersection data"><RefreshCw size={13} className={query.isFetching ? 'animate-spin' : ''} /> Refresh</button></div>
       </div>
@@ -112,21 +105,13 @@ function IntersectionDashboard({ intersectionId, query, scope, onBack }: {
       description={isError ? apiErrorMessage(error, 'Measurements will appear when the next observation is available.') : 'There is no snapshot to display yet. Automatic refresh continues.'} />}
     {data && !completeSensors && <p className="id-partial-note" role="status">Partial sensor coverage. Unavailable measurements are marked —.</p>}
 
-    <section className="id-kpis" aria-label="Intersection traffic overview">
-      {[
-        { id: 'vehicles', label: 'Vehicles on approaches', value: count, unit: 'veh', decimals: 0, note: 'Current vehicles on monitored incoming approaches' },
-        { id: 'arrival-flow', label: 'Arrival flow', value: arrival, unit: 'PCU/h', decimals: 0, note: 'Σ reported approach arrival rates × 3,600' },
-        { id: 'speed', label: 'Average speed', value: speed, unit: 'km/h', decimals: 2, note: 'Unweighted mean of available sensor speeds' },
-        { id: 'queue', label: 'Spatial queue length', value: queue, unit: 'm', decimals: 1, note: 'Sum of reported directional queue lengths' },
-      ].map(metric => <div className="id-kpi" key={metric.id} id={`kpi-detail-${metric.id}`} role="region" aria-label={metric.label}>
-        <span className="id-kpi-label">{metric.label}</span><div className="id-kpi-value">{isLoading ? <span className="id-loading-value">Loading…</span> : <DetailValue value={metric.value} unit={metric.unit} decimals={metric.decimals} />}</div>
-        <p>{metric.note}</p></div>)}
-    </section>
-
-    <ApproachMonitoringTable node={node} rows={rows} loading={isLoading} time={metadata?.simulationTime} />
-    <div className="id-monitoring-grid"><IntersectionSignalPanel intersectionId={intersectionId} lights={lights} phase={phase}
-      mode={!controls.isError && controls.data ? controls.data.health.control_mode : null} controlsReady={controlsReady} controlMessage={controlMessage} onAccepted={onAccepted}
-      snapshotUpdatedAt={dataUpdatedAt} controlUpdatedAt={controls.dataUpdatedAt} />
+    {UI_PREVIEW_MODE&&!run&&!data
+      ? <PreviewSignalTable node={node}/>
+      : <ApproachMonitoringTable node={node} run={metadata?.simulationRunId??undefined} rows={rows} lights={lights} loading={isLoading}
+          stale={delayed||terminal||!running||run?.runtimeLiveness==='UNCERTAIN'} time={metadata?.simulationTime} />}
+    <div className="id-monitoring-grid">
+      <IntersectionSignalPanel node={node} rows={rows} lights={lights} time={metadata?.simulationTime}
+        preview={UI_PREVIEW_MODE&&!run&&!data} stale={delayed||terminal||!running||run?.runtimeLiveness==='UNCERTAIN'}/>
       <IntersectionConditionsPanel intersection={intersection} /></div>
     <IntersectionTrends data={data} scope={scope} rows={rows} />
     <IntersectionScenarioPanel intersectionId={intersectionId} currentScenario={metadata?.scenarioId ?? null}

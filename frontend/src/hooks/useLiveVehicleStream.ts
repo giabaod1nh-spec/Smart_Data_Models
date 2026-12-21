@@ -169,7 +169,7 @@ export function useLiveVehicleStream(enabled = true): UseLiveVehicleStreamResult
             listeners.current.forEach(receive => receive(next))
             const now = performance.now()
             // HUD / React state at ~4 Hz; canvas reads frameRef every rAF
-            if (now - lastHudAt.current >= 250) {
+            if (!previous || previous.simulationRunId !== next.simulationRunId || now - lastHudAt.current >= 250) {
               lastHudAt.current = now
               setFrame(next)
               setStats(next.statistics)

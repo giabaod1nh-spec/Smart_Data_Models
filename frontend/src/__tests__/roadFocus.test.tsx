@@ -1,3 +1,5 @@
+import type {TrafficLightResponse} from '@/types/realtime'
+import {approachSignal} from '@/utils/approachSignals'
 import {cleanup,fireEvent,render,screen,within} from '@testing-library/react'
 import {afterEach,expect,it} from 'vitest'
 import {MemoryRouter,Routes,Route} from 'react-router-dom'
@@ -42,5 +44,40 @@ it('opens the clicked approach, keeps opposite directions distinct and handles e
   expect(screen.getByText('Đoạn đường không có xe.')).toBeTruthy()
   fireEvent.click(table.getByText('Điện Biên Phủ → Ngô Thời Nhiệm'))
   expect(screen.getByText('Đang chờ số đo từ cảm biến.')).toBeTruthy()
+})
+
+it('shows the lamp for each direction without requiring a speed sensor and updates the selected road',()=>{
+  const lights=[
+    {id:'north',trafficDirection:'NORTHBOUND',currentStatus:'GREEN'},
+    {id:'south',trafficDirection:'SOUTHBOUND',currentStatus:'RED'},
+    {id:'west',trafficDirection:'WESTBOUND',currentStatus:'YELLOW'},
+  ] as TrafficLightResponse[]
+  const panel=(stale=false)=><MemoryRouter initialEntries={['/?road=M-South']}>
+    <ApproachMonitoringTable node="M" rows={[]} lights={lights} loading={false} stale={stale} time={32}/>
+  </MemoryRouter>
+  const view=render(panel())
+  const selected=()=>view.container.querySelector('.road-light-title .approach-light')?.textContent
+  expect(selected()).toBe('Đèn đỏ')
+  const north=screen.getByRole('link',{name:/Lê Quý Đôn → Trần Quốc Thảo · Đèn xanh/})
+  fireEvent.focus(north)
+  expect(screen.getByRole('tooltip').textContent).toContain('Đèn xanh')
+  fireEvent.click(north)
+  expect(selected()).toBe('Đèn xanh')
+  lights[0].currentStatus='YELLOW'
+  view.rerender(panel(true))
+  expect(selected()).toBe('Đèn vàng')
+  expect(screen.getByText(/Lần ghi nhận cuối · chưa có/)).toBeTruthy()
+  expect(approachSignal(['RED','GREEN']).label).toBe('Nhiều tín hiệu')
+  expect(approachSignal([]).label).toBe('Chưa có tín hiệu')
+  expect(approachSignal(['OFF']).label).toBe('Đèn tắt')
+})
+
+it('labels preview signals separately from Orion measurements',()=>{
+  render(<MemoryRouter><ApproachMonitoringTable node="A" rows={[]} previewColors={{East:'green',West:'red'}}
+    time={58} loading={false}/></MemoryRouter>)
+  expect(screen.getByText(/TraCI · chỉ tín hiệu đèn/)).toBeTruthy()
+  expect(screen.getByRole('link',{name:/Đèn xanh/})).toBeTruthy()
+  expect(screen.getByRole('link',{name:/Đèn đỏ/})).toBeTruthy()
+  expect(screen.getByRole('link',{name:/Chưa có tín hiệu/})).toBeTruthy()
 })
 
