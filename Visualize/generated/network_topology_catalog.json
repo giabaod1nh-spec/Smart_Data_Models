@@ -1,7 +1,7 @@
 {
   "schema_version": "1.1.0",
   "source_net": "Visualize/intersection.net.xml",
-  "topology_hash": "40793330ace676594800564d82c012f25b2b5806ff75a41e8c0592869238949e",
+  "topology_hash": "33da94387e59b8bcac9417cc4f7dbb1f969283848366f544be3694a6c2edd653",
   "signal_program_hash": "00f613be9cddd78b79fc0e93aca593aaa851de93f5d57969163f4e46c524ef0a",
   "signal_programs": {
     "411926415": [
@@ -252,7 +252,7 @@
     "5778300413": "right_before_left",
     "5778300414": "priority",
     "5778300415": "priority",
-    "5778300416": "traffic_light",
+    "5778300416": "priority",
     "5778300421": "traffic_light",
     "5778300422": "traffic_light",
     "5778300423": "priority",
@@ -3675,8 +3675,8 @@
       "fromLane": 0,
       "toLane": 0,
       "via": ":5778300416_1_0",
-      "tl": "5778300416",
-      "linkIndex": 1,
+      "tl": null,
+      "linkIndex": null,
       "dir": "t"
     },
     {
@@ -3685,8 +3685,8 @@
       "fromLane": 0,
       "toLane": 0,
       "via": ":5778300416_0_0",
-      "tl": "5778300416",
-      "linkIndex": 0,
+      "tl": null,
+      "linkIndex": null,
       "dir": "r"
     },
     {
@@ -6405,8 +6405,8 @@
       "fromLane": 0,
       "toLane": 0,
       "via": ":5778300416_2_0",
-      "tl": "5778300416",
-      "linkIndex": 2,
+      "tl": null,
+      "linkIndex": null,
       "dir": "r"
     },
     {
@@ -6415,8 +6415,8 @@
       "fromLane": 0,
       "toLane": 0,
       "via": ":5778300416_3_0",
-      "tl": "5778300416",
-      "linkIndex": 3,
+      "tl": null,
+      "linkIndex": null,
       "dir": "s"
     },
     {
@@ -6425,8 +6425,8 @@
       "fromLane": 1,
       "toLane": 1,
       "via": ":5778300416_3_1",
-      "tl": "5778300416",
-      "linkIndex": 4,
+      "tl": null,
+      "linkIndex": null,
       "dir": "s"
     },
     {
@@ -6435,8 +6435,8 @@
       "fromLane": 2,
       "toLane": 2,
       "via": ":5778300416_3_2",
-      "tl": "5778300416",
-      "linkIndex": 5,
+      "tl": null,
+      "linkIndex": null,
       "dir": "s"
     },
     {

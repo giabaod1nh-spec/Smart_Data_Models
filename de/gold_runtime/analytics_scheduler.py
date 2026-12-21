@@ -77,6 +77,8 @@ class AnalyticsScheduler:
         self.snapshot = {'state': 'STARTING'}
         self.cursor = 0
         self.ready = False
+        from de.gold_runtime.los23_stream import MinutePublisher
+        self.los23 = MinutePublisher()
 
     def start(self):
         self.thread.start()
@@ -179,6 +181,8 @@ class AnalyticsScheduler:
                                 'ORDER BY generation DESC LIMIT 1').fetchone()
             runs = db.execute('SELECT generation,run_id,status FROM runs WHERE generation>? '
                 'ORDER BY generation LIMIT ?', (self.cursor, self.processor.settings.analytics_discovery_limit)).fetchall()
+        if active:
+            self.los23.refresh(gold, root / 'runs' / active[1], self.fence.verify)
         priority = None
         if active and self.refresh_active_progress(repo, gold, *active[1:]):
             priority = active[1]
@@ -191,6 +195,8 @@ class AnalyticsScheduler:
                 raise InterruptedError('Gold owner stopped or lease lost')
             if run_id != priority:
                 self.cursor = generation
+            if not active or run_id != active[1]:
+                self.los23.refresh(gold, root / 'runs' / run_id, self.fence.verify)
             manifest_file = root / 'runs' / run_id / 'run_manifest.json'
             if not manifest_file.is_file():
                 self.save(gold, run_id, digest([run_id, lifecycle, 'MISSING_ARCHIVE']),

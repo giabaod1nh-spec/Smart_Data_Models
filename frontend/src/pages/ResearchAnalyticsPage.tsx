@@ -54,6 +54,17 @@ export function ResearchAnalyticsPage() {
   const signalRow = !intersection ? chosen : direction
     ? directions.find(r => r.scopeId === intersection + '/' + direction)
     : intersections.find(r => r.scopeId === intersection)
+  const overview = {
+    network: mismatch ? [] : network.data?.items ?? [],
+    directions: mismatch ? [] : allDirections.data?.items ?? [],
+    intersections: mismatch ? [] : allIntersections.data?.items ?? [],
+    cycle: typeof cycle === 'number' ? cycle : undefined,
+    scope: [intersection,direction].filter(Boolean).join('/'),
+    select: (id:string, window?:string) => {
+      const [node,arm=''] = id.split('/')
+      set({intersection:node,direction:arm,...(window?{window}:{})})
+    },
+  }
   const strategies = [...new Set((catalog.data ?? []).map(r => at(r.metadata, 'manifest', 'control_mode')).filter(v => typeof v === 'string'))] as string[]
   return <div className="ops-page research-page">
     <PageHeader title="Traffic analytics" description="Số liệu Gold đang cập nhật hoặc đã chốt, kèm mức phục vụ theo TCCS. Chọn một lượt mô phỏng để xem các khoảng dữ liệu đã công bố." meta={<PurposeBanner purpose={purpose} />} actions={<button className="research-button" onClick={() => { void client.invalidateQueries({ queryKey: ['research'] }); void client.invalidateQueries({ queryKey: ['research-runs'] }) }}><RefreshCw size={15} />Làm mới dữ liệu</button>} />
@@ -68,22 +79,15 @@ export function ResearchAnalyticsPage() {
       <label>Từ (giây mô phỏng)<input type="number" min="0" value={params.get('start') ?? ''} placeholder="Tất cả" onChange={e => set({ start: e.target.value, window: '' })} /></label>
       <label>Đến (giây mô phỏng)<input type="number" min="0" value={params.get('end') ?? ''} placeholder="Tất cả" onChange={e => set({ end: e.target.value, window: '' })} /></label>
     </div></Panel>
-    {laneRun && <LaneHeatmap key={runId} run={laneRun} start={filters.startTime} end={filters.endTime} />}
+    {laneRun && <LaneHeatmap key={runId} overview={overview} run={laneRun} start={filters.startTime} end={filters.endTime} />}
     {laneRun && selected?.metadata.publication_stage === 'INTERRUPTED_PREFIX' &&
       <p className="research-context">Gold gốc bị gián đoạn tại {text(selected.metadata.actual_cutoff)} s. Heatmap LOS phía trên dùng tệp SUMO của cùng lượt, không bù dữ liệu thiếu cho các biểu đồ khác.</p>}
     {catalog.isLoading ? <DataNotice state="loading" title="Đang tải danh sách lượt mô phỏng" description="Đang tải thông tin kết quả Gold qua máy chủ." /> : catalog.isError ? <DataNotice state="error" title="Không tải được danh sách lượt mô phỏng" description="Kiểm tra cấu hình Analytics của Spring và kết nối ClickHouse, sau đó làm mới dữ liệu." /> : !runs.length ? <DataNotice state="empty" title="Chưa có lượt mô phỏng phù hợp với bộ lọc" description="Gold công bố các khoảng đo đã kết thúc sau giai đoạn khởi động và chốt kết quả theo thời điểm dừng thực tế. Danh sách tự cập nhật mỗi 15 giây." /> : <>
       <PublicationNotice run={activeRun} />
       {hasError ? <DataNotice state="error" title="Không truy vấn được dữ liệu phân tích" description={'Không tải được dữ liệu. Kiểm tra kết nối và khoảng đã chọn, sau đó làm mới.'} /> : mismatch ? <DataNotice state="warning" title="Phiên bản kết quả đã thay đổi" description="Làm mới để xem cùng một phiên bản kết quả. Dữ liệu thuộc các phiên bản khác nhau được tạm ẩn." /> : network.isLoading ? <DataNotice state="loading" title="Đang tải số liệu Gold" description="Giữ nguyên trạng thái thiếu dữ liệu, chất lượng và ranh giới khoảng đo gốc." /> : activeRun?.publication.status !== 'PUBLISHED' ? null : missingOfficial ? <DataNotice state="warning" title="Chưa có đánh giá chính thức" description={`${evaluation.data?.items.flatMap(r => Object.values(r.metrics).flatMap(m => m.reasons)).filter((v, i, a) => a.indexOf(v) === i).map(reason).join(' · ') || 'Chưa có khoảng đánh giá chính thức đủ điều kiện.'} Thời điểm chốt thực tế ${text(selected?.metadata.actual_cutoff)} s; khởi động ${text(at(selected?.metadata, 'manifest', 'measurement', 'warmup_duration'))} s. Kết quả chẩn đoán và vận hành không được dùng thay cho đánh giá chính thức.`} action={<button className="research-button" onClick={() => set({ purpose: 'DIAGNOSTIC', window: '' })}>Xem kết quả chẩn đoán</button>} /> : !chosen ? <DataNotice state="empty" title="Chưa có khoảng dữ liệu phù hợp" description="Chọn khoảng thời gian hoặc loại phân tích khác. Các khoảng đo được giữ nguyên theo kết quả đã công bố." /> : <>
-        {allDirections.isLoading || allIntersections.isLoading
+        {laneRun?.windows.length ? null : allDirections.isLoading || allIntersections.isLoading
           ? <DataNotice state="loading" title="Đang tổng hợp theo hướng" description="Đang tải các khoảng đo đã công bố." />
-          : <TrafficOverview hasLaneHeatmap={!!laneRun?.windows.length} network={network.data?.items ?? []} directions={allDirections.data?.items ?? []}
-              intersections={allIntersections.data?.items ?? []} cycle={typeof cycle === 'number' ? cycle : undefined}
-              selectedWindow={windowId(chosen)}
-              scope={[intersection, direction].filter(Boolean).join('/')}
-              select={(id, window) => {
-                const [node, arm = ''] = id.split('/')
-                set({ intersection: node, direction: arm, ...(window ? { window } : {}) })
-              }} />}
+          : <TrafficOverview {...overview} selectedWindow={windowId(chosen)} />}
 
         <details><summary className="research-button">Xem số liệu kỹ thuật · [{chosen.startTime}, {chosen.endTime}) s</summary>
         <div className="research-context"><span>Khoảng [{chosen.startTime}, {chosen.endTime}) s</span><span>Độ bao phủ dữ liệu {text(chosen.metrics.valid_queue_coverage_pct?.value)}%</span><span>{intersections.length} giao lộ được theo dõi</span><span>Hàng chờ tổng hợp theo thời gian và làn được theo dõi; tốc độ trong vùng đo</span></div>

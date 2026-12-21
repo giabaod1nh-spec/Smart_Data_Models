@@ -34,7 +34,8 @@ public class LosStudyController {
         var rows = runId == null
             ? db.query(sql + " ORDER BY published_at DESC, study_id DESC LIMIT 10")
             : db.query(sql + " WHERE JSONExtractString(payload, 'demand', 'simulation_run_id') = ?"
-                    + " ORDER BY published_at DESC, study_id DESC LIMIT 1", runId);
+                    + " ORDER BY JSONExtractUInt(payload, 'seconds') DESC,"
+                    + " JSONExtractBool(payload, 'progressive') ASC, published_at DESC, study_id DESC LIMIT 1", runId);
         return ApiResponse.success(rows.stream().map(row -> {
             var data = mapper.readTree(row.get("payload").toString());
             if (!"los23.v1".equals(data.path("schema").asText()) || data.path("lanes").size() != 23) {

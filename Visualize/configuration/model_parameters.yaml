@@ -899,8 +899,8 @@ tccs_engineering:
   profile_id: tccs24-network-0d41a12f-phase41-v1
   method: TCCS24_2018_F2_ANALYTICAL_V1
   standard_reference: TCCS 24:2018/TCDBVN F.1 Table 6; F.2.1 F-1/F-2; F.2.2(a) F-3
-  network_sha256: 0d41a12f2344089aa2e5df9d70cc7198d2244dbdcd91fa45c55aeb1885659a3a
-  topology_digest: v1:sha256:34444cd1e843d0407abe6f09d02805052912209dd93f4801552313847a50d3b0
+  network_sha256: 82998969c0c0ea9a2c7fbad3536593cf4f5f57d18d25b17b191e848b01da67ad
+  topology_digest: v1:sha256:463dbb42d0900fc6c5da631ab6036ba8458460440afcd08b1c9343ccde4d7b5d
   monitored_intersections: [A, B, C, D, M]
   classification_provenance: USER_APPROVED_RESEARCH_MODEL_NOT_FIELD_SURVEY
   vehicle_category:

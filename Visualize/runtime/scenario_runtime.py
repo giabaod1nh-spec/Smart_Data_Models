@@ -73,8 +73,7 @@ def apply_node_scenario(runtime,t,node,scenario,sim_t):
         runtime.set_demand_profile(profile,target_intersection=node)
         if demand:runtime.demand.set_traffic_condition(demand,target_node=node)
         if canonical in ('peak','oversaturated'):
-            delta={sid:float(b.target_delta_vph) for sid,b in runtime.demand._buckets.items()
-                   if get_registry().boundary_sources()[sid]['demand_scope_node']==node}
+            delta = runtime.demand.source_deltas_for_node(node)
             result['demandDeltaVphBySource']=delta
             if canonical=='oversaturated' and delta and min(delta.values())<60000:
                 raise RuntimeError(f'oversaturated delta too low at {node}: min={min(delta.values())}')

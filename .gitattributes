@@ -1,3 +1,4 @@
 # Force LF for shell scripts used in Linux containers (Windows checkout)
 *.sh text eol=lf
 docker/kafka-init.sh text eol=lf
+/Visualize/Visualize/intersection.net.xml text eol=lf

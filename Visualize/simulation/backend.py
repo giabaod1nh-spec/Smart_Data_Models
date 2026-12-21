@@ -377,7 +377,11 @@ class SumoBackend:
                              "--tripinfo-output.write-undeparted", "true"])
 
         if mixed:
-            sumo_cmd.extend(capture_options(run_dir / "los23", config_path))
+            from de.los23.minutes import MinuteCapture
+            folder = run_dir / "los23"
+            shutil.copyfile(routes.split(",")[0], folder / "intersection.rou.xml")
+            self.analytics.los23 = MinuteCapture(folder, cfg.SUMO_STEP_LENGTH)
+            sumo_cmd.extend(capture_options(folder, config_path))
         self.research_sumo_command = list(sumo_cmd)
         log.info("Starting SUMO: %s", " ".join(sumo_cmd))
         try:
@@ -539,6 +543,17 @@ class SumoBackend:
             self._completed_simulation_steps += 1
             if self.analytics is not None:
                 self.analytics.after_step(traci, float(traci.simulation.getTime()))
+                capture = getattr(self.analytics, "los23", None)
+                if capture is not None:
+                    conditions = dict(self.runtime.state.per_node_scenarios)
+                    for node, state in self.runtime._condition_states.items():
+                        conditions[node] = ("normal" if state["phase"] == "RECOVERY"
+                                            else state["condition"].lower())
+                    capture.sample(self.analytics.time, self.analytics.states, self.analytics.routes,
+                                   self.analytics.signals, conditions, self.control_mode,
+                                   bool(self.analytics.teleporting),
+                                   occupancy=traci.lane.getAllSubscriptionResults(),
+                                   occupancy_key=self.analytics.tc.LAST_STEP_OCCUPANCY)
         except Exception:
             self._runtime_state = SimulationRuntimeState.FAILED
             raise

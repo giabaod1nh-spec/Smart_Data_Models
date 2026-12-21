@@ -12,6 +12,7 @@ COPY de/ de/
 COPY Visualize/configuration/ Visualize/configuration/
 COPY Visualize/topology/ Visualize/topology/
 COPY Visualize/generated/ Visualize/generated/
+COPY Visualize/simulation/analytics_timing.py Visualize/simulation/analytics_timing.py
 COPY Visualize/Visualize/intersection.net.xml Visualize/Visualize/intersection.net.xml
 
 ENV PYTHONPATH=/app

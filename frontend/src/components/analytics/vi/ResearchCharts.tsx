@@ -1,4 +1,5 @@
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis, BarChart, Bar, Legend } from 'recharts'
+import { operationalDelay } from './operationalLos'
 import { ReferenceLine } from 'recharts'
 import { fmt, delay, value, signalScope, thresholds } from './trafficRange'
 import { ChartWrapper } from './ChartWrapper'
@@ -13,16 +14,16 @@ export function ResearchTrend({ title, rows, names, unit }: { title: string; row
   for (let i = 0; i < ordered.length; i++) {
     const r = ordered[i]
     if (i && ordered[i - 1].endTime < r.startTime) data.push({ time: ordered[i - 1].endTime, ...Object.fromEntries(names.map(n => [n, null])) })
-    data.push({ time: r.startTime, interval: `[${r.startTime}, ${r.endTime}) s`, quality: names.some(n => r.metrics[n]?.status === 'PARTIAL') ? 'Dữ liệu một phần' : 'Có dữ liệu',
+    data.push({ time: r.startTime, interval: `[${r.startTime}, ${r.endTime}) s`, quality: names[0] === operationalDelay ? String(r.details.losSource) : names.some(n => r.metrics[n]?.status === 'PARTIAL') ? 'Dữ liệu một phần' : 'Có dữ liệu',
       ...Object.fromEntries(names.map(n => [n, value(r, n) ?? null])) })
   }
-  const isDelay = names[0] === delay
+  const isDelay = names[0] === delay || names[0] === operationalDelay
   return <ChartWrapper id={`trend-${rows[0]?.grain}-${names[0]}`} title={title} subtitle={isDelay ? 'Giây/xe · trục ngang là giây mô phỏng · ngưỡng LOS xe cơ giới 20, 35, 50, 70 và 100' : `${unit} · trục ngang là giây bắt đầu khoảng đo`} isEmpty={!rows.some(r => names.some(n => value(r, n) != null))} height={240}>
     <ResponsiveContainer width="100%" height={240}><LineChart data={data} margin={{ top: 12, right: 16, left: 8, bottom: 16 }}>
       <CartesianGrid stroke="#223140" vertical={false} /><XAxis type="number" domain={['dataMin', 'dataMax']} dataKey="time" tick={{ fill: '#A8B5C3', fontSize: 11 }} tickFormatter={t => t + " s"} />
       <YAxis tick={{ fill: '#A8B5C3', fontSize: 11 }} width={52} /><Tooltip formatter={tooltipNumber} contentStyle={{ background: '#111C27', borderColor: '#223140', color: '#F1F5F9' }} labelFormatter={(_, entries) => `${entries?.[0]?.payload?.interval ?? ''} · ${entries?.[0]?.payload?.quality ?? ''}`} />
       {isDelay && thresholds.map(t => <ReferenceLine key={t} y={t} ifOverflow="extendDomain" stroke="#ac8b50" strokeDasharray="4 5" label={{ value: t, fill: '#f3b84b', position: 'insideRight', fontSize: 10 }} />)}
-      {names.length > 1 && <Legend verticalAlign="top" wrapperStyle={{ fontSize: 11, paddingBottom: 12 }} />}{names.map((name, i) => <Line key={name} dataKey={name} name={LABELS[name]} unit={` ${unit}`} type="linear" connectNulls={false} stroke={colors[i]} strokeWidth={2} isAnimationActive={false} dot={{ r: 4 }} />)}
+      {names.length > 1 && <Legend verticalAlign="top" wrapperStyle={{ fontSize: 11, paddingBottom: 12 }} />}{names.map((name, i) => <Line key={name} dataKey={name} name={name===operationalDelay?'Độ trễ vận hành':LABELS[name]} unit={` ${unit}`} type="linear" connectNulls={false} stroke={colors[i]} strokeWidth={2} isAnimationActive={false} dot={{ r: 4 }} />)}
     </LineChart></ResponsiveContainer>
   </ChartWrapper>
 }
