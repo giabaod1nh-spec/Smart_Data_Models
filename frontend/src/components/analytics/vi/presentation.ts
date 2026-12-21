@@ -30,7 +30,7 @@ const REASONS: Record<string, string> = {
   NO_MATCHED_APPROACH_ENTRIES: 'Chưa có lượt xe đủ dữ liệu từ điểm vào đến vạch dừng.',
   INCOMPLETE_PHYSICAL_LINK_TIME_COVERAGE: 'Thiếu thời gian quan sát trên các liên kết tín hiệu.',
   RESIDUAL_QUEUE_IS_CENSORED_OR_LOWER_BOUND: 'Hàng chờ cuối xanh có thể vượt vùng đo.',
-  F6_NEW_RUN_REQUIRED: 'Lượt này chưa có kết quả F.6. Cần chạy lượt mới với Gold đã cập nhật.',
+  F6_NEW_RUN_REQUIRED: 'Bản kết quả đang xem chưa có F.6. Kiểm tra trạng thái Gold Analytics và chờ công bố lại. Lượt cũ thiếu dữ liệu đầu vào cần một lượt đo mới.',
   F6_INVALID_INPUT: 'Cần số chu kỳ nguyên dương, mức bão hòa và lượng xe hợp lệ để tính hàng chờ F.6.',
   NONPERIODIC_ADAPTIVE_SERVICE_NO_APPLICABLE_FIXED_CYCLE: 'Điều khiển thích ứng hoặc thay đổi chế độ, chưa có chu kỳ cố định phù hợp.',
   ENGINEERING_PROFILE_NETWORK_TOPOLOGY_MISMATCH: 'Thông số kỹ thuật chưa khớp mạng đường của lượt này.',
