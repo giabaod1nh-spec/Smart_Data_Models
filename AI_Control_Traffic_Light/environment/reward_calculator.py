@@ -1,100 +1,54 @@
-"""Local, global, and spillback rewards from intersection snapshots."""
-from __future__ import annotations
-
-from typing import Dict, List, Tuple
-
-import numpy as np
-
-from AI_Control_Traffic_Light.config.settings import RLConfig
-from AI_Control_Traffic_Light.environment.topology import DOWNSTREAM_CORRIDORS
-from AI_Control_Traffic_Light.utils.state_normalizer import norm_occupancy
-
+"""Normalized delta stopped-PCU cost with continuous, deduplicated spillback."""
+from AI_Control_Traffic_Light.environment.topology import CORRIDORS
 
 class RewardCalculator:
-    def __init__(self, config: RLConfig) -> None:
+    def __init__(self, config):
         self.config = config
-        self._prev_arrived: Dict[str, int] = {}
+        self.reset()
 
-    def reset(self) -> None:
-        self._prev_arrived.clear()
+    def reset(self):
+        self._prev_cost = {}
+        self._prev_global_cost = None
+        self._prev_arrived = 0
 
-    def _direction_totals(self, snapshot: dict) -> Tuple[float, float, float]:
-        dirs = snapshot.get("directions") or {}
-        q = w = h = 0.0
-        for d in ("North", "South", "East", "West"):
-            dd = dirs.get(d) or {}
-            q += float(dd.get("queue_length_vehicles") or 0)
-            w += float(dd.get("waiting_vehicle_count") or 0)
-            h += float(dd.get("full_link_halting_count") or 0)
-        return q, w, h
+    def _cost(self, snapshot):
+        # No repeated q/w/h penalty. Provider computes PCU from halted vehicles.
+        return sum(float(dd.get("stopped_pcu", dd.get("queue_length_vehicles", 0)) or 0)
+                   for dd in snapshot.get("directions", {}).values()) / self.config.max_queue_veh
 
-    def local_reward(self, node_id: str, snapshot: dict, throughput_delta: float) -> float:
-        q, w, h = self._direction_totals(snapshot)
-        r = (
-            -self.config.w_queue * q
-            - self.config.w_waiting * w
-            - self.config.w_halted * h
-            + self.config.w_throughput * throughput_delta
-        )
-        return float(r)
+    def local_reward(self, node_id, snapshot, throughput_delta=0.0, *, switched=False):
+        cost = self._cost(snapshot)
+        prev = self._prev_cost.get(node_id, cost)
+        self._prev_cost[node_id] = cost
+        return self.config.local_w_queue * (prev - cost) - self.config.switch_penalty * switched
 
-    def spillback_penalty(self, snapshots: Dict[str, dict]) -> float:
-        penalty = 0.0
-        thr = self.config.spillback_occ_threshold
-        for node_id, corridors in DOWNSTREAM_CORRIDORS.items():
-            snap = snapshots.get(node_id) or {}
-            for _dir, neighbor, approach in corridors:
-                nd = (snap.get("directions") or {}).get(_dir) or {}
-                nb_snap = snapshots.get(neighbor) or {}
-                nb_dd = (nb_snap.get("directions") or {}).get(approach) or {}
-                occ = norm_occupancy(float(nb_dd.get("occupancy_pct") or 0))
-                if occ > thr:
-                    penalty += occ ** 2
-                if nb_snap.get("spillback_detected"):
-                    penalty += self.config.spillback_fixed_penalty
-        return float(penalty)
+    def spillback_penalty(self, snapshots):
+        # One receiving approach counted once, regardless of number of paths.
+        receiving = {(l["target"], l["approach"]) for l in CORRIDORS if l["source"] in snapshots}
+        threshold = self.config.spillback_occ_threshold
+        ramps = []
+        for node, direction in receiving:
+            dd = snapshots.get(node, {}).get("directions", {}).get(direction)
+            if dd is None:
+                continue
+            occ = min(1.0, max(0.0, float(dd.get("occupancy_pct") or 0) / 100.0))
+            ramps.append((max(0.0, occ - threshold) / (1 - threshold)) ** 2)
+        return self.config.spillback_weight * sum(ramps) / max(1, len(ramps))
 
-    def global_reward(
-        self,
-        snapshots: Dict[str, dict],
-        network_throughput_delta: float,
-    ) -> Tuple[float, float]:
-        total_q = total_w = 0.0
-        spill_events = 0
-        for snap in snapshots.values():
-            q, w, _ = self._direction_totals(snap)
-            total_q += q
-            total_w += w
-            if snap.get("spillback_detected"):
-                spill_events += 1
-        spill_pen = self.spillback_penalty(snapshots)
-        g = (
-            -self.config.W_queue * total_q
-            - self.config.W_waiting * total_w
-            + self.config.W_throughput * network_throughput_delta
-            - spill_pen
-        )
-        return float(g), float(spill_pen)
+    def global_reward(self, snapshots, network_throughput_delta=0.0):
+        cost = sum(self._cost(s) for s in snapshots.values()) / max(1, len(snapshots))
+        prev = cost if self._prev_global_cost is None else self._prev_global_cost
+        self._prev_global_cost = cost
+        spill = self.spillback_penalty(snapshots)
+        return self.config.global_w_queue * (prev - cost) - spill, spill
 
-    def combined_reward(
-        self,
-        local: float,
-        global_r: float,
-        *,
-        cooperative: bool = True,
-    ) -> float:
+    def combined_reward(self, local, global_r, *, cooperative=True):
         if not cooperative:
             return local
-        a = self.config.local_reward_weight
-        b = self.config.global_reward_weight
-        return float(a * local + b * global_r)
+        return self.config.local_reward_weight * local + self.config.global_reward_weight * global_r
 
-    def network_throughput_delta(self, backend, node_ids: List[str]) -> float:
-        arrived = 0
-        try:
-            arrived = int(backend._traci.simulation.getArrivedNumber())
-        except Exception:
-            pass
-        prev = self._prev_arrived.get("_net", 0)
-        self._prev_arrived["_net"] = arrived
-        return float(max(0, arrived - prev))
+    def network_throughput_delta(self, backend):
+        arrived = int(backend.count_exited_network())
+        delta = max(0, arrived - self._prev_arrived)
+        self._prev_arrived = arrived
+        return float(delta)

@@ -1,19 +1,16 @@
-"""Reproducible random seeds for Python, NumPy, TensorFlow."""
-from __future__ import annotations
-
-import os
+"""Seed Python, NumPy, and PyTorch RNGs; SUMO seeds are passed separately."""
 import random
-
 import numpy as np
 
 
 def set_global_seed(seed: int) -> None:
     random.seed(seed)
     np.random.seed(seed)
-    os.environ["PYTHONHASHSEED"] = str(seed)
     try:
-        import tensorflow as tf
+        import torch
 
-        tf.random.set_seed(seed)
+        torch.manual_seed(seed)
+        if torch.cuda.is_available():
+            torch.cuda.manual_seed_all(seed)
     except ImportError:
         pass

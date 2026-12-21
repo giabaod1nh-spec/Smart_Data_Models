@@ -10,9 +10,6 @@ _REPO = Path(__file__).resolve().parents[2]
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 
-from de.kafka_raw.clickhouse_repository import run_migration_file  # noqa: E402
-from de.kafka_raw.config import get_settings  # noqa: E402
-
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("de.migrate")
 
@@ -32,7 +29,8 @@ def select_migrations(
     """Resolve the migration set without connecting to ClickHouse."""
     if v1_gold:
         return [migrations_dir / name for name in ('008_create_silver_v1.sql',
-            '009_create_silver_analytics_v1.sql', '010_create_gold_analytics_v1.sql')]
+            '009_create_silver_analytics_v1.sql', '010_create_gold_analytics_v1.sql',
+            '011_bound_gold_signature_memory.sql', '012_los23_studies.sql')]
     if v1_silver:
         return [migrations_dir / "008_create_silver_v1.sql", migrations_dir / "009_create_silver_analytics_v1.sql"]
     if v1_bronze:
@@ -70,6 +68,9 @@ def select_migrations(
 
 
 def main() -> int:
+    from de.kafka_raw.clickhouse_repository import run_migration_file
+    from de.kafka_raw.config import get_settings
+
     p = argparse.ArgumentParser()
     p.add_argument("--migration", default=None, help="Path to SQL migration file")
     mode = p.add_mutually_exclusive_group()
@@ -77,6 +78,8 @@ def main() -> int:
     mode.add_argument("--v1-silver", action="store_true", help="Apply additive V1 Silver migrations 008/009")
     mode.add_argument('--v1-gold', action='store_true', help='Apply ordered V1 analytical migrations 008/009/010')
     p.add_argument('--provision-gold-accounts', action='store_true', help='Provision scoped local Gold source/writer/serving users')
+    p.add_argument("--seed-raw-ledger", action="store_true",
+                   help="Import a stopped local V1 Raw ledger into an empty Docker volume")
     mode.add_argument("--v1-raw", action="store_true", help="Apply additive V1 Raw migration 006 only")
     mode.add_argument(
         "--all",
@@ -97,6 +100,11 @@ def main() -> int:
         help="Apply the explicit Gold M1 chain: 002, 003, 004, and 005 when present",
     )
     args = p.parse_args()
+    if args.seed_raw_ledger:
+        if not args.v1_raw:
+            p.error("--seed-raw-ledger requires --v1-raw")
+        from de.scripts.seed_raw_ledger import seed_ledger
+        seed_ledger(Path("/legacy-raw"), Path("/raw"))
     settings = get_settings()
     migrations_dir = _REPO / "de" / "migrations"
     files = select_migrations(

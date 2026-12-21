@@ -34,7 +34,8 @@ def v1_package(tmp_path):
     evidence = json.loads((ROOT / "phase-2/fixtures/current-sumo-cycle.json").read_text(encoding="utf-8"))
     data = evidence["canonicalSnapshot"]
     run_id = data["simulationRunId"]
-    catalog = json.loads((VIS / "generated/network_topology_catalog.json").read_text(encoding="utf-8"))
+    # Historical observations must use the catalog archived with their capture.
+    catalog = json.loads((ROOT / "phase-2/fixtures/current-sumo-cycle.catalog.json").read_text(encoding="utf-8"))
     context = freeze_run_catalog(run_id, catalog, tmp_path / "runs" / run_id / "network_topology_catalog.json")
     assert context.archive_ready and context.topology_digest == topology_digest(catalog)
     intersections = tuple(

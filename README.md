@@ -1,16 +1,18 @@
 # Smart Traffic System — Local demo
 
-Tài liệu này mô tả cách chạy toàn bộ demo trên Windows:
+Tài liệu này mô tả cách chạy demo V1 trên Windows, đối chiếu working tree ngày 2026-12-17.
+
+Mục lục hiện hành nằm ở [docs/shared/README.md](docs/shared/README.md). Xem [kiến trúc V1](docs/shared/SYSTEM_ARCHITECTURE.md), [đặc tả AI](AI_Control_Traffic_Light/TRAINING_OVERVIEW.md), [OpenAPI Research](contracts/analytics-api-v1.openapi.yaml) và [hợp đồng tích hợp](docs/shared/V1_INTEGRATION_COMPLETION.md).
 
 ~~~text
 SUMO/TraCI → Python snapshot + durable outbox → Kafka
   → Orion Projector → FIWARE Orion → Spring Server → React Dashboard
 
-Kafka → Raw v2 → Bronze → Silver → Gold marts
+Kafka traffic.observations.v1 → Raw V1 → Bronze V1 → Silver → Gold publications
   → Spring Analytics API → React Dashboard
 ~~~
 
-Dashboard chỉ gọi Spring Server. SUMO không gửi command vào Kafka; Kafka chỉ là telemetry/event backbone. Projector giữ current state trong Orion, còn lịch sử được xử lý ở nhánh Raw/Bronze/Silver/Gold.
+Dashboard gọi Spring cho API ứng dụng, analytics và control mutations. Vite development còn proxy `/live`, `/ws` và `/rl` tới Python 9090 cho live telemetry và trạng thái agent. Kafka vận chuyển observations, còn control đi qua Spring/Python về TraCI. Projector giữ current state trong Orion và lịch sử được xử lý qua Raw/Bronze/Silver/Gold.
 
 ## 1. Cần cài trước
 
@@ -87,15 +89,22 @@ Có thể dùng npm.cmd install nếu không dùng pnpm. frontend/.env.local đ�
 
 ## 5. Chạy toàn bộ luồng V1
 
-Chạy từ `D:\DO_AN_TTTN_v0`. Mỗi lệnh `task spring`, `task sumo`, `task fe` dùng một terminal riêng.
+Trên Windows, `task sumo` dùng FIXED mixed (tổng mục tiêu 4.800 xe/h). Sau khi
+chạy xong 420 giây, giữ terminal mở đến khi thấy `Verified Gold LOS23`. Trong
+Traffic Analytics, heatmap tự cập nhật theo mã lượt chạy. Chọn một ô để xem các làn.
+Intersection Details hiển thị LOS toàn lượt của hướng đang chọn. Cần Spring mới chạy với profile analytics
+và migration 012. Dùng `task sumo-normal` để chạy phân bố normal cũ, không thu
+LOS mở rộng. `task sumo-ai` giữ điều khiển thích nghi. Xem [chi tiết LOS](de/los23/README.md).
+
+Chạy từ repository root (thư mục chứa `Taskfile.yaml`). Mỗi lệnh `task spring`, `task sumo`, `task fe` dùng một terminal riêng.
 
 ~~~powershell
-Set-Location D:\DO_AN_TTTN_v0
+Set-Location D:\DO_AN_TTTN_v1\Smart_Data_Models
 task stack
 ~~~
 
 `task stack` dùng các profile hiện có `v1-raw,v1-bronze,v1-silver,v1-gold`.
-Migration được chạy theo thứ tự 006/007 → 008/009 → 010, sau đó mới chạy Gold.
+Migration được chạy theo thứ tự 006/007 → 008/009 → 010/011 cùng bước provision tài khoản Gold, sau đó mới chạy Gold.
 Các bảng lịch sử, Kafka offset và checkpoint hiện có được giữ lại.
 
 ~~~powershell
@@ -143,6 +152,76 @@ Có thể chạy trực tiếp trong frontend: `npm.cmd run dev`. Để trống 
 để dùng Vite proxy và session cookie. Tài khoản seed chỉ được tạo khi chưa tồn tại;
 không ghi đè mật khẩu người dùng hiện có.
 
+### Experiment checkout using an existing Docker stack
+
+When the original checkout's Docker stack is already running, skip `task stack`
+in this checkout: fixed container names and ports are shared. Stop the original
+Spring, SUMO and frontend processes, then run `task spring`, `task sumo-shared`
+and `task fe` from this checkout in separate terminals.
+
+`task sumo-shared` discovers the existing Projector/Silver/Gold run mounts and
+requires all three to use the same host directory. It sets `SUMO_ARTIFACT_ROOT`
+for the child runtime, so manifests, the active-run registry and measurement
+artifacts are visible to the existing consumers. This shares runtime data;
+Docker processors still execute their existing images.
+On Windows, `task sumo` uses this same shared-authority launcher. This prevents a
+checkout-local producer from publishing records whose manifests are invisible to
+the Docker consumers. `task sumo-shared` remains an explicit equivalent command.
+`task stack-shared` reapplies this experiment's archive-reader mount to the
+existing Silver/Gold containers if they have been recreated from the original
+Compose file; it preserves their other mounts, images and persistent state.
+
+To start directly with trained AI control, use `task sumo-ai` instead of
+`task sumo-shared`. The default checkpoint directory is
+`AI_Control_Traffic_Light/models`; set `RL_MODELS_DIR` to select another directory.
+Each of A/B/C/D/M needs `.npz` and `.meta.json` with 73 inputs, two actions and
+`observation_version=rl-v2-link-pcu`. Local checkpoint files are ignored by Git.
+See [AI integration and validation](docs/shared/AI_V2_INTEGRATION.md).
+
+### Full Fixed-Time / Adaptive comparison
+
+Restart Spring (`task spring`) after updating the comparison code. Keep the
+existing Docker stack and frontend running, and finish any other SUMO run first.
+
+```powershell
+Set-Location D:\DO_AN_TTTN_v1\Smart_Data_Models
+task experiment:check
+task experiment:pair
+```
+
+The first task validates configuration and checkpoints without starting SUMO.
+The second runs **FIXED then ADAPTIVE**, each to **420 simulated seconds**, with
+**120-second warm-up**, **0.01-second steps**, SUMO seed **42** and the same demand
+configuration. Both run headless without realtime pacing. Do not change control
+mode, demand or overlays through the UI during the pair.
+
+The launcher refuses an outdated Spring comparison policy before starting either
+simulation, saves the two run IDs and checkpoint hashes, waits for each OFFICIAL
+publication, checks the comparison API and prints the exact Dashboard URL.
+Evidence is under `Visualize/artifacts/official-comparisons/<timestamp>/`.
+If publication waiting was interrupted, continue the saved pair with:
+
+```powershell
+.\Visualize\.venv\Scripts\python.exe scripts/run_official_comparison.py --resume Visualize/artifacts/official-comparisons/<timestamp>
+```
+
+Resume retains completed runs and starts only a not-yet-created member of that
+pair. Interrupted runs are not overwritten or relabeled as complete. The pair can
+take 20–45 minutes on this machine, plus publication time; actual time varies.
+For a GUI Adaptive demonstration alone, use `task sumo-ai`.
+
+After both simulations have completed, collect results without permitting any
+new simulation with:
+
+```powershell
+.\Visualize\.venv\Scripts\python.exe scripts/run_official_comparison.py --resume Visualize/artifacts/official-comparisons/<timestamp> --results-only
+```
+
+The launcher signs in again once if an analytics GET returns 401 after a long
+simulation. Failed credentials still stop explicitly; control mutations are never
+automatically replayed. Set `TRAFFIC_USERNAME`/`TRAFFIC_PASSWORD` when the local
+account differs from the demo defaults. Credentials are not saved in evidence.
+
 ## 6. Quyền ClickHouse của Gold
 
 Migration chạy bằng tài khoản migration hiện có; ba runtime account được provision
@@ -166,8 +245,7 @@ Realtime: SUMO → V1 Outbox → Kafka → Projector → Orion → Spring → Da
 Luồng TraCI WebSocket cung cấp telemetry trực tiếp có run ID. Không chờ warm-up hay Gold.
 
 Analytics: Kafka → Raw → Bronze → Silver → Gold cùng owner runtime → publication → Spring.
-Gold tự phát hiện run, chờ lifecycle COMPLETE **và** Silver terminal completeness,
-materialize bằng thuật toán hiện có rồi công bố qua publication barrier. Không cần
+Gold tự phát hiện run, có thể công bố acknowledged operational prefix trong khi run chưa hoàn tất. OFFICIAL cần điều kiện final lifecycle và Silver terminal completeness cùng khoảng đánh giá đã khai báo. Kết quả được materialize rồi công bố qua publication barrier. Không cần
 chạy CLI `--materialize-run` trong workflow bình thường. Official/Diagnostic/Operational
 được chọn riêng; run ngắn không được dùng Diagnostic thay Official một cách ngầm định.
 
@@ -188,4 +266,8 @@ Silver 8095; Gold 8096; Orion 1026; ClickHouse 8123; Spring 8085; frontend 5173.
 
 Hợp đồng API, nguồn từng field, trạng thái job, audit legacy và **20 tình huống
 xác minh thủ công**: [V1 integration completion](docs/shared/V1_INTEGRATION_COMPLETION.md).
-Các thay đổi integration này chưa được chạy test/build/migration/simulation trong phiên triển khai.
+Các kết quả kiểm tra đã có được ghi theo từng mốc trong [AI integration evidence](docs/shared/AI_V2_INTEGRATION.md) và [Gold memory runbook](de/clickhouse/README.memory.md). Lần cập nhật tài liệu ngày 2026-12-17 chỉ đối chiếu nguồn, spec và liên kết, không thực thi test/build/migration/simulation mới.
+
+## 9. Phạm vi bàn giao hiện tại
+
+Working tree được rà soát còn có file untracked cần được đưa vào cùng bản bàn giao, gồm migration 011, XML giới hạn RAM ClickHouse, `ResearchGoldSql.java` và acceptance helpers. Tài liệu này không tự stage/commit những file đó. Checkpoint `.npz`/`.meta.json` được cấp riêng theo observation `rl-v2-link-pcu`, 73 đầu vào và 2 hành động. Lưu hashes và source revision để tái lập thực nghiệm. Một cặp OFFICIAL tương thích không đủ để kết luận policy vượt trội trên mọi seed/scenario.

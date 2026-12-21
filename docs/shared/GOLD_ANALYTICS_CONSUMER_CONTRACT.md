@@ -1,5 +1,7 @@
 # Gold Analytics Consumer Contract (Model A)
 
+> Documentation scope reviewed 2026-12-17. Historical Gold M1/Gold4B handoff. The WHERE 0 network scaffold and migration-005 limitations below do not describe the current V1 Research network dataset. Use [the V1 specification](V1_INTEGRATION_COMPLETION.md) and [current OpenAPI](../../contracts/analytics-api-v1.openapi.yaml) for current routes, DTOs and publication behavior.
+
 **Status:** Gold4B consumer-ready handoff  
 **Scope:** logical query contract, SQL templates, sample payload shape, ownership matrices  
 **Out of scope:** Business Service HTTP routes, Dashboard implementation, KPI recalculation

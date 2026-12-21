@@ -1,0 +1,40 @@
+# Fresh demo state; original runtime directories and named volumes are preserved.
+services:
+  kafka:
+    volumes:
+      - ./demo_runtime/kafka:/var/lib/kafka/data
+  clickhouse:
+    volumes:
+      - demo-clickhouse:/var/lib/clickhouse
+  mongo-db:
+    volumes:
+      - demo-mongo:/data/db
+  de-kafka-raw-v1:
+    volumes:
+      - ./demo_runtime/de:/app/de/artifacts
+  de-bronze-v1:
+    volumes:
+      - ./demo_runtime/de/kafka_raw_v1:/raw:ro
+      - ./demo_runtime/de/bronze_v1:/app/de/artifacts/bronze_v1
+  de-silver-processor:
+    volumes:
+      - ./demo_runtime/de/bronze_v1:/app/de/artifacts/bronze_v1:ro
+      - ./demo_runtime/de/silver_v1:/app/de/artifacts/silver_v1
+      - ./demo_runtime/visualize/runs:/app/Visualize/artifacts/runs:ro
+  de-gold-runtime:
+    # SQLite readers may rebuild the live WAL shared-memory index. Readers
+    # still open databases with mode=ro and query_only, but need filesystem
+    # access to sidecar files when the upstream owner rotates its WAL.
+    volumes:
+      - ./demo_runtime/de/gold_v1:/app/de/artifacts/gold_v1
+      - ./demo_runtime/de/silver_v1:/app/de/artifacts/silver_v1
+      - ./demo_runtime/de/bronze_v1:/app/de/artifacts/bronze_v1
+      - ./demo_runtime/visualize/runs:/app/Visualize/artifacts/runs:ro
+  orion-projector-v1:
+    volumes:
+      - ./demo_runtime/visualize/runs:/app/Visualize/artifacts/runs:ro
+      - demo-projector:/app/Visualize/artifacts/projector
+volumes:
+  demo-clickhouse:
+  demo-mongo:
+  demo-projector:

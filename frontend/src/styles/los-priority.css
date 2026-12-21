@@ -1,0 +1,29 @@
+.los-panel {font-size:13px;font-variant-numeric:tabular-nums}
+.los-live {border-top:1px solid var(--border);padding-top:12px;margin-top:12px;line-height:1.6}
+.los-live a {color:var(--cyan);margin-left:6px}
+.los-panel .los-total,.los-panel .los-note,.los-panel small {color:var(--text-secondary);font-size:12px;line-height:1.5}
+.los-panel button {cursor:pointer;background:none;border:0;color:inherit;font:inherit;text-align:left}
+.los-filters,.los-links {display:flex;gap:6px;flex-wrap:wrap}
+.los-filters button {display:flex;align-items:center;gap:8px;border:1px solid var(--border);border-radius:6px;padding:7px 10px;font-size:12px}
+.los-filters b {margin-left:5px}
+.los-filters button:disabled {opacity:.5;cursor:default}
+.los-panel button:enabled:hover,.los-panel button[aria-pressed=true] {background:#53cfff10;border-color:#46778b}
+.los-body {display:grid;grid-template-columns:minmax(310px, 40%) 1fr;gap:22px;margin:15px 0;border-block:1px solid var(--border)}
+.los-list {max-height:255px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#415467 transparent}
+.los-list button {display:grid;align-items:center;grid-template-columns:50px 1fr auto;gap:10px;width:100%;border-bottom:1px solid var(--border);border-left:3px solid transparent;padding:10px}
+.los-list button[aria-pressed=true] {border-left-color:var(--cyan)}
+.los-list small {display:block;margin-top:2px}
+.los-action {padding:15px 10px 15px 0;line-height:1.55;color:var(--text-secondary)}
+.los-action h3 {font-size:17px;margin:5px 0 0;color:var(--text-primary)}
+.los-action p {margin:9px 0}
+.los-action b {color:var(--text-primary)}
+.los-links {gap:18px;margin-top:12px}
+.los-links a,.los-links button {color:var(--cyan);display:inline-flex;gap:3px;align-items:center;padding:3px 0;text-decoration:none}
+.los-links a:hover,.los-links button:hover {text-decoration:underline}
+@media(max-width:920px){
+  .los-body {grid-template-columns:1fr;gap:0}
+  .los-list {max-height:195px;border-bottom:1px solid var(--border)}
+  .los-list button {padding:9px 5px;gap:6px}
+  .los-filters button {flex:1 0 135px;justify-content:space-between;padding:7px}
+}
+

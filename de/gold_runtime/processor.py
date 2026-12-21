@@ -1473,7 +1473,7 @@ class GoldCoreProcessor:
                 self.store.fault(self.namespace, self.lock.lease_token, "runtime", "gold_runtime", code, False)
             except (CheckpointError, sqlite3.Error):
                 pass
-            logging.getLogger(__name__).error("Gold Core stopped: %s", code)
+            logging.getLogger(__name__).exception("Gold Core stopped: %s", code)
             return 2
         finally:
             try:

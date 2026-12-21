@@ -1,81 +1,26 @@
-# Kafka event contract
+# Active V1 observation delivery contract
 
-## Contract identity
+The current local task workflow publishes IntersectionObservation schemaVersion 1 to `traffic.observations.v1`. The builder and validator are [traffic_observation.py](../../contracts/traffic_observation.py). The wire schema and metric meanings are documented under [observation/](../../contracts/observation/V1_CONTRACT.md).
 
-| Item | Value |
+| Concern | Current meaning |
 |---|---|
-| Contract | Kafka Event Delivery Contract |
-| Version | `2.0.0` |
-| Main topic | `traffic.entity-events.v2` |
-| Producer | SUMO/TraCI durable outbox |
-| Consumers | Projector and Raw Consumer |
-| Record grain | One Kafka record per entity event |
-| Record key | `simulationRunId:nodeId` |
-| Delivery | At least once |
-| Ordering | Per `(simulationRunId, nodeId)` partition key |
+| Grain | One declared intersection observation at a sampling cycle |
+| Topic | `traffic.observations.v1` |
+| Key | `simulationRunId:intersectionId` |
+| Simulation clock | `simulationTimeSeconds` in seconds and `simulationStep` |
+| Capture clock | `capturedAt` from immutable source capture |
+| Identity | run, intersection and cycle-derived eventId |
+| Payload integrity | payloadHash over canonical payload bytes |
+| Topology | Archived projection-relevant topologyDigest |
+| Ordering | Per partition key, without a cross-partition total order |
+| Delivery | Durable local outbox with asynchronous retries and consumer idempotence |
 
-Machine-readable schemas are authoritative:
+The deterministic observation identity is SHA-256 of `1|runId|intersectionId|cycleSequence`. Canonical payload JSON uses sorted keys, Unicode, finite numbers and compact separators as defined by the implementation. A retry preserves the original serialized observation. Same-ID divergent content remains a conflict.
 
-- [`traffic-entity-event-v2.schema.json`](../../contracts/events/traffic-entity-event-v2.schema.json)
-- [`traffic-simulation-run-started-v2.schema.json`](../../contracts/events/traffic-simulation-run-started-v2.schema.json)
-- Golden examples in [`contracts/events/examples/`](../../contracts/events/examples/)
+When TCCS measurements are enabled, declared analytics batches are attached to their stable owner observation. Terminal DRAIN captures and supplemental chunks are handled by the existing analytics schema and publisher. They do not imply a fresh complete realtime sampling cycle. Consumers must retain role, batch sequence and source completeness.
 
-## `TrafficEntityObserved`
+The V1 Projector resolves run selection and archived context. Raw V1 preserves transport bytes and lineage. Bronze performs semantic identity handling. Shared run lifecycle behavior is documented in [V1_INTEGRATION_COMPLETION.md](V1_INTEGRATION_COMPLETION.md).
 
-| Field | Type | Requirement | Meaning |
-|---|---|---|---|
-| `eventId` | 64-character lowercase hex string | Required | Deterministic event identity |
-| `eventVersion` | string | Required, `2.0.0` | Envelope version |
-| `contractVersion` | string | Required, `2.0.0` | Contract version used for identity |
-| `eventType` | string | Required, `TrafficEntityObserved` | Event discriminator |
-| `source` | string | Required | Producing source, normally `sumo` |
-| `simulationRunId` | string | Required | Simulation run identity |
-| `simulationTime` | number, `>= 0` | Required | Simulation clock in seconds |
-| `scenarioId` | string | Required | Active scenario |
-| `nodeId` | string | Required | Partitioning node |
-| `cycleSequence` | integer, `>= 0` | Required | Monotonic cycle number within producer session |
-| `entitySequence` | integer, `>= 0` | Required | Entity position in the cycle |
-| `cycleEntityCount` | integer, `>= 1` | Required | Expected entities in the cycle |
-| `nodeEntityCount` | integer, `>= 1` | Required by runtime apply path | Expected entities for the node micro-batch |
-| `capturedAt` | ISO-8601 UTC string | Required | Wall-clock capture timestamp |
-| `producerId` | string | Required | Producer identity |
-| `producerSessionId` | string | Required | Producer process/session identity |
-| `traceId` | string | Required | Trace identity |
-| `correlationId` | string | Required | Run/cycle correlation identity |
-| `entityPayloadHash` | 64-character hex string | Required | Canonical hash of `entity` |
-| `entity` | NGSI-LD object | Required | Entity Contract 1.0.0 payload |
+## Historical Entity Events V2
 
-Deterministic identity:
-
-```text
-eventId = SHA-256(contractVersion + "|" + simulationRunId + "|" + cycleSequence + "|" + entity.id)
-entityPayloadHash = SHA-256(canonical_json(entity))
-```
-
-Canonical JSON and hashing are defined by [`contracts/canonical_json.py`](../../contracts/canonical_json.py).
-
-## `TrafficSimulationRunStarted`
-
-This control event establishes the active producer session/run for current-state projection.
-
-| Field | Type | Requirement |
-|---|---|---|
-| `eventType` | string | Required, `TrafficSimulationRunStarted` |
-| `eventVersion` | string | Required, `2.0.0` |
-| `contractVersion` | string | Required, `2.0.0` |
-| `source` | string | Required |
-| `producerId` | string | Required |
-| `producerSessionId` | string | Required |
-| `simulationRunId` | string | Required |
-| `startedAt` | ISO-8601 UTC string | Required |
-| `scenarioId` | string | Required |
-
-Only this event type may activate a run in the Projector.
-
-## Consumer rules
-
-- A duplicate is possible; consumers must be idempotent.
-- Raw lineage is `(topic, partition, offset)`.
-- Invalid envelopes go to quarantine; they must not be silently dropped.
-- Consumers commit only a contiguous durably processed prefix for each partition.
-- Envelope simulation metadata must equal the corresponding properties inside `entity`.
+`TrafficEntityObserved` 2.0.0, its RunStarted event and the `traffic.entity-events.v2` topics remain versioned legacy interfaces under `contracts/events/` and `phase-0/`. V1 observation delivery does not use their entity-per-record grain or RunStarted activation rule as its current-run authority. Existing schemas are retained for interpreting historical records and explicit legacy workflows.

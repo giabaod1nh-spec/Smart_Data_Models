@@ -1,35 +1,20 @@
-# Runtime topology
+# V1 runtime topology
 
-```mermaid
-flowchart TD
-    SUMO["SUMO / TraCI"] --> OUTBOX["Durable Outbox"]
-    OUTBOX --> KAFKA["Kafka<br/>traffic.entity-events.v2"]
-    KAFKA --> PROJECTOR["Projector"]
-    PROJECTOR --> ORION["Production Orion"]
-    ORION --> SERVER["Server"]
-    SERVER --> DASHBOARD["Dashboard"]
-    KAFKA --> RAW["Raw Consumer"]
-    RAW --> RAWV2["Raw v2 / Quarantine"]
-    RAWV2 --> BRONZE["Bronze"]
-```
+The current flow and component responsibilities are maintained in [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md). This page lists the network boundaries used by the local tasks.
 
-## Network boundaries
+| Connection | Address or transport |
+|---|---|
+| Host producer to Kafka | `localhost:29092` |
+| Container consumers to Kafka | `kafka:9092` |
+| Observation topic | `traffic.observations.v1` |
+| Projector to Orion | `http://orion:1026` |
+| Host Spring to Orion | `http://localhost:1026` |
+| DE workers to ClickHouse | `clickhouse:8123` |
+| Host Spring to ClickHouse | `127.0.0.1:8123`, database `smart_traffic` |
+| Browser application HTTP | Same-origin `/api` through Vite to Spring 8085 |
+| Browser live telemetry in development | Vite `/live`, `/ws` and `/rl` to Python 9090 |
+| Browser control mutations | Spring `/api/control/**` to the Python Control API |
 
-- Host producer to Kafka: `localhost:29092`.
-- Container consumers to Kafka: `kafka:9092`.
-- Projector to Orion: `http://orion:1026`.
-- Server host process to Orion: `http://localhost:1026`.
-- Dashboard to Server: Server HTTP API; exact Dashboard endpoint is owned by the Dashboard project.
-- Raw Consumer and Bronze Processor use ClickHouse at `clickhouse:8123` inside Compose.
+Projector, Silver and Gold must resolve the same run manifest and archived topology. Shared-checkout launchers discover the existing run bind mounts and set the producer artifact root accordingly.
 
-## Runtime rules
-
-- Both Kafka branches operate independently.
-- Projector owns only current-state projection.
-- Raw Consumer owns only historical classification and persistence.
-- Bronze never reads Kafka or Orion directly.
-- Dashboard never reads Kafka, Orion or ClickHouse directly.
-
-## Rollback Assets
-
-Webhook, Orion subscription, Raw v1 and non-default migration configuration are outside this topology and are retained only as Rollback Assets.
+See [SERVICE_PORTS.md](SERVICE_PORTS.md) for ports and [FINAL_RUNTIME_MANIFEST.md](FINAL_RUNTIME_MANIFEST.md) for persistent state. Old V2 topologies are historical migration material.

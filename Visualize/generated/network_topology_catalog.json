@@ -1,7 +1,7 @@
 {
   "schema_version": "1.1.0",
   "source_net": "Visualize/intersection.net.xml",
-  "topology_hash": "f109404e9cc19a6db209531da32a2407993b20d299d0184cd1bc8e08ffa054ec",
+  "topology_hash": "40793330ace676594800564d82c012f25b2b5806ff75a41e8c0592869238949e",
   "signal_program_hash": "00f613be9cddd78b79fc0e93aca593aaa851de93f5d57969163f4e46c524ef0a",
   "signal_programs": {
     "411926415": [
@@ -176,7 +176,7 @@
     "10725453011": "priority",
     "10725453012": "right_before_left",
     "10725453045": "priority",
-    "10725627685": "traffic_light",
+    "10725627685": "priority",
     "10978464354": "priority",
     "10978464355": "priority",
     "11431751687": "right_before_left",
@@ -4435,8 +4435,8 @@
       "fromLane": 0,
       "toLane": 0,
       "via": ":10725627685_6_0",
-      "tl": "10725627685",
-      "linkIndex": 6,
+      "tl": null,
+      "linkIndex": null,
       "dir": "t"
     },
     {
@@ -4445,8 +4445,8 @@
       "fromLane": 0,
       "toLane": 1,
       "via": ":10725627685_4_0",
-      "tl": "10725627685",
-      "linkIndex": 4,
+      "tl": null,
+      "linkIndex": null,
       "dir": "l"
     },
     {
@@ -4455,8 +4455,8 @@
       "fromLane": 0,
       "toLane": 2,
       "via": ":10725627685_4_1",
-      "tl": "10725627685",
-      "linkIndex": 5,
+      "tl": null,
+      "linkIndex": null,
       "dir": "l"
     },
     {
@@ -5865,8 +5865,8 @@
       "fromLane": 2,
       "toLane": 0,
       "via": ":10725627685_3_0",
-      "tl": "10725627685",
-      "linkIndex": 3,
+      "tl": null,
+      "linkIndex": null,
       "dir": "l"
     },
     {
@@ -5875,8 +5875,8 @@
       "fromLane": 0,
       "toLane": 0,
       "via": ":10725627685_0_0",
-      "tl": "10725627685",
-      "linkIndex": 0,
+      "tl": null,
+      "linkIndex": null,
       "dir": "s"
     },
     {
@@ -5885,8 +5885,8 @@
       "fromLane": 1,
       "toLane": 1,
       "via": ":10725627685_0_1",
-      "tl": "10725627685",
-      "linkIndex": 1,
+      "tl": null,
+      "linkIndex": null,
       "dir": "s"
     },
     {
@@ -5895,8 +5895,8 @@
       "fromLane": 2,
       "toLane": 2,
       "via": ":10725627685_0_2",
-      "tl": "10725627685",
-      "linkIndex": 2,
+      "tl": null,
+      "linkIndex": null,
       "dir": "s"
     },
     {

@@ -1,5 +1,7 @@
 # Smart Traffic System — Local demo (Ubuntu)
 
+> Documentation scope reviewed 2026-12-17. Historical Ubuntu startup guide. The current supported task workflow and V1 ports are in [README.md](README.md) and [the documentation index](docs/shared/README.md). Linux has `task sumo-linux`, while several shared-stack/experiment tasks are Windows-specific. The commands below have not been revalidated by the 2026-12-17 documentation update.
+
 Tài liệu này mô tả cách chạy toàn bộ demo trên Ubuntu/Linux:
 
 ~~~text

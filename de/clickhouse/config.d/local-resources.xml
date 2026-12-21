@@ -1,0 +1,11 @@
+<clickhouse>
+    <!-- Leave headroom under the container limit for untracked allocations. -->
+    <max_server_memory_usage>587202560</max_server_memory_usage>
+    <mark_cache_size>33554432</mark_cache_size>
+    <uncompressed_cache_size>8388608</uncompressed_cache_size>
+    <background_schedule_pool_size>8</background_schedule_pool_size>
+    <background_message_broker_schedule_pool_size>2</background_message_broker_schedule_pool_size>
+    <background_distributed_schedule_pool_size>2</background_distributed_schedule_pool_size>
+    <background_fetches_pool_size>2</background_fetches_pool_size>
+    <background_move_pool_size>2</background_move_pool_size>
+</clickhouse>

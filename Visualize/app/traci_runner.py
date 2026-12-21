@@ -586,8 +586,6 @@ def run(args: argparse.Namespace) -> int:
         analytics_measurements=getattr(args, "tccs_measurements", False),
         v1_publishing=v1_publish_mode,
     )
-    if getattr(args, "control_mode", None):
-        backend.set_control_mode(args.control_mode)
 
     publish_interval = float(args.publish_interval or cfg.PUBLISH_INTERVAL)
     last_publish_sim_t = -1e9
@@ -613,7 +611,7 @@ def run(args: argparse.Namespace) -> int:
     pace_anchor_sim: float = 0.0
 
     try:
-        backend.start()
+        backend.start(control_mode=getattr(args, "control_mode", None))
         if v1_publish_mode:
             from contracts.traffic_observation import TOPIC
             from integration.kafka.v1_publisher import V1DurablePublisher
@@ -1221,9 +1219,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--demo", action="store_true", help="Apply demo_profile after t>=5s")
     p.add_argument(
         "--control-mode",
-        choices=["FIXED", "PREEMPTION_ENABLED", "MANUAL"],
+        choices=["FIXED", "PREEMPTION_ENABLED", "MANUAL", "ADAPTIVE"],
         default=None,
-        help="TLS control mode: FIXED=auto, MANUAL=officer hold, PREEMPTION_ENABLED=EV",
+        help="TLS control mode: FIXED=auto, MANUAL=officer hold, PREEMPTION_ENABLED=EV, ADAPTIVE=trained DQN",
     )
     pub = p.add_mutually_exclusive_group()
     pub.add_argument(

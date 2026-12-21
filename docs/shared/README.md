@@ -1,64 +1,44 @@
-# Shared project documentation
+# Current project documentation
 
-`docs/shared/` is the team-facing Source of Truth for Realtime, Data Engineering, Server and Dashboard development.
+Reviewed against the working tree on 2026-12-17. This index describes the V1 local demo and experiment stack. Versioned source schemas and implementation remain authoritative when a document disagrees with them.
 
-## Start the containerized runtime
+## Reading order
 
-Prerequisites: Docker Desktop with Compose v2.
-
-```powershell
-git clone <repository-url>
-Set-Location Smart_Data_Models
-docker compose up -d
-docker compose ps
-```
-
-The default command starts Kafka, Orion, ClickHouse, the Projector, Raw consumer, Bronze processor and their supporting services. It does not start a webhook.
-
-## Run SUMO
-
-Install Python 3.10+, Eclipse SUMO and the dependencies in `Visualize/requirements.txt`, then run from the repository root:
-
-```powershell
-Set-Location Visualize
-$env:ORION_PUBLISH_ENABLED="false"
-$env:ORION_SYNC_PUBLISH="false"
-$env:KAFKA_OUTBOX_ENABLED="true"
-$env:KAFKA_PUBLISH_ENABLED="false"
-$env:KAFKA_BOOTSTRAP_SERVERS="localhost:29092"
-python -m app.traci_runner --gui --nodes A,B,C,D,M
-
-# Orion topology cutover (review dry-run before executing)
-python tools/cleanup_orion_topology.py
-python tools/cleanup_orion_topology.py --execute --confirm DELETE-SMART-TRAFFIC
-```
-
-## Run Server
-
-Prerequisites: Java 21 and a PostgreSQL instance matching the Server configuration.
-
-```powershell
-Set-Location server
-$env:SPRING_PROFILES_ACTIVE="local"
-$env:SERVER_PORT="8081"
-.\mvnw.cmd spring-boot:run
-```
-
-## Run Dashboard
-
-This repository does not contain the Dashboard source or a Dashboard startup command. The Dashboard repository must consume the Server API and document its own command and health URL before it is added here.
-
-## Primary health endpoints
-
-| Component | Endpoint |
+| Document | Purpose |
 |---|---|
-| Orion | `http://localhost:1026/version` |
-| Context document | `http://localhost:3004/datamodels.context-ngsi.jsonld` |
-| ClickHouse | `http://localhost:8123/ping` |
-| Raw consumer | `http://localhost:8091/ready` |
-| Bronze processor | `http://localhost:8092/ready` |
-| Projector | `http://localhost:8093/ready` |
-| SUMO Control API | `http://localhost:9090/health` |
-| Server | `http://localhost:8081/api/system/health` |
+| [Documentation review](DOCUMENTATION_REVIEW.md) | Source alignment, checks and remaining handover limits |
+| [Project README](../../README.md) | Installation, Windows tasks and paired experiments |
+| [Product scope](../../PRODUCT.md) | Users, goals and presentation constraints |
+| [System architecture](SYSTEM_ARCHITECTURE.md) | V1 observations, realtime, analytics and reverse control |
+| [Runtime manifest](FINAL_RUNTIME_MANIFEST.md) | Compose profiles, migrations and persistent authority |
+| [Ports](SERVICE_PORTS.md) | Host/container endpoints |
+| [Ownership](FINAL_OWNERSHIP_MATRIX.md) | Writers, readers and recovery boundaries |
+| [Development guide](DEVELOPMENT_GUIDE.md) | Commands and verification boundaries |
+| [V1 integration specification](V1_INTEGRATION_COMPLETION.md) | Lifecycle, publication, API and acceptance mapping |
+| [Event contract](EVENT_CONTRACT.md) | Active wire contract and legacy separation |
+| [Research analytics API](../../contracts/analytics-api-v1.openapi.yaml) | Current HTTP request and response shapes |
+| [AI training overview](../../AI_Control_Traffic_Light/TRAINING_OVERVIEW.md) | Masked Double DQN, 73 inputs and two actions |
+| [AI integration evidence](AI_V2_INTEGRATION.md) | Dated integration and paired-run results |
+| [Gold memory runbook](../../de/clickhouse/README.memory.md) | Resource limits, scoped queries and prior acceptance |
 
-See [SERVICE_PORTS.md](SERVICE_PORTS.md) for the complete port and health table.
+## Start the current stack
+
+From the repository root on Windows, use separate terminals for long-running processes.
+
+```powershell
+Set-Location D:\DO_AN_TTTN_v1\Smart_Data_Models
+task stack
+task spring
+task sumo
+task fe
+```
+
+`task stack` enables `v1-raw`, `v1-bronze`, `v1-silver` and `v1-gold`. Plain `docker compose up -d` does not enable these profiled workers. Spring uses `local,analytics` on 8085. React/Vite runs from `frontend/` on 5173.
+
+When reusing the original checkout's running Docker stack, follow the shared-stack section of the project README. Both checkouts use fixed container names and ports. Run archives and the live registry must be visible to Projector, Silver and Gold through the same mounted authority.
+
+## Historical documents
+
+Files under `phase-0` through `phase-4` record migration milestones. Entity Events V2 and Gold M1 documents describe retained legacy interfaces. Their old startup commands and ports do not override this index. A dated acceptance report establishes only the workload and boundaries it actually tested.
+
+This documentation update does not start services, migrate a database, retrain policies or establish new runtime acceptance.

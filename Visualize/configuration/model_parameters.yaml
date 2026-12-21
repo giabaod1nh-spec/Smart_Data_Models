@@ -707,9 +707,9 @@ traffic_conditions:
   rain:
     # Only speedFactor is informed by FHWA's international wet-arterial range.
     modifiers: {SpeedFactor: 0.85, Accel: 0.85, Decel: 0.85, Tau: 1.20, MinGap: 1.15, MaxSpeedLat: 0.80}
-  accident: {start_s: 120, duration_s: 300, lane_id: null, position_ratio: 0.70}
+  accident: {start_s: 0, duration_s: 300, lane_id: null, position_ratio: 0.70}
   construction:
-    start_s: 120
+    start_s: 0
     duration_s: 900
     lane_id: null
     work_speed_factor: 0.70
@@ -896,11 +896,11 @@ network:
 # Static engineering research only; excluded from runtime PCE/effective config.
 # Pending assumptions are not usable in official project calculations.
 tccs_engineering:
-  profile_id: tccs24-network-2715f694-phase41-v1
+  profile_id: tccs24-network-0d41a12f-phase41-v1
   method: TCCS24_2018_F2_ANALYTICAL_V1
   standard_reference: TCCS 24:2018/TCDBVN F.1 Table 6; F.2.1 F-1/F-2; F.2.2(a) F-3
-  network_sha256: 2715f6948e32cf79f0224203cbb54d975b1c59a1aee70a299155612e27b41324
-  topology_digest: v1:sha256:988d81ddc2adc70ccc6750db784d82d2b10e2f51b5e28732af1b89f1468528fc
+  network_sha256: 0d41a12f2344089aa2e5df9d70cc7198d2244dbdcd91fa45c55aeb1885659a3a
+  topology_digest: v1:sha256:34444cd1e843d0407abe6f09d02805052912209dd93f4801552313847a50d3b0
   monitored_intersections: [A, B, C, D, M]
   classification_provenance: USER_APPROVED_RESEARCH_MODEL_NOT_FIELD_SURVEY
   vehicle_category:

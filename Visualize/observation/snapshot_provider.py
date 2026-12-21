@@ -201,6 +201,7 @@ class SumoSnapshotProvider:
         pcu_sum = 0.0
         speeds_kmh: List[float] = []
         waiting = 0
+        stopped_pcu = 0.0
         left_n = straight_n = right_n = 0
         queue_by_movement = {"straight": 0.0, "left": 0.0, "right": 0.0}
         near_stop: List[str] = []
@@ -225,6 +226,7 @@ class SumoSnapshotProvider:
                     speeds_kmh.append(speed_ms * 3.6)
                 else:
                     waiting += 1
+                    stopped_pcu += pcu
 
                 movement_errors = [] if self.stage_a_measurements or quality is not None else None
                 movement = self._infer_movement(traci_module, vid, approach_edge, errors=movement_errors)
@@ -395,6 +397,7 @@ class SumoSnapshotProvider:
             "right_count": right_n,
             "average_speed_kmh": avg_speed,
             "waiting_vehicle_count": waiting,
+            "stopped_pcu": round(stopped_pcu, 3),
             "queue_length_m": round(queue_m, 1),
             "queue_length_vehicles": queue_veh,
             "queue_by_movement": queue_by_movement,

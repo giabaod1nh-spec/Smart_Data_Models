@@ -1,5 +1,7 @@
 # Delivery semantics — Kafka Event Delivery Contract 2.0.0
 
+> Documentation scope reviewed 2026-12-17. Historical Entity Event Delivery 2.0.0 semantics. Current V1 observation delivery and its schema are indexed in [the contract README](../README.md) and [the V1 event overview](../../docs/shared/EVENT_CONTRACT.md). Preserve the legacy wire identities below.
+
 Current runtime boundary and recovery limits: [`docs/shared/PHASE1_BOUNDARIES.md`](../../docs/shared/PHASE1_BOUNDARIES.md).
 
 ## Summary (normative)

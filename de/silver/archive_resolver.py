@@ -110,6 +110,26 @@ class ArchiveResolver:
 
     def registry_row(self, run_id: str) -> dict | None:
         path = self.root / "runs" / "active_run.sqlite3"
+        row = self._registry_row_at(path, run_id)
+        if row is not None:
+            return row
+        # A terminal run imported from a different checkout keeps its original
+        # registry evidence; its generation must never be reassigned in the live
+        # selector. This authority is historical only and cannot select a run.
+        if not run_id or run_id in {".", ".."} or any(c in run_id for c in ("/", "\\", "\0")):
+            raise ArchiveIntegrityError("invalid run ID")
+        archived = self.root / "runs" / run_id / "terminal_registry.sqlite3"
+        if not archived.is_file():
+            return None
+        row = self._registry_row_at(archived, run_id)
+        if row is None or row["status"] not in {"COMPLETE", "STOPPED", "INCOMPLETE"}:
+            raise ArchiveIntegrityError("archived registry must prove a terminal run")
+        # resolve() still verifies the original generation and immutable manifest
+        # identity against this row, exactly as it does for the primary registry.
+        return row
+
+    @staticmethod
+    def _registry_row_at(path: Path, run_id: str) -> dict | None:
         try:
             db = sqlite3.connect(path.resolve(strict=True).as_uri() + "?mode=ro", uri=True)
             db.row_factory = sqlite3.Row

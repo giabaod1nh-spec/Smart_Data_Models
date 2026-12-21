@@ -45,6 +45,25 @@ class SumoSignalController:
         self._preempt_restore: Optional[str] = None
         self.preemption_enabled: bool = True  # FIXED mode sets False
         self.manual_mode: bool = False
+        self._observed_phase: Optional[str] = None
+        self._phase_since = 0.0
+
+    @property
+    def transition_pending(self) -> bool:
+        return self._pending_target is not None
+
+    def phase_elapsed_seconds(self, traci_module) -> float:
+        """Physical phase age, independent of the manual hold countdown."""
+        current = self.current_phase_name(traci_module)
+        now = float(traci_module.simulation.getTime())
+        if current != self._observed_phase:
+            self._observed_phase, self._phase_since = current, now
+        if not self._grouped:
+            try:
+                return max(0.0, float(traci_module.trafficlight.getSpentDuration(self.tls_id)))
+            except (AttributeError, NotImplementedError):
+                pass
+        return max(0.0, now - self._phase_since)
 
     def initialize(self, traci_module) -> None:
         """Synchronize a split OSM intersection immediately after TraCI starts."""
@@ -100,7 +119,7 @@ class SumoSignalController:
             return
         current = self.current_phase_name(traci_module)
         # Let yellow-safe transitions finish under tick_pending.
-        if "YELLOW" in current and self._pending_target:
+        if "YELLOW" in current:
             return
         remaining = self.phase_remaining_seconds(traci_module)
         if remaining >= _MANUAL_HOLD_REFRESH_BELOW_SEC:
@@ -203,6 +222,10 @@ class SumoSignalController:
         return {d: palette[d] for d in cfg.directions_for_node(self.node_id)}
 
     def tick_pending(self, traci_module) -> None:
+        self._tick_pending(traci_module)
+        self.phase_elapsed_seconds(traci_module)
+
+    def _tick_pending(self, traci_module) -> None:
         if self._grouped:
             now = float(traci_module.simulation.getTime())
             if self._pending_target:
@@ -228,8 +251,7 @@ class SumoSignalController:
             return
         # Stay on yellow until it expires; then apply the pending green.
         if "YELLOW" in current:
-            remaining = self.phase_remaining_seconds(traci_module)
-            if remaining > 0:
+            if float(traci_module.trafficlight.getNextSwitch(self.tls_id)) > float(traci_module.simulation.getTime()) + 1e-9:
                 return
             # Yellow expired (or nextSwitch already past) — force target now
             target_idx = self._name_to_index.get(self._pending_target)

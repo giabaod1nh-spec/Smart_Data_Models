@@ -94,22 +94,59 @@ export type LiveWsStatus = 'connecting' | 'connected' | 'disconnected' | 'error'
 
 export type LiveWsMessage = LiveFrame | LiveNetworkMessage
 
-/** Cooperative DQN agent status (Control API /rl/status). */
+/** FedDQN agent status & telemetry (Control API /rl/status). */
+export interface LiveDirectionTelemetry {
+  stopped_pcu?: number
+  waiting?: number
+  density_pcu_per_km?: number
+  speed_kmh?: number
+}
+
 export interface LiveAgentStatus {
   id: string
+  display_id?: string
+  node_label?: string
   phase?: string | null
+  phase_elapsed?: number
+  min_green_sec?: number
+  max_green_sec?: number
   action?: string | null
   action_id?: number
   queue?: number
+  stopped_pcu?: number
   waiting?: number
+  average_speed_kmh?: number
+  density_pcu_per_km?: number
   reward?: number
   neighbors?: string[]
   spillback_detected?: boolean
+  q_keep?: number
+  q_switch?: number
+  q_delta?: number
+  decision_reason?: string
+  decision_forced?: boolean
+  directions?: Record<string, LiveDirectionTelemetry>
+}
+
+export interface LiveDecisionHistoryItem {
+  simulation_time_sec: number
+  id: string
+  display_id?: string
+  action: string
+  action_id: number
+  phase?: string | null
+  phase_elapsed?: number
+  reason: string
+  forced?: boolean
+  stopped_pcu?: number
 }
 
 export interface LiveGlobalMetrics {
   globalReward?: number
   spillbackPenalty?: number
   averageQueue?: number
-  averageWaitingTime?: number
+  averageStoppedPcu?: number
+  averageWaitingVehicles?: number
+  averageSpeedKmh?: number
+  averageDensityPcuPerKm?: number
 }

@@ -21,11 +21,11 @@ log = logging.getLogger(__name__)
 
 class NetworkRuntimeController:
     def __init__(self, publish_nodes: List[str], artifacts_run_dir: Optional[Path] = None,
-                 *, catalog: Optional[Dict[str, Any]] = None):
+                 *, catalog: Optional[Dict[str, Any]] = None, demand_seed=None, stochastic_demand=False):
         reg = get_registry()
         policy = reg.insertion_policy()
-        seed = int(policy.get("demand_seed", 42))
-        self.demand = ScenarioDemandActuator(seed=seed)
+        seed = int(policy.get("demand_seed", 42) if demand_seed is None else demand_seed)
+        self.demand = ScenarioDemandActuator(seed=seed, stochastic=stochastic_demand)
         self.capacity = ScenarioCapacityActuator(catalog=catalog)
         self.emergency = EmergencyActuator()
         self.incident = IncidentActuator()

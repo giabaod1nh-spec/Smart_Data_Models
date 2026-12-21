@@ -392,6 +392,8 @@ def set_control_mode(req: ControlModeRequest):
     eng = _require_engine()
     try:
         _enqueue_wait(eng, "set_control_mode", mode=req.mode)
+    except FileNotFoundError as e:
+        raise HTTPException(409, str(e)) from e
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
     except RuntimeError as e:
@@ -400,20 +402,89 @@ def set_control_mode(req: ControlModeRequest):
     return {"queued": False, "applied": True, "mode": req.mode}
 
 
+def _standby_agents_from_engine(eng) -> tuple[list[dict], dict]:
+    """Read current FIXED-mode snapshots for standby display without loading RL."""
+    if eng is None or not getattr(eng, "_started", False):
+        return [], {}
+    display_map = {"A": "Node1", "B": "Node6", "C": "Node7", "D": "Node4", "M": "Node3"}
+    agents: list[dict] = []
+    for nid in getattr(eng, "publish_nodes", []):
+        snap = eng.get_snapshot(nid) if hasattr(eng, "get_snapshot") else None
+        if not snap:
+            continue
+        dirs = snap.get("directions") or {}
+        total_q = sum(float((dd or {}).get("queue_length_vehicles") or 0) for dd in dirs.values())
+        total_w = sum(float((dd or {}).get("waiting_vehicle_count") or 0) for dd in dirs.values())
+        total_pcu = sum(float((dd or {}).get("stopped_pcu", (dd or {}).get("queue_length_vehicles", 0)) or 0) for dd in dirs.values())
+        speeds = [float((dd or {}).get("average_speed_kmh") or 0) for dd in dirs.values() if float((dd or {}).get("vehicle_count") or 0) > 0]
+        densities = [float((dd or {}).get("estimated_density_veh_per_km") or 0) for dd in dirs.values()]
+        avg_speed = round(sum(speeds) / len(speeds), 1) if speeds else 50.0
+        avg_density = round(sum(densities) / len(densities), 1) if densities else 0.0
+        phase_duration = float(snap.get("phase_duration") or 42.0)
+        phase_remaining = float(snap.get("phase_remaining") or 0.0)
+        phase_elapsed = round(max(0.0, phase_duration - phase_remaining), 1)
+        agents.append({
+            "id": nid,
+            "display_id": display_map.get(nid, nid),
+            "node_label": f"{display_map.get(nid, nid)} ({nid})",
+            "phase": snap.get("phase"),
+            "phase_elapsed": phase_elapsed,
+            "min_green_sec": 10.0,
+            "max_green_sec": max(phase_duration, 60.0),
+            "action": None,
+            "queue": round(total_q, 1),
+            "stopped_pcu": round(total_pcu, 1),
+            "waiting": round(total_w, 1),
+            "average_speed_kmh": avg_speed,
+            "density_pcu_per_km": avg_density,
+            "spillback_detected": bool(snap.get("spillback_detected")),
+            "decision_reason": "Đang chạy lịch đèn cố định (FIXED). Bật chế độ thích ứng để FedDQN điều khiển.",
+            "decision_forced": True,
+            "directions": {
+                d: {
+                    "stopped_pcu": round(float((dd or {}).get("stopped_pcu", (dd or {}).get("queue_length_vehicles", 0)) or 0), 1),
+                    "waiting": int(float((dd or {}).get("waiting_vehicle_count") or 0)),
+                    "density_pcu_per_km": round(float((dd or {}).get("estimated_density_veh_per_km") or 0), 1),
+                    "speed_kmh": round(float((dd or {}).get("average_speed_kmh") or 0), 1),
+                }
+                for d, dd in dirs.items()
+            },
+        })
+    if not agents:
+        return [], {}
+    count = len(agents)
+    metrics = {
+        "averageQueue": round(sum(a["queue"] for a in agents) / count, 2),
+        "averageStoppedPcu": round(sum(a["stopped_pcu"] for a in agents) / count, 2),
+        "averageWaitingVehicles": round(sum(a["waiting"] for a in agents) / count, 2),
+        "averageSpeedKmh": round(sum(a["average_speed_kmh"] for a in agents) / count, 1),
+        "averageDensityPcuPerKm": round(sum(a["density_pcu_per_km"] for a in agents) / count, 1),
+    }
+    return agents, metrics
+
+
 @app.get("/rl/status")
 def rl_status():
-    """Cooperative DQN agent status (ADAPTIVE mode). Cheap when disabled —
-    never triggers the TensorFlow import."""
+    """FedDQN agent status (ADAPTIVE mode) and standby snapshots when FIXED."""
     eng = engine
     mode = eng.control_mode if eng else None
     ctrl = getattr(eng, "_rl_controller", None) if eng else None
-    if ctrl is None:
-        return {"enabled": False, "mode": mode, "agents": [], "globalMetrics": {}}
+    if ctrl is None or not ctrl.enabled:
+        standby_agents, standby_metrics = _standby_agents_from_engine(eng)
+        history = ctrl.get_decision_history() if ctrl is not None and hasattr(ctrl, "get_decision_history") else []
+        return {
+            "enabled": False,
+            "mode": mode,
+            "agents": standby_agents,
+            "globalMetrics": standby_metrics,
+            "history": history,
+        }
     return {
         "enabled": ctrl.enabled,
         "mode": mode,
         "agents": ctrl.get_agent_status(),
         "globalMetrics": ctrl.get_global_metrics(),
+        "history": ctrl.get_decision_history() if hasattr(ctrl, "get_decision_history") else [],
     }
 
 

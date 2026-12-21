@@ -1,6 +1,12 @@
 version: '3'
 
 tasks:
+  demo:stack:
+    desc: Start isolated fresh demo runtime, preserving the original data
+    platforms: [ windows ]
+    cmds:
+      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-demo-stack.ps1
+
   default:
     desc: Liệt kê task
     cmds:
@@ -20,17 +26,31 @@ tasks:
     cmds:
       - cmd /c mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=local,analytics" "-Dspring-boot.run.arguments=--server.port=8085"
 
+  stack-shared:
+    desc: Apply this experiment's archive reader to existing Silver/Gold containers
+    platforms: [ windows ]
+    cmds:
+      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-shared-stack.ps1
+
+  los23:
+    desc: Run a private mixed FIXED study and publish to the LOS dashboard
+    platforms: [windows]
+    cmds:
+      - powershell -NoProfile -Command "Visualize\.venv\Scripts\python.exe -B -m de.los23 --profile mixed --cycles 7 --radius-mode EXTENDED_STUDY --publish --out (Join-Path .. ('LOS23-mixed-' + (Get-Date -Format yyyyMMdd-HHmmss))) {{.CLI_ARGS}}; exit $LASTEXITCODE"
+
   sumo:
-    desc: SUMO TraCI runner — Windows
-    dir: Visualize
-    env:
-      KAFKA_BOOTSTRAP_SERVERS: localhost:29092
-      KAFKA_OUTBOX_ENABLED: 'false'
-      KAFKA_PUBLISH_ENABLED: 'false'
+    desc: SUMO FIXED mixed 4800 veh/h with automatic end-of-run LOS reporting
     interactive: true
     platforms: [ windows ]
     cmds:
-      - ./.venv/Scripts/python.exe -m app.traci_runner --gui --no-orion --v1-observations --v1-publish --tccs-measurements --realtime --max-sim-time 420 --log-level INFO
+      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-shared-sumo.ps1 -MixedLos {{.CLI_ARGS}}
+
+  sumo-normal:
+    desc: Original SUMO FIXED normal demand without the mixed study
+    interactive: true
+    platforms: [ windows ]
+    cmds:
+      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-shared-sumo.ps1
 
   sumo-linux:
     desc: SUMO TraCI runner — Linux/WSL
@@ -43,6 +63,33 @@ tasks:
     platforms: [ linux ]
     cmds:
       - ./.venv/bin/python -m app.traci_runner --gui --no-orion --v1-observations --v1-publish --tccs-measurements --realtime --max-sim-time 420 --log-level INFO
+
+  sumo-shared:
+    desc: SUMO FIXED using the existing Docker stack's run artifacts
+    platforms: [ windows ]
+    interactive: true
+    cmds:
+      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-shared-sumo.ps1
+
+  sumo-ai:
+    desc: SUMO ADAPTIVE with trained RL v2 checkpoints and the existing Docker stack
+    platforms: [ windows ]
+    interactive: true
+    cmds:
+      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-shared-sumo.ps1 -ControlMode ADAPTIVE
+
+  experiment:check:
+    desc: Validate the official comparison configuration and trained checkpoints without running SUMO
+    platforms: [ windows ]
+    cmds:
+      - ./Visualize/.venv/Scripts/python.exe scripts/run_official_comparison.py --validate-only
+
+  experiment:pair:
+    desc: Run Fixed then Adaptive to 420 seconds and verify their published OFFICIAL comparison
+    platforms: [ windows ]
+    interactive: true
+    cmds:
+      - ./Visualize/.venv/Scripts/python.exe scripts/run_official_comparison.py
 
   fe:
     desc: React Dashboard — Vite dev server (http://localhost:5173)

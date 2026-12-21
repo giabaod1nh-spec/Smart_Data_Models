@@ -1,75 +1,28 @@
-# React + TypeScript + Vite
+# Smart Traffic React Dashboard
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+React, TypeScript and Vite implement Operations, intersection inspection, system monitoring and Research Analytics/Experiments. Product intent is defined in [PRODUCT.md](../PRODUCT.md) and visual rules in [DESIGN.md](../DESIGN.md).
 
-Currently, two official plugins are available:
+## Start
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+Install dependencies as described in [the project README](../README.md). From the repository root on Windows, run the following in a frontend terminal.
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
+```powershell
+Set-Location D:\DO_AN_TTTN_v1\Smart_Data_Models
+task fe
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+Vite uses port 5173 with strictPort. Leave `VITE_API_BASE_URL` unset for same-origin development requests. `/api` proxies to Spring `127.0.0.1:8085`. Cookies carry the Spring ADMIN session. `/live` and `/ws` proxy live telemetry to Python 9090 and `/rl` proxies read-only agent telemetry. Control mutations use Spring application APIs.
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+## Research data contract
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+`src/api/researchApi.ts` requests the run catalog, six dataset types and Fixed/Adaptive comparisons. It follows server pagination and checks that all pages use the same publication. Catalog/dataset/comparison hooks use a 15-second refresh cadence and the shared HTTP client has a 15-second request timeout.
 
-```
+`ResearchAnalyticsPage` can issue multiple dataset reads after selecting a published window. `ResearchExperimentsPage` requests evaluation/network evidence and comparison. Publication changes, missing OFFICIAL data, incompatible experiments, partial quality and backend failures have explicit states. Failed live requests do not receive substituted mock metrics.
+
+The server contract is [analytics-api-v1.openapi.yaml](../contracts/analytics-api-v1.openapi.yaml). Metric numbers are displayed from Gold rather than recomputed in the browser. Realtime/current-run state and selected historical research runs remain separate.
+
+## Local checks
+
+From `frontend/`, the existing scripts are `npm.cmd test`, `npm.cmd run build`, `npm.cmd run lint` and `npm.cmd run typecheck`. The build script runs project TypeScript build checking and Vite bundling. API acceptance helpers in `scripts/` use the running proxy and backend.
+
+`npm.cmd run ui:preview` selects the explicitly labeled preview mode. It is a separate workflow from live backend verification. No UI or production build was executed for this documentation update.

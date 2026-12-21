@@ -1,6 +1,24 @@
 """Prepare normal-flow ownership without editing the user's SUMO assets."""
 from pathlib import Path
+import hashlib
 import xml.etree.ElementTree as ET
+
+
+def route_generation_provenance(routes, *, demand_seed, stochastic):
+    """Record the actual deterministic preparation, without inventing a seed.
+
+    File preparation contains no random sampling. Runtime OD/type choices use
+    ScenarioDemandActuator.seed; SUMO has its separately recorded sumo_seed.
+    """
+    return {
+        "method": "deterministic-runtime-preparation-v1",
+        "seed_applicability": "NOT_APPLICABLE",
+        "generator_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+        "demand_actuator_sha256": hashlib.sha256(Path(__file__).with_name("demand.py").read_bytes()).hexdigest(),
+        "runtime_route_hashes": [hashlib.sha256(Path(p).read_bytes()).hexdigest() for p in routes.split(",")],
+        "demand_seed": int(demand_seed),
+        "stochastic_demand": bool(stochastic),
+    }
 
 
 def runtime_route_files(config_path, run_dir, sources, *, behavior_profile="legacy", behavior_overrides=None, sublane=True):
