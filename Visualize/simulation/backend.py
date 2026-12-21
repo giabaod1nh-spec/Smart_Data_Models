@@ -287,6 +287,7 @@ class SumoBackend:
             self.runtime_owner = current_runtime_owner()
             self.runtime_owner_id = self.runtime_owner.owner_id
             self.v1_run_generation = self.v1_run_registry.next_generation()
+        fixed_demo = self.analytics_measurements and (control_mode or self.control_mode) == "FIXED"
         self.run_manifest = build_and_write_manifest(
             registry=reg,
             artifacts_root=cfg.ARTIFACTS_DIR,
@@ -308,6 +309,7 @@ class SumoBackend:
             run_status="READY" if self.v1_publishing else None,
             measurement_metadata=({
                 "measurement_profile": "tccs-source-v1",
+                **({"fixed_cycle_sec": 60} if fixed_demo else {}),
                 "transport": "OBSERVATION_V1_OUTBOX" if self.v1_publishing else "DEBUG_ONLY",
                 "traffic_condition": self.runtime.demand._condition_name or (
                     "NORMAL" if self.runtime.state.demand_profile_id == "normal" else None),
@@ -403,6 +405,9 @@ class SumoBackend:
                 self.set_control_mode(control_mode)
             if self.analytics is not None:
                 from runtime.run_manifest import _sha256_file
+                if fixed_demo:
+                    from simulation.analytics_timing import configure_fixed_cycle
+                    configure_fixed_cycle(traci.trafficlight, self.signals.values())
                 self.analytics.start(traci, self.simulation_time_sec)
                 self.analytics.accumulator.add("scenario_events", dict(kind="RUN_STARTED",
                     simulation_time=self.simulation_time_sec, simulation_step_length=traci.simulation.getDeltaT(),

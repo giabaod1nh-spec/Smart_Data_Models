@@ -14,6 +14,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 from de.gold.research import metric, number, ratio, unavailable
+from de.gold.delay import aligned_cycles, evaluate_lane, motor_los, roll_up
 from de.silver.analytics import digest
 
 METHOD = "TCCS24_2018_F2_ANALYTICAL_V1"
@@ -735,7 +736,7 @@ def engineering_pcu(events, inventory, *, duration, compatible=True, unresolved=
     return result
 
 
-def apply_engineering(rows, inventory, *, compatible, context, signal_intervals, start, end):
+def apply_engineering(rows, inventory, *, compatible, context, signal_intervals, start, end, history=()):
     """Add qualified metrics to the existing multi-KPI analytical rows.
 
     Shared lane proportions are not inferred from served counts. Geometry-based
@@ -759,7 +760,9 @@ def apply_engineering(rows, inventory, *, compatible, context, signal_intervals,
             if len(intervals[mid])>10000:
                 intervals[mid].clear()
                 budget_exceeded.add(mid)
-    condition = context.manifest.get("measurement",{}).get("traffic_condition","UNKNOWN")
+    measurement = context.manifest.get("measurement",{})
+    condition = measurement.get("traffic_condition","UNKNOWN")
+    demand_profiles = {"NORMAL", "PEAK", "MORNING_PEAK", "EVENING_PEAK", "OVERSATURATED"}
     fixed = context.manifest.get("control_mode") in {"FIXED","FIXED_TIME"}
     for (grain,scope), body in rows.items():
         metrics = body["metrics"]
@@ -796,6 +799,9 @@ def apply_engineering(rows, inventory, *, compatible, context, signal_intervals,
             metrics["saturation_flow_pcu_h"] = unavailable("S_REQUIRES_SINGLE_APPLICABLE_STOP_LINE_LANE_OR_MOVEMENT_SCOPE", "NOT_APPLICABLE")
             continue
         body["engineering"]["movement_parameters"] = m
+        node_conditions = sorted({str((event.get("per_node_conditions") or {}).get(
+            m["intersection_id"]) or "UNKNOWN") for event in history})
+        body["engineering"]["window_conditions"] = node_conditions or [condition]
         body["engineering"]["saturation_scope"] = "MOVEMENT_ALONE_REFERENCE" if m["shared_lane"] else "EXCLUSIVE_PHYSICAL_LANE"
         body["engineering"]["actual_window_service_states"] = sorted(actual_states[m["movement_id"]])
         if m["model_saturation_flow_pcu_h"] is None:
@@ -809,18 +815,21 @@ def apply_engineering(rows, inventory, *, compatible, context, signal_intervals,
         if m["shared_lane"]:
             metrics["capacity_pcu_h"] = unavailable("SHARED_LANE_REQUIRES_QUALIFIED_MOVEMENT_PROPORTIONS_AND_CAPACITY_METHOD")
             continue
-        if condition != "NORMAL":
+        if any(c not in demand_profiles for c in (node_conditions or [condition])):
             metrics["capacity_pcu_h"] = unavailable("SCENARIO_ADJUSTED_CAPACITY_METHOD_UNQUALIFIED_GEOMETRY_S_IS_REFERENCE_ONLY")
             continue
-        if not fixed:
+        if not fixed or any(event.get("control_strategy") not in {"FIXED","FIXED_TIME"} for event in history):
             metrics["capacity_pcu_h"] = unavailable("NONPERIODIC_ADAPTIVE_SERVICE_NO_APPLICABLE_FIXED_CYCLE", "NOT_APPLICABLE")
             continue
         if m["movement_service_class"] != "PROTECTED" or "g" in actual_states[m["movement_id"]]:
             metrics["capacity_pcu_h"] = unavailable("F3_PERMISSIVE_OR_PARTIALLY_PROTECTED_BRANCH_REQUIRED")
             continue
         programs = m["fixed_program_cycle_sec"]
-        cycles = applicable_fixed_cycles(intervals[m["movement_id"]],programs[0] if len(programs)==1 else None,
-                                         start=start,end=end) if m["movement_id"] not in budget_exceeded else []
+        period = measurement.get("fixed_cycle_sec", programs[0] if len(programs)==1 else None)
+        signals = intervals[m["movement_id"]]
+        cycles = aligned_cycles(signals,period,start,end,measurement.get("simulation_step_length"))
+        if not cycles:
+            cycles = applicable_fixed_cycles(signals, period, start=start, end=end)
         if not cycles:
             metrics["capacity_pcu_h"] = unavailable("NO_COMPLETE_OBSERVED_PROTECTED_CYCLE_IN_ANALYSIS_WINDOW")
             body["engineering"]["complete_applicable_cycles"] = 0
@@ -841,7 +850,31 @@ def apply_engineering(rows, inventory, *, compatible, context, signal_intervals,
         metrics["capacity_pcu_h"] = ratio(m["model_saturation_flow_pcu_h"]*effective,duration,method="TCCS_F11_CYCLE_TIME_WEIGHTED")
         metrics["effective_green_ratio"] = ratio(effective,duration,method="TCCS_F11")
         body["engineering"]["complete_applicable_cycles"] = cycles
-        body["engineering"]["capacity_temporal_scope"] = "COMPLETE_CYCLE_SUBSET_NOT_WHOLE_WINDOW"
-        # Arrival facts currently have approach scope, not exclusive target lane
-        # allocation at the stop line. A different time subset also needs its own q.
-        metrics["degree_of_saturation"] = unavailable("ARRIVAL_DEMAND_NOT_RECONCILED_TO_EXCLUSIVE_LANE_AND_COMPLETE_CYCLE_SUBSET")
+        body["engineering"]["capacity_temporal_scope"] = (
+            "WHOLE_WINDOW" if "green_end" in cycles[0] else "COMPLETE_CYCLE_SUBSET_NOT_WHOLE_WINDOW")
+        if lane:
+            delay = evaluate_lane(body, cycles, inventory["profile"], lane)
+            metrics["model_delay_sec"] = delay
+            metrics["los"] = motor_los(delay["value"])
+            if delay["value"] is not None:
+                metrics["degree_of_saturation"] = metric(delay["degree"],method="TCCS_F36")
+                body["los_assessment_valid_lane_count"] = 1
+    for key in lanes:
+        metrics = rows.get(("lane", key), {}).get("metrics", {})
+        delay = metrics.get("model_delay_sec", {})
+        if not metrics or (delay and delay.get("reasons") != ["F5_QUALIFIED_LANE_REQUIRED"]):
+            continue
+        # Carry the failed prerequisite through to the heatmap, including
+        # lanes rejected before the delay calculation was reached.
+        for field in ("capacity_pcu_h", "saturation_flow_pcu_h"):
+            reasons = metrics.get(field, {}).get("reasons")
+            if reasons and reasons != ["VALID_SATURATION_FLOW_AND_EFFECTIVE_GREEN_REQUIRED"]:
+                metrics["model_delay_sec"] = metric(None, status="UNAVAILABLE", reasons=reasons)
+                break
+    for (grain,scope), body in rows.items():
+        if grain == "movement" and scope in exclusive:
+            parent = rows.get(("lane",movements[scope]["lane_id"]))
+            if parent and parent["metrics"]["model_delay_sec"]["value"] is not None:
+                for field in ("degree_of_saturation","model_delay_sec","los"):
+                    body["metrics"][field] = parent["metrics"][field]
+    roll_up(rows, lanes)

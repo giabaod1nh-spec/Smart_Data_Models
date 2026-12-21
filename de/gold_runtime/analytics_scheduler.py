@@ -259,6 +259,7 @@ class AnalyticsScheduler:
                 raise
             except Exception as exc:
                 attempts += 1
+                log.exception('Analytical materialization failed for %s', run_id)
                 permanent = isinstance(exc, (ValueError, KeyError, TypeError))
                 state = 'PERMANENT_FAILURE' if permanent or attempts >= self.processor.settings.analytics_max_attempts else 'RETRYABLE_FAILURE'
                 self.save(gold, run_id, fingerprint, state, attempts,
@@ -284,7 +285,7 @@ class AnalyticsScheduler:
                 except Exception as exc:
                     self.ready = False
                     self.snapshot = {'state': 'RETRYABLE_FAILURE', 'reason': str(exc)}
-                    log.warning('Analytical scheduling unavailable: %s', exc)
+                    log.exception('Analytical scheduling unavailable: %s', exc)
                     if gold: gold.close()
                     if repo: repo.close()
                     repo, gold = None, None

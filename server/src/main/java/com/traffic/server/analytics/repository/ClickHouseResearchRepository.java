@@ -173,6 +173,8 @@ public class ClickHouseResearchRepository {
     }
 
     public static String unit(String name) {
+        if (name.equals("average_density_veh_km_lane")) return "veh/km/lane";
+        if (name.equals("critical_lane_loss_sec")) return "s/vehicle";
         if (name.equals("average_queue_spatial_length_m")||name.equals("p95_queue_spatial_length_m")||name.equals("maximum_queue_spatial_length_m")) return "m/monitored lane";
         if (name.contains("pcu_h")) return "PCU/h";
         if (name.equals("throughput_veh_per_hour")||name.endsWith("veh_h")) return "veh/h";

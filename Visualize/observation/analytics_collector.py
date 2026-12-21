@@ -83,6 +83,7 @@ class MeasurementCollector:
         self.previous = {}
         self.routes = {}
         self.visits = {}
+        self.entry_losses = {}
         self.episodes = {}
         self.teleporting = set()
         self.signals = {}
@@ -198,6 +199,8 @@ class MeasurementCollector:
         starting = set(t.simulation.getStartingTeleportIDList())
         ending = set(t.simulation.getEndingTeleportIDList())
         self.teleporting.update(starting)
+        for vid in starting:
+            self.entry_losses.pop(vid, None)
         for vid in departed:
             self._subscribe(t, vid)
         raw = t.vehicle.getAllSubscriptionResults()
@@ -206,6 +209,7 @@ class MeasurementCollector:
             if vid not in self.routes or not values or not values.get(tc.VAR_LANE_ID):
                 continue
             state = dict(lane=values[tc.VAR_LANE_ID], edge=values[tc.VAR_ROAD_ID],
+                         time_loss=values.get(tc.VAR_TIMELOSS),
                          pos=values.get(tc.VAR_LANEPOSITION), speed=values.get(tc.VAR_SPEED),
                          length=values.get(tc.VAR_LENGTH), route_index=values.get(tc.VAR_ROUTE_INDEX),
                          vehicle_class=self.trips.measurement_class(vid))
@@ -223,6 +227,11 @@ class MeasurementCollector:
         self.states = states
         self.previous = states
         self.observe_signals(t, now, "AFTER_SUMO_BEFORE_CONTROLLERS")
+        # The normal observation cadence can drift by a few simulation steps.
+        # Capture the exact inventory for both 60 s and 300 s Gold windows.
+        elapsed = now - cfg.WARMUP_SEC
+        if elapsed >= 0 and abs(elapsed - 60 * round(elapsed / 60)) < 1e-7:
+            self.sample_lanes(t, now)
         if self.accumulator.bytes >= 1024 * 1024:
             self.export()
         if self.accumulator.overflow:
@@ -231,6 +240,7 @@ class MeasurementCollector:
     def _forget(self, vid):
         self.routes.pop(vid, None)
         self.visits.pop(vid, None)
+        self.entry_losses.pop(vid, None)
         self.episodes.pop(vid, None)
 
     def _path(self, a, b, route):
@@ -270,6 +280,7 @@ class MeasurementCollector:
         relevant = route[lo:hi + 2] if isinstance(lo, int) and isinstance(hi, int) and hi >= lo else route
         path = self._path(old["lane"], new["lane"], relevant)
         if path is None:
+            self.entry_losses.pop(vid, None)
             self.quality["ambiguous_or_unresolved_transition"] += 1
             self.accumulator.add("quality_events", dict(vehicle_id=vid, simulation_time=now,
                 kind="UNRESOLVED_CROSSING", previous_lane=old["lane"], lane_id=new["lane"],
@@ -303,7 +314,19 @@ class MeasurementCollector:
 
     def _cross(self, vid, state, kind, node, approach, lane, link, visit, before, now, inferred):
         movement = link["movement_id"] if link else None
+        # Pair only a continuous visit. Spawn inside a corridor has no baseline.
+        extra = {}
+        zone = (node, approach)
+        loss = state.get("time_loss")
+        if kind == "APPROACH_ARRIVAL":
+            self.entry_losses.setdefault(vid, {})[zone] = (visit, now, loss)
+        elif kind == "STOP_LINE_CROSSING":
+            entry = self.entry_losses.get(vid, {}).pop(zone, None)
+            if (entry and entry[0] == visit and now > entry[1] and self._number(loss)
+                    and self._number(entry[2]) and loss >= entry[2]):
+                extra["approach_time_loss_sec"] = loss - entry[2]
         self.accumulator.add("crossings", dict(vehicle_id=vid,
+            **extra,
             vehicle_class=state["vehicle_class"], source_role=self.trips.measurement_role(vid),
             crossing_type=kind, boundary_id=f"{node}/{approach}/{kind}/{movement or 'corridor'}",
             intersection_id=node, approach_id=approach, lane_id=lane, movement_id=movement,

@@ -78,6 +78,8 @@ htmlcov/
 *.log
 *.tmp
 *.bak
+recovery_candidates/
+demo_runtime/
 *.bak_*
 
 ###############################################################################

@@ -45,9 +45,10 @@ def source_signature(parents):
 
 
 def implementation_identity():
-    from de.gold import research, tccs
+    from de.gold import delay, research, tccs
     from de.gold_runtime import analytics_progress
     return digest([Path(__file__).read_text(encoding="utf-8"),
+                   Path(delay.__file__).read_text(encoding="utf-8"),
                    Path(analytics_progress.__file__).read_text(encoding="utf-8"),
                    Path(research.__file__).read_text(encoding="utf-8"),
                    Path(tccs.__file__).read_text(encoding="utf-8")])
@@ -100,6 +101,7 @@ def lane_window(repo, run, parents, lanes, start, end, max_gap):
             stats.setdefault(key, LaneStats())
             expected[key] += end - start
     previous = {}
+    boundaries = defaultdict(dict)
 
     def hold(lane, old, until):
         gap = until - old["simulation_time"]
@@ -121,6 +123,11 @@ def lane_window(repo, run, parents, lanes, start, end, max_gap):
         if lane in zones and zones[lane] != zone:
             raise ValueError("overlapping/multiple lane zones need an explicit spatial mapping")
         zones[lane] = zone
+        for label, boundary in (("initial", start), ("final", end)):
+            if abs(r["simulation_time"] - boundary) < 1e-7:
+                counts = r.get("vehicle_count_by_class")
+                if isinstance(counts, dict) and sum(counts.values()) == r.get("vehicle_count"):
+                    boundaries[lane][label] = counts
         if lane in previous:
             if r["simulation_time"] == previous[lane]["simulation_time"]:
                 raise ValueError("duplicate lane timestamp needs a non-overlapping measurement method")
@@ -166,6 +173,8 @@ def lane_window(repo, run, parents, lanes, start, end, max_gap):
         elif state.speed_count < state.vehicles and state.speed_count:
             body["metrics"]["average_speed_kmh"]["status"] = "PARTIAL"
             body["metrics"]["average_speed_kmh"]["reasons"].append("MISSING_VEHICLE_SPEED_MEASUREMENTS")
+        if key[0] == "lane":
+            body["lane_inventory"] = boundaries.get(key[1], {})
         result[key] = body
     return result
 
@@ -178,6 +187,7 @@ def traffic_window(repo, run, parents, start, end, context, *, engineering=None,
     movement_lanes = {}
     expected_links = defaultdict(set)
     pcu_counts = defaultdict(lambda: defaultdict(Counter))
+    losses = defaultdict(lambda: defaultdict(Counter))
     # An unresolved transition bracket can affect both adjacent windows.
     unknown = sum(1 for r in records(repo, run, "quality_events", parents)
                   if r.get("kind") == "UNRESOLVED_CROSSING" and
@@ -206,11 +216,25 @@ def traffic_window(repo, run, parents, start, end, context, *, engineering=None,
             lane = f"{c['from']}_{c['fromLane']}"
             approach = next((a for a, e in context.catalog["approach_edges"][tls].items() if e == c["from"]), None)
             movement = f"{tls}/{lane}>{c['to']}_{c['toLane']}/{c.get('dir')}"
-            for key in keys(dict(intersection_id=node, approach_id=approach, movement_id=movement)):
+            for key in keys(dict(intersection_id=node, approach_id=approach, movement_id=movement, lane_id=lane)):
                 expected_links[key].add((tls, c["linkIndex"]))
 
-    for r in records(repo, run, "crossings", parents, start=start, end=end):
+    # Sample snapshots include events at their timestamp. Balance uses (a,b],
+    # while the existing flow and trip metrics retain [a,b).
+    served_balance = defaultdict(Counter)
+    for r in records(repo, run, "crossings", parents, start=start, end=end+1e-7):
+        if r["crossing_type"] == "STOP_LINE_CROSSING" and r.get("lane_id") and start < r["simulation_time"] <= end:
+            served_balance[r["lane_id"]][r.get("vehicle_class") or "UNKNOWN"] += 1
+        if r["simulation_time"] >= end:
+            continue
         for key in keys(r):
+            if r["crossing_type"] == "STOP_LINE_CROSSING" and r.get("lane_id"):
+                lane = losses[key][r["lane_id"]]
+                lane["served"] += 1
+                loss = r.get("approach_time_loss_sec")
+                if number(loss) and loss >= 0:
+                    lane["seconds"] += loss
+                    lane["matched"] += 1
             flow[key][r["crossing_type"]][r.get("vehicle_class") or "UNKNOWN"] += 1
             pcu_counts[key][r["crossing_type"]][(r.get("intersection_id",r.get("_intersection")),
                 r.get("approach_id",r.get("_approach")),r.get("vehicle_class"))] += 1
@@ -269,7 +293,8 @@ def traffic_window(repo, run, parents, start, end, context, *, engineering=None,
                 raise ValueError("overlapping physical signal intervals")
         observed = sum(duration.values())
         expected = len(expected_links.get(key, set(links)))*(end-start)
-        service_reasons = ["INCOMPLETE_PHYSICAL_LINK_TIME_COVERAGE"] if observed+1e-7 < expected else []
+        service_reasons = ["INCOMPLETE_PHYSICAL_LINK_TIME_COVERAGE"] if (
+            abs(observed-expected) > 1e-7 or key in expected_links and set(links) != expected_links[key]) else []
         for state, name in (("G", "protected_green_sec"), ("g", "permissive_green_sec"),
                             ("r", "red_sec"), ("y", "yellow_sec")):
             metrics[name] = (metric(duration[state], status="PARTIAL" if service_reasons else "AVAILABLE",
@@ -285,6 +310,24 @@ def traffic_window(repo, run, parents, start, end, context, *, engineering=None,
             reasons=["RESIDUAL_QUEUE_IS_CENSORED_OR_LOWER_BOUND"] if residual_censored else [],
             method="GREEN_END_LANE_OBSERVATION_NOT_MOVEMENT_ALLOCATION_OR_F6_MODEL")
         metrics.update(tccs_unavailable())
+        if key[0] in ("direction", "intersection", "lane"):
+            # Keep simulation evidence separate from F.5 model_delay_sec and LOS.
+            samples = losses[key]
+            valid = {k: v for k, v in samples.items() if v["matched"]}
+            if valid:
+                worst = max(sorted(valid), key=lambda k: valid[k]["seconds"] / valid[k]["matched"])
+                item = valid[worst]
+                reasons = ["UNRESOLVED_CROSSINGS_UNKNOWN_SCOPE_IN_WINDOW"] if unknown else []
+                if any(v["matched"] != v["served"] for v in samples.values()):
+                    reasons.append("UNMATCHED_APPROACH_ENTRIES")
+                metrics["critical_lane_loss_sec"] = ratio(item["seconds"], item["matched"],
+                    lane_id=worst, samples={k: dict(v) for k, v in samples.items()},
+                    reasons=reasons)
+            else:
+                metrics["critical_lane_loss_sec"] = unavailable(
+                    "UNRESOLVED_CROSSINGS_UNKNOWN_SCOPE_IN_WINDOW" if unknown else "NO_MATCHED_APPROACH_ENTRIES")
+            metrics["matched_crossings_pct"] = ratio(sum(v["matched"] for v in samples.values()),
+                sum(counts["STOP_LINE_CROSSING"].values()), scale=100)
         if engineering is not None:
             from de.gold.tccs import engineering_pcu
             for kind, name in zip(FLOW_TYPES,("approach_arrival_flow_pcu_h","stop_line_served_flow_pcu_h","intersection_departure_flow_pcu_h")):
@@ -300,6 +343,8 @@ def traffic_window(repo, run, parents, start, end, context, *, engineering=None,
             observed_signal_link_duration_sec=observed, expected_signal_link_duration_sec=expected,
             unknown_scope_quality_event_count=unknown, residual_queue_sample_count=len(residual_values))
         result[key]["residual_queue_censored_sample_count"] = residual_censored
+        if key[0] == "lane":
+            result[key]["served_balance_by_class"] = dict(served_balance[key[1]])
     return result
 
 
@@ -387,6 +432,8 @@ def materialize_run(processor, run_id, *, provisional=False):
         lanes = expected_lanes(context)
         trips = list(records(repo, run_id, "trip_outcomes", parents))
         lifecycle = list(records(repo, run_id, "lifecycle", parents))
+        changes = [r for r in records(repo, run_id, "scenario_events", parents)
+                   if r.get("kind") == "RESEARCH_CONTEXT"]
         start, end = measurement.get("evaluation_start"), measurement.get("evaluation_end")
         evaluation = "AVAILABLE" if number(start) and number(end) and 0 <= start < end <= cutoff else (
             "NOT_APPLICABLE" if number(start) and cutoff <= start else "UNAVAILABLE")
@@ -442,9 +489,18 @@ def materialize_run(processor, run_id, *, provisional=False):
             calculated = merge_window(lane_window(repo, run_id, parents, lanes, a, b, cadence+step),
                                       traffic_window(repo, run_id, parents, a, b, context,
                                           engineering=engineering,engineering_compatible=engineering_compatible))
-            tccs.apply_engineering(calculated,engineering,compatible=engineering_compatible,
+            interrupted = any(r.get("outcome") == "TELEPORT_STARTED" and a <= r["simulation_time"] <= b
+                              for r in lifecycle)
+            history = [r for r in changes if r["simulation_time"] <= a][-1:] + [
+                r for r in changes if a < r["simulation_time"] < b]
+            for (grain, scope), body in calculated.items():
+                if grain == "lane":
+                    body["balance_interrupted"] = interrupted
+            tccs.apply_engineering(calculated,engineering,compatible=engineering_compatible, history=history,
                 context=context,signal_intervals=records(repo,run_id,"signal_intervals",parents),start=a,end=b)
             for (grain, scope), body in sorted(calculated.items()):
+                for field in ("lane_inventory","balance_interrupted","served_balance_by_class"):
+                    body.pop(field, None)
                 body['metadata'] = metadata
                 write(grain, scope, a, b, purpose, body)
             metrics, counts = trip_metrics(trips, lifecycle, a, b, cutoff)
