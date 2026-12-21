@@ -1,6 +1,12 @@
 version: '3'
 
 tasks:
+  demo:stack:
+    desc: Start isolated fresh demo runtime, preserving the original data
+    platforms: [ windows ]
+    cmds:
+      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-demo-stack.ps1
+
   default:
     desc: Liệt kê task
     cmds:
