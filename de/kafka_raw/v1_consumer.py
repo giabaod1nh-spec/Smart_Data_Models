@@ -1,5 +1,6 @@
 """Single-owner V1 worker. Kafka commits follow confirmed transport persistence."""
 import logging
+from contextlib import contextmanager
 import threading
 import time
 import uuid
@@ -25,6 +26,11 @@ def _retryable_kafka(exc):
     return isinstance(error, KafkaError) and (error.retriable() or error.code() in (
         KafkaError._UNKNOWN_PARTITION, KafkaError._TIMED_OUT, KafkaError._TRANSPORT,
         KafkaError.UNKNOWN_TOPIC_OR_PART, KafkaError.REQUEST_TIMED_OUT,
+        KafkaError._ALL_BROKERS_DOWN, KafkaError._WAIT_COORD, KafkaError._MAX_POLL_EXCEEDED,
+        KafkaError._ASSIGNMENT_LOST, KafkaError._TIMED_OUT_QUEUE,
+        KafkaError.ILLEGAL_GENERATION, KafkaError.UNKNOWN_MEMBER_ID,
+        KafkaError.REBALANCE_IN_PROGRESS, KafkaError.NOT_COORDINATOR,
+        KafkaError.COORDINATOR_NOT_AVAILABLE, KafkaError.COORDINATOR_LOAD_IN_PROGRESS,
     ))
 
 
@@ -67,6 +73,24 @@ class V1RawKafkaConsumer:
         self.last_commit=None
         self.consumer=self._new_consumer()
 
+    # librdkafka synchronous commit/close have no Python timeout argument.
+    # Track only these calls, never idle time or ClickHouse reconciliation.
+    _blocking_call = None
+
+    @contextmanager
+    def _kafka_call(self, name):
+        self._blocking_call = (name, time.monotonic())
+        try:
+            yield
+        finally:
+            self._blocking_call = None
+
+    def stalled_call(self):
+        call = self._blocking_call
+        if call and time.monotonic() - call[1] >= 90 and call is self._blocking_call:
+            return call[0]
+        return None
+
     def _new_consumer(self):
         return Consumer({"bootstrap.servers":self.settings.bootstrap_servers,
             "group.id":self.settings.group_id,"group.instance.id":"v1-raw-local-single-owner",
@@ -97,7 +121,7 @@ class V1RawKafkaConsumer:
     def on_assign(self, consumer, partitions):
         try:
             self._assign_verified(consumer,partitions)
-        except AssignmentUnavailable:
+        except (AssignmentUnavailable, KafkaException):
             self.assigned.clear()
             raise
         except Exception as exc:
@@ -239,9 +263,13 @@ WHERE topic=? AND partition_id=? AND offset_value<?""",(tp.topic,tp.partition,co
             self.ledger.transition(prefix_ids,"COMMIT_ELIGIBLE")
             self.ledger.db.execute("UPDATE partition_progress SET safe_next_offset=? WHERE topic=? AND partition_id=?",
                                   (next_offset,*key))
-            response=self.consumer.commit(offsets=[TopicPartition(*key,next_offset)],asynchronous=False)
-            if any(p.error for p in response):
-                raise RuntimeError("partition commit failed")
+            with self._kafka_call("commit"):
+                response=self.consumer.commit(offsets=[TopicPartition(*key,next_offset)],asynchronous=False)
+            if not response:
+                raise AssignmentUnavailable("Kafka commit returned no acknowledgement")
+            for partition in response:
+                if partition.error:
+                    raise KafkaException(partition.error)
             self.ledger.transition(prefix_ids,"COMMITTED")
             self.last_commit=time.time()
             self.ledger.db.execute("UPDATE partition_progress SET committed_next_offset=? WHERE topic=? AND partition_id=?",
@@ -255,7 +283,7 @@ WHERE topic=? AND partition_id=? AND offset_value<?""",(tp.topic,tp.partition,co
 
     def _handle_msg(self, message):
         if message.error():
-            raise RuntimeError(str(message.error()))
+            raise KafkaException(message.error())
         if (message.topic(),message.partition()) not in self.assigned:
             raise IntegrityFault("record received without partition ownership")
         kind,stamp=message.timestamp()
@@ -264,6 +292,33 @@ WHERE topic=? AND partition_id=? AND offset_value<?""",(tp.topic,tp.partition,co
                         stamp if stamp>=0 else None,kind,self.identity)
         self.pending.append(self.validator.classify(record))
         self.counts["received"]+=1
+
+    def _check_fetch_progress(self, stalled):
+        # Cached watermarks can freeze along with a lost fetch session.
+        # Probe the broker only on the periodic identity check. A quiet topic
+        # without a backlog must never cause a reconnect.
+        if self.pending or not self.assigned or self.state == "DEGRADED":
+            stalled.clear()
+            return
+        now = time.monotonic()
+        for key in list(stalled):
+            if key not in self.assigned:
+                del stalled[key]
+        for key in self.assigned:
+            tp = TopicPartition(*key)
+            _, high = self.consumer.get_watermark_offsets(tp, timeout=5, cached=False)
+            position = self.consumer.position([tp])[0].offset
+            if position < 0:
+                row = self.ledger.db.execute(
+                    "SELECT COALESCE(committed_next_offset,safe_next_offset) FROM partition_progress "
+                    "WHERE topic=? AND partition_id=?", key).fetchone()
+                position = row[0] if row else None
+            if position is None or high <= position:
+                stalled.pop(key, None)
+            elif key not in stalled or stalled[key][0] != position:
+                stalled[key] = (position, now)
+            elif now - stalled[key][1] >= 90:
+                raise AssignmentUnavailable(f"Kafka fetch stalled on {key} at {position}, end={high}")
 
     def request_shutdown(self):
         self.running=False
@@ -301,19 +356,28 @@ WHERE topic=? AND partition_id=? AND offset_value<?""",(tp.topic,tp.partition,co
     def _run_session(self):
         try:
             self.start()
+            stalled = {}
+            unassigned_since = time.monotonic()
             while self.running:
                 try:
+                    if self.assigned:
+                        unassigned_since = time.monotonic()
+                    elif time.monotonic() - unassigned_since >= 90:
+                        raise AssignmentUnavailable("Kafka group assignment timed out")
                     if time.monotonic()-self.last_identity_check>30:
                         self.broker_ok=False
                         topic=self.admin.describe_topics(TopicCollection([self.settings.topic]),request_timeout=5)[self.settings.topic].result()
                         if str(topic.topic_id)!=self.identity:
                             raise IntegrityFault("topic UUID changed during ingestion")
+                        self._check_fetch_progress(stalled)
                         self.broker_ok=True
                         self.last_identity_check=time.monotonic()
                     if time.monotonic()-self.last_sample>5:
                         snapshot=[]
                         for key in self.assigned:
                             low,high=self.consumer.get_watermark_offsets(TopicPartition(*key),cached=True)
+                            if high < 0:
+                                low,high=self.consumer.get_watermark_offsets(TopicPartition(*key),timeout=5,cached=False)
                             progress=self.ledger.db.execute("SELECT committed_next_offset,safe_next_offset FROM partition_progress WHERE topic=? AND partition_id=?",key).fetchone()
                             committed=progress[0] if progress else None
                             snapshot.append(dict(topic=key[0],partition=key[1],log_start=low,log_end=high,committed_next_offset=committed,lag=None if committed is None or high<0 else high-committed))
@@ -330,8 +394,9 @@ WHERE topic=? AND partition_id=? AND offset_value<?""",(tp.topic,tp.partition,co
                     message=self.consumer.poll(.2)
                     if message is None: continue
                     self._handle_msg(message)
+                    stalled.pop((message.topic(), message.partition()), None)
                     self.state="PROCESSING"
-                except (IntegrityFault, AssignmentUnavailable):
+                except (IntegrityFault, AssignmentUnavailable, KafkaException):
                     raise
                 except Exception as exc:
                     self.state="DEGRADED"
@@ -340,7 +405,7 @@ WHERE topic=? AND partition_id=? AND offset_value<?""",(tp.topic,tp.partition,co
                     # Poll even during persistence failure so callbacks and ownership
                     # changes are serviced. A queued record is retained, never dropped.
                     queued=self.consumer.poll(.5)
-                    if queued is not None and not queued.error():
+                    if queued is not None:
                         self._handle_msg(queued)
         except Exception as exc:
             self._retry_session=_retryable_kafka(exc)
@@ -365,7 +430,8 @@ WHERE topic=? AND partition_id=? AND offset_value<?""",(tp.topic,tp.partition,co
                     log.exception("shutdown retains unresolved deliveries without committing")
             self.assigned.clear()
             try:
-                self.consumer.close()
+                with self._kafka_call("close"):
+                    self.consumer.close()
             except Exception as exc:
                 # Never let a failing close hide the original integrity fault
                 # or escape the supervisor while the HTTP process remains alive.
@@ -386,8 +452,9 @@ WHERE topic=? AND partition_id=? AND offset_value<?""",(tp.topic,tp.partition,co
             dependencies=False
             dispositions={}
             boundaries=[]
-        ready=bool(self.assigned) and dependencies and self.broker_ok and self.state in ("READY","PROCESSING")
-        return dict(state=self.state,ready=ready,assigned=sorted(self.assigned),
+        stalled = self.stalled_call()
+        ready=not stalled and bool(self.assigned) and dependencies and self.broker_ok and self.state in ("READY","PROCESSING")
+        return dict(state=self.state,ready=ready,stalled_kafka_call=stalled,assigned=sorted(self.assigned),
                     raw_deliveries=dispositions.get("RAW",0),quarantine_deliveries=dispositions.get("QUARANTINE",0),
                     buffered_records=len(self.pending),topic_identity=self.identity,
                     last_successful_persistence_time=self.last_persistence,

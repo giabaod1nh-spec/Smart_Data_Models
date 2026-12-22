@@ -47,16 +47,22 @@ def snapshot(folder, end):
         return dict(start=start, end=stop, lanes=window_lanes(result),
                     conditions={k: sorted(v) for k, v in conditions.items()})
 
+    manifest = folder.parent / "run_manifest.json"
+    measurement = json.loads(manifest.read_text(encoding="utf8")).get("measurement", {}) if manifest.is_file() else {}
+    warmup = measurement.get("warmup_duration", 120)
+    if not isinstance(warmup, (int, float)) or warmup < 0:
+        warmup = 120
+
     windows = [period(t-width, t) for t in boundaries for width in (60, 300) if width <= t]
     total = period(0, end)
     for window in windows:
-        annotate(window, boundaries, period)
+        annotate(window, boundaries, period, warmup_end=warmup)
     if end not in (60, 300):
         annotate(total, boundaries, period)
     total = dict(total, lanes=[dict(l) for l in total["lanes"]])
     for lane in total["lanes"]:
         lane["stages"] = {"report": {k: lane[k] for k in ("los", "delay", "reasons", "floor", "fit", "g14")}}
-    return dict(schema="los23.v1", operationalVersion=1, progressive=True, seconds=end, cycles=end // 60,
+    return dict(schema="los23.v1", operationalVersion=2, progressive=True, seconds=end, cycles=end // 60,
                 demand={"simulation_run_id": folder.parent.name}, network=model["network_sha256"],
                 windows=windows, lanes=total["lanes"], conditions=total["conditions"],
                 coverage={"report": sum(bool(l["los"]) for l in total["lanes"])})
@@ -79,9 +85,9 @@ class MinutePublisher:
             key = sha256(("los23-live:" + run_id).encode()).hexdigest()
             table = f"{gold.database}.gold_los23_studies_v1"
             found = gold.client.query(
-                f"SELECT JSONExtractUInt(payload, 'seconds') FROM {table} FINAL "
-                "WHERE study_id={id:String} AND JSONExtractUInt(payload, 'operationalVersion') = 1", parameters={"id": key}).result_rows
-            if not found or found[0][0] < end:
+                f"SELECT JSONExtractUInt(payload, 'seconds'), JSONExtractUInt(payload, 'operationalVersion') "
+                f"FROM {table} FINAL WHERE study_id={{id:String}}", parameters={"id": key}).result_rows
+            if not found or found[0][0] < end or (found[0][0] == end and found[0][1] < 2):
                 data = snapshot(folder, end)
                 payload = json.dumps(data, allow_nan=False, separators=(",", ":"))
                 if not verify():

@@ -591,15 +591,15 @@ network_demand_profiles:
     calibrated: false
     created_by: Smart Traffic Team
     source_targets:
-      a_main: 2100
-      a_west_local: 700
-      b_main: 685.714
-      b_east_main: 1028.572
-      b_south_west: 342.857
-      b_south_mid: 342.857
-      c_main: 2200
-      d_main: 450
-      d_north_local: 450
+      a_main: 2550
+      a_west_local: 850
+      b_main: 1285.714
+      b_east_main: 1928.572
+      b_south_west: 642.857
+      b_south_mid: 642.857
+      c_main: 2700
+      d_main: 700
+      d_north_local: 700
   evening_peak:
     id: evening_peak
     version: "1.0.0"
@@ -608,15 +608,15 @@ network_demand_profiles:
     calibrated: false
     created_by: Smart Traffic Team
     source_targets:
-      a_main: 675
-      a_west_local: 225
-      b_main: 685.714
-      b_east_main: 1028.572
-      b_south_west: 342.857
-      b_south_mid: 342.857
-      c_main: 2800
-      d_main: 1200
-      d_north_local: 1200
+      a_main: 1500
+      a_west_local: 500
+      b_main: 1314.286
+      b_east_main: 1971.428
+      b_south_west: 657.143
+      b_south_mid: 657.143
+      c_main: 3100
+      d_main: 1400
+      d_north_local: 1400
   heavy_traffic:
     id: heavy_traffic
     version: "1.0.0"

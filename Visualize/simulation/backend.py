@@ -47,11 +47,13 @@ class SumoBackend:
         demand_seed: Optional[int] = None,
         stochastic_demand: bool = False,
         trip_metrics: bool = False,
+        planned_cutoff: Optional[float] = None,
     ):
         if v1_publishing and not v1_observations:
             raise ValueError("V1 publishing requires V1 observation generation")
         self.sumo_config = cfg.SUMO_CONFIG if sumo_config is None else sumo_config
         self.sumo_seed = cfg.SIM_SEED if seed is None else int(seed)
+        self.planned_cutoff = planned_cutoff if planned_cutoff and planned_cutoff > 0 else cfg.SIM_END_SEC
         self.demand_seed = demand_seed
         self.use_gui = cfg.SUMO_GUI if use_gui is None else use_gui
         nodes = publish_nodes or cfg.PUBLISH_NODES
@@ -332,8 +334,8 @@ class SumoBackend:
                 "warmup_duration": cfg.WARMUP_SEC,
                 "operational_window_origin": cfg.WARMUP_SEC,
                 "analysis_profile": "short-progressive-v1",
-                "evaluation_start": cfg.WARMUP_SEC, "evaluation_end": cfg.SIM_END_SEC,
-                "planned_cutoff": cfg.SIM_END_SEC, "actual_cutoff_source": "analytics scenario_events.CUTOFF",
+                "evaluation_start": cfg.WARMUP_SEC, "evaluation_end": self.planned_cutoff,
+                "planned_cutoff": self.planned_cutoff, "actual_cutoff_source": "analytics scenario_events.CUTOFF",
                 "status": "MEASUREMENT_ONLY_NOT_EXPERIMENT_ACCEPTANCE",
             } if self.analytics_measurements else None),
         )

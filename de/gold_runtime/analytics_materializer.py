@@ -54,12 +54,54 @@ def implementation_identity():
                    Path(tccs.__file__).read_text(encoding="utf-8")])
 
 
+class WindowSource:
+    """Reuse one verified source snapshot across grains and overlapping windows."""
+
+    def __init__(self, repo, run, parents):
+        self.repo, self.run, self.parents = repo, run, parents
+        self.pages = {}
+        self.remaining = 48 * 1024 * 1024
+
+    def iter_analytics(self, run, family, *, parents, batch_size, start=None, end=None, overlap=False):
+        if run != self.run or parents is not self.parents:
+            raise ValueError("Window source identity changed")
+        if family not in self.pages:
+            # Keep compact JSON only. Large families fall back to bounded SQL reads.
+            rows = []
+            budget = self.remaining
+            for index, row in enumerate(self.repo.iter_analytics(
+                    run, family, parents=parents, batch_size=5000)):
+                if index % 1000 == 0:
+                    check_owner()
+                raw = row["record_json"]
+                budget -= len(raw.encode("utf8")) + 512
+                if budget < 0:
+                    rows = None
+                    break
+                rows.append((row["measurement_time"], row.get("start_time"), row.get("end_time"),
+                             raw, row["intersection_id"], row["approach_id"]))
+            if rows is not None:
+                self.remaining = budget
+            self.pages[family] = rows
+        if self.pages[family] is None:
+            yield from self.repo.iter_analytics(run, family, parents=parents, batch_size=batch_size,
+                                                start=start, end=end, overlap=overlap)
+            return
+        for time, left, right, raw, node, arm in self.pages[family]:
+            if overlap and family == "signal_intervals":
+                if (start is not None and right <= start) or (end is not None and left >= end):
+                    continue
+            elif (start is not None and time < start) or (end is not None and time >= end):
+                continue
+            yield dict(record_json=raw, intersection_id=node, approach_id=arm)
+
+
 def records(repo, run, family, parents, **kwargs):
     # The source is already pinned to verified parents. Revalidate the lease at
     # each bounded page, while checking stop/OS ownership for every decoded row.
     # Writes and the publication barrier always perform a fresh lease SELECT.
     for index, row in enumerate(repo.iter_analytics(run, family, parents=parents,
-                                                  batch_size=1000, **kwargs)):
+                                                  batch_size=5000, **kwargs)):
         check_owner(fresh=index % 1000 == 0)
         yield dict(json.loads(row["record_json"]), _intersection=row["intersection_id"],
                    _approach=row["approach_id"])
@@ -480,14 +522,15 @@ def materialize_run(processor, run_id, *, provisional=False):
                 flush()
             count += 1
 
+        source = WindowSource(repo, run_id, parents)
         windows = [(0., cutoff, "DIAGNOSTIC")]
         windows.extend(operational_windows(measurement, cutoff,
             provisional=provisional and context.registry_status == 'RUNNING'))
         if evaluation == "AVAILABLE":
             windows.append((float(start), float(end), "OFFICIAL"))
         for a, b, purpose in windows:
-            calculated = merge_window(lane_window(repo, run_id, parents, lanes, a, b, cadence+step),
-                                      traffic_window(repo, run_id, parents, a, b, context,
+            calculated = merge_window(lane_window(source, run_id, parents, lanes, a, b, cadence+step),
+                                      traffic_window(source, run_id, parents, a, b, context,
                                           engineering=engineering,engineering_compatible=engineering_compatible))
             interrupted = any(r.get("outcome") == "TELEPORT_STARTED" and a <= r["simulation_time"] <= b
                               for r in lifecycle)
@@ -497,7 +540,7 @@ def materialize_run(processor, run_id, *, provisional=False):
                 if grain == "lane":
                     body["balance_interrupted"] = interrupted
             tccs.apply_engineering(calculated,engineering,compatible=engineering_compatible, history=history,
-                context=context,signal_intervals=records(repo,run_id,"signal_intervals",parents),start=a,end=b)
+                context=context,signal_intervals=records(source,run_id,"signal_intervals",parents),start=a,end=b)
             for (grain, scope), body in sorted(calculated.items()):
                 for field in ("lane_inventory","balance_interrupted","served_balance_by_class"):
                     body.pop(field, None)

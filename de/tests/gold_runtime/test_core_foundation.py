@@ -195,6 +195,45 @@ def test_analytics_only_is_acknowledged_without_snapshot_members(local):
         release(processor, lock)
 
 
+def test_window_source_reuses_verified_pages_without_changing_boundaries():
+    from unittest.mock import Mock
+    from de.gold_runtime.analytics_materializer import WindowSource
+    from de.gold_runtime.analytics_progress import operational_windows
+    repo, parents = Mock(), []
+    repo.iter_analytics.return_value = [
+        dict(measurement_time=t, start_time=t-1, end_time=t, record_json=str(t),
+             intersection_id='A', approach_id='West') for t in [119, 120, 179, 180, 540, 599, 600]]
+    source = WindowSource(repo, 'run', parents)
+    def read(family, start, end, overlap=False):
+        return [int(r['record_json']) for r in source.iter_analytics(
+            'run', family, parents=parents, batch_size=5000, start=start, end=end, overlap=overlap)]
+    windows = operational_windows({'evaluation_start':120}, 600, provisional=True)
+    minutes = [(a,b) for a,b,p in windows if p == 'OPERATIONAL_60']
+    assert len(minutes) == 8
+    assert read('lane_samples', *minutes[0]) == [120, 179]
+    assert read('lane_samples', *minutes[-1]) == [540, 599]
+    assert repo.iter_analytics.call_count == 1
+    assert read('signal_intervals', 120, 180, True) == [179, 180]
+    assert read('signal_intervals', 540, 600, True) == [599, 600]
+    assert repo.iter_analytics.call_count == 2
+
+
+def test_live_entry_timeout_preserves_cursor_and_recovers(local):
+    processor, lock = open_core(local)
+    try:
+        before = processor.store.cursors()
+        def timeout():
+            raise CanonicalFeedError("ENTRY_TIMEOUT", "evidence timeout", sequence=1)
+        assert not processor._lane("work", timeout)
+        assert processor._faults["work"]["retryable"]
+        assert processor.store.cursors() == before
+        processor._retry.clear()
+        assert processor._lane("work", lambda: True)
+        assert "work" not in processor._faults
+    finally:
+        release(processor, lock)
+
+
 def test_lane_metrics_separate_executed_calls_from_backoff(local):
     processor, lock = open_core(local)
     try:

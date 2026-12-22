@@ -488,7 +488,7 @@ class GoldCoreSettings(BaseSettings):
     max_entries: int = 25
     max_encoded_bytes: int = 8 * 1024 * 1024
     max_processing_ms: int = 30_000
-    max_entry_processing_ms: int = 10_000
+    max_entry_processing_ms: int = 15_000
     promotion_limit: int = 50
     min_free_bytes: int = 128 * 1024 * 1024
     analytics_enabled: bool = True

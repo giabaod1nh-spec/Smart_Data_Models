@@ -1320,6 +1320,10 @@ class GoldCoreProcessor:
         except (CanonicalFeedError, CanonicalReadError, CoreWorkChanged, sqlite3.OperationalError) as exc:
             if isinstance(exc, CanonicalFeedError):
                 origin, code, retryable = "silver_feed", exc.code, exc.retryable
+                # Live evidence reads can time out during ClickHouse contention.
+                # Retry from the durable cursor with the existing capped backoff.
+                if code == "ENTRY_TIMEOUT" and not self.replay:
+                    retryable = True
                 if self.replay and code in ("SOURCE_BINDING_CHANGED", "SOURCE_REWOUND",
                                             "SILVER_CURSOR_REGRESSION", "RETENTION_GAP"):
                     raise CoreReplayBoundaryChanged(code) from exc

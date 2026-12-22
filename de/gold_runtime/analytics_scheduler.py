@@ -143,7 +143,12 @@ class AnalyticsScheduler:
             return
         with self._db() as db:
             saved = db.execute('SELECT * FROM core_analytics_jobs WHERE run_id=?', (run_id,)).fetchone()
-        if saved and saved['state'] in ('RETRYABLE_FAILURE', 'PERMANENT_FAILURE'):
+        if saved and saved['state'] == 'RETRYABLE_FAILURE':
+            if saved['retry_at'] > time.time():
+                return
+            # Do not let a transient timeout put the live run behind all historical runs.
+            return {'status': 'READY'}
+        if saved and saved['state'] == 'PERMANENT_FAILURE':
             return
         progress = repo.analytics_progress(run_id)
         plan = progress_plan(manifest['measurement'], progress['safe_time'], lifecycle,
@@ -253,8 +258,11 @@ class AnalyticsScheduler:
                 if not (same and saved['state'] == 'PUBLISHED'):
                     self.save(gold, run_id, fingerprint, 'WAITING_FOR_MATERIALIZATION', attempts, metadata=metadata)
                     self.save(gold, run_id, fingerprint, 'MATERIALIZING', attempts, metadata=metadata)
+                # Large analytics pages can exceed the interactive reader's 30s timeout.
+                silver = self.processor.silver_settings
                 context = SimpleNamespace(namespace='live', lock=self.fence,
-                    settings=self.processor.settings, silver_settings=self.processor.silver_settings)
+                    settings=self.processor.settings, silver_settings=silver.model_copy(update={
+                        'clickhouse_query_timeout': max(120, silver.clickhouse_query_timeout)}))
                 self.snapshot = dict(state='MATERIALIZING', run_id=run_id, attempts=attempts, reason='')
                 result = materialize_run(context, run_id, provisional=provisional)
                 state = result['status']

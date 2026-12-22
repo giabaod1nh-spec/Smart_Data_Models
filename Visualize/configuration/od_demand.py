@@ -66,6 +66,10 @@ def condition_demand(name, registry, *, total_vph=None, use_configured_peak=Fals
     normal = {"left": .28, "straight": .42, "right": .30}
     bias = normal if name == "NORMAL" else ({"left": .65, "straight": .30, "right": .05}
                                              if name == "MORNING_PEAK" else {"left": .05, "straight": .30, "right": .65})
+    if use_configured_peak and name != "NORMAL":
+        bias = ({"left": .40, "straight": .45, "right": .15} if name == "MORNING_PEAK"
+                else {"left": .15, "straight": .45, "right": .40})
+
     def distribution(source, mix):
         # The optional mixed feeders are single-movement sources. Keep the
         # existing ordering and validation for the regular network profiles.

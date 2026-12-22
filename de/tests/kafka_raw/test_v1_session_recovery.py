@@ -212,6 +212,71 @@ def test_close_failure_prevents_a_second_consumer_owner(tmp_path, monkeypatch):
         w.ledger.close()
 
 
+@pytest.mark.parametrize("failure", ["poll", "commit", "partition"])
+def test_live_failure_rejoins_from_verified_offset(tmp_path, monkeypatch, failure):
+    msg = SimpleNamespace(error=lambda: None, topic=lambda: 'test', partition=lambda: 0,
+        offset=lambda: 4, key=lambda: b'k', value=lambda: b'{}', headers=lambda: [], timestamp=lambda: (0, -1))
+    w, before, sessions, _, waits = configure(tmp_path, monkeypatch, replay=msg)
+    first = sessions[0]
+    w.settings.batch_size = 1
+    error = KafkaError(KafkaError.ILLEGAL_GENERATION)
+    first.replay = SimpleNamespace(error=lambda: error) if failure == 'poll' else msg
+
+    def fail_commit(**kwargs):
+        if failure == 'partition':
+            return [SimpleNamespace(error=error)]
+        raise KafkaException(KafkaError(KafkaError._TRANSPORT))
+
+    first.commit = fail_commit
+    try:
+        w.run()
+        assert waits == [1] and first.closed and len(sessions) == 2
+        assert sessions[1].assignments == [4]
+        assert [p.offset for p in sessions[1].commits] == [5]
+        assert w.ledger.get('test', 0, 4)['state'] == 'COMMITTED'
+        assert len(w.repo.rows) == 3
+        assert_history(w, before)
+    finally:
+        w.ledger.close()
+
+
+def test_idle_and_stuck_fetch_are_distinct(tmp_path, monkeypatch):
+    from de.kafka_raw.v1_consumer import AssignmentUnavailable
+    w, before, sessions, _, _ = configure(tmp_path, monkeypatch)
+    w.assigned.add(('test', 0))
+    clock = [0]
+    monkeypatch.setattr(time, 'monotonic', lambda: clock[0])
+    w.consumer.position = lambda _: [SimpleNamespace(offset=20)]
+    stalled = {}
+    try:
+        w._check_fetch_progress(stalled)
+        clock[0] += 500
+        w._check_fetch_progress(stalled)
+        assert not stalled
+        w.consumer.position = lambda _: [SimpleNamespace(offset=-1001)]
+        w._check_fetch_progress(stalled)
+        clock[0] += 91
+        with pytest.raises(AssignmentUnavailable):
+            w._check_fetch_progress(stalled)
+        assert_history(w, before)
+    finally:
+        w.ledger.close()
+
+
+def test_watchdog_only_trips_during_blocked_call(tmp_path, monkeypatch):
+    w, _, _, _, _ = configure(tmp_path, monkeypatch)
+    clock = [0]
+    monkeypatch.setattr(time, 'monotonic', lambda: clock[0])
+    try:
+        with w._kafka_call("commit"):
+            assert not w.stalled_call()
+            clock[0] += 91
+            assert w.stalled_call() == "commit"
+        assert not w.stalled_call()
+    finally:
+        w.ledger.close()
+
+
 def test_nonretryable_assignment_error_is_not_reclassified_as_transient():
     calls = []
     def watermarks(*args, **kwargs):

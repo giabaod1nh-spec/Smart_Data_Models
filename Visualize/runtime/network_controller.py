@@ -15,6 +15,7 @@ from configuration.model_params import get_registry
 from runtime.state import NetworkRuntimeState
 from actuators.capacity import ScenarioCapacityActuator
 from actuators.demand import ScenarioDemandActuator
+from actuators.merge_assist import MergeAssist
 
 log = logging.getLogger(__name__)
 
@@ -26,6 +27,7 @@ class NetworkRuntimeController:
         policy = reg.insertion_policy()
         seed = int(policy.get("demand_seed", 42) if demand_seed is None else demand_seed)
         self.demand = ScenarioDemandActuator(seed=seed, stochastic=stochastic_demand)
+        self.merge_assist = MergeAssist()
         self.capacity = ScenarioCapacityActuator(catalog=catalog)
         self.emergency = EmergencyActuator()
         self.incident = IncidentActuator()
@@ -162,6 +164,12 @@ class NetworkRuntimeController:
         self.incident.tick(traci_module)
         self.capacity.tick_expiry(traci_module, sim_t)
         self.emergency.tick(traci_module, sim_t)
+        try:
+            self.merge_assist.tick(traci_module, sim_t, suspended=bool(
+                self.capacity.workzones or self.incident.active_by_node or self.capacity.active_list()))
+        except Exception:
+            log.exception("Local merge assistance disabled at 411924053")
+            self.merge_assist.failed = True
         for ov in self.capacity.active_list():
             if ov["type"] == "emergency":
                 self.emergency.maybe_insert(

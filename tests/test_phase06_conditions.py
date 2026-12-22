@@ -100,10 +100,21 @@ def test_dashboard_peak_sources_and_switching(mixed):
     t = fake()
     for name in ("morning_peak", "evening_peak", "normal"):
         expected = reg.demand_profile(name)["source_targets"]
+        totals, turns = {
+            "morning_peak": ([3400, 4500, 2700, 1400], [.40, .45, .15]),
+            "evening_peak": ([2000, 4600, 3100, 2800], [.15, .45, .40]),
+            "normal": ([1200, 2100, 900, 600], [.28, .42, .30]),
+        }[name]
         for node in "ABCD":
             r.apply_node_scenario(t, node, name, 1, dashboard=True)
             assert r.state.per_node_demand_profiles[node] == name
+        sources = reg.boundary_sources()
+        for node, total in zip("ABCD", totals):
+            assert sum(rate for sid, rate in expected.items()
+                       if sources[sid]["demand_scope_node"] == node) == pytest.approx(total)
         for sid, od in r.demand._od_by_source.items():
+            if sid in sources:
+                assert od.at(599)["movements"][sid] == pytest.approx(dict(zip(("left", "straight", "right"), turns)))
             row = od.at(1)
             assert row["total_vph"] == pytest.approx(sum(expected.values()))
             rate = row["total_vph"] * row["sources"][sid]

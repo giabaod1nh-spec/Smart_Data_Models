@@ -1,5 +1,6 @@
 """V1 worker and health server entry point."""
 import logging
+import os
 import threading
 from pathlib import Path
 import clickhouse_connect
@@ -10,6 +11,18 @@ from de.kafka_raw.v1_config import V1RawSettings
 from de.kafka_raw.v1_ledger_store import V1LedgerStore
 from de.kafka_raw.v1_clickhouse_repository import V1ClickHouseRepository
 from de.kafka_raw.v1_consumer import V1RawKafkaConsumer
+
+def _watch_kafka(worker, thread):
+    # A blocked native call cannot safely be cancelled or handed to a second
+    # owner. Docker restarts this process under the existing unless-stopped policy.
+    # The ledger stays on disk and assignment verifies any in-flight commit.
+    while thread.is_alive() and worker.running:
+        thread.join(2)
+        stalled = worker.stalled_call()
+        if stalled and thread.is_alive() and worker.running:
+            logging.error("Kafka %s blocked for 90s; restarting Raw for verified recovery", stalled)
+            os._exit(75)
+
 
 def main():
     logging.basicConfig(level=logging.INFO)
@@ -35,6 +48,7 @@ def main():
     worker=V1RawKafkaConsumer(settings,V1ClickHouseRepository(client),ledger)
     thread=threading.Thread(target=worker.run,daemon=True)
     thread.start()
+    threading.Thread(target=_watch_kafka, args=(worker, thread), daemon=True).start()
     app=FastAPI()
 
     @app.get("/health")

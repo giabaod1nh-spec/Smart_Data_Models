@@ -121,6 +121,18 @@ class StreamTest(unittest.TestCase):
         annotate(w,records,candidate)
         self.assertNotIn('estimate',lane)
 
+    def test_first_minute_uses_only_post_warmup_observations(self):
+        from de.los23.operational import annotate
+        lane = dict(id='west', node='D', los=None, reasons=['INITIAL_QUEUE'])
+        window = dict(start=120, end=180, lanes=[lane], conditions={'D':['normal']})
+        records = {180: dict(errors={}, seen=['west'], losses={'west':{'car':0.78}})}
+        annotate(window, records, lambda *_: self.fail("crossed warm-up"), warmup_end=120)
+        self.assertEqual(lane.pop('estimate'), dict(source='observed', seconds=60,
+                                                   vehicles=1, delay=0.78, los='A'))
+        records[180]['losses'] = {}
+        annotate(window, records, lambda *_: self.fail("crossed warm-up"), warmup_end=120)
+        self.assertNotIn('estimate', lane)
+
     def test_fault_is_window_local(self):
         from de.gold_runtime.los23_stream import snapshot
         self.advance(120, bad=20)

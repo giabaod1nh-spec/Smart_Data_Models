@@ -584,6 +584,7 @@ def run(args: argparse.Namespace) -> int:
         simulation_run_id=getattr(args, "simulation_run_id", None),
         v1_observations=getattr(args, "v1_observations", False),
         analytics_measurements=getattr(args, "tccs_measurements", False),
+        planned_cutoff=getattr(args, "max_sim_time", None),
         v1_publishing=v1_publish_mode,
     )
 

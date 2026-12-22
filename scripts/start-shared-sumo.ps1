@@ -47,6 +47,7 @@ $settings = @{
     KAFKA_PUBLISH_ENABLED = 'false'
 }
 if ($MixedLos) {
+    if (!$PSBoundParameters.ContainsKey('MaxSimTime')) { $MaxSimTime = 600 }
     if ($ControlMode -ne 'FIXED') { throw 'Mixed LOS requires FIXED.' }
     if (!$RunId) { $RunId = [guid]::NewGuid().ToString() }
     if ($RunId -notmatch '^[a-zA-Z0-9][a-zA-Z0-9_.-]*$') { throw 'Invalid simulation run ID.' }

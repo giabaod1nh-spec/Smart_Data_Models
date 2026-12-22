@@ -3,7 +3,7 @@ from collections import Counter
 from de.gold.delay import motor_los
 
 
-def annotate(window, boundaries, calculate):
+def annotate(window, boundaries, calculate, *, warmup_end=0):
     start, end = window["start"], window["end"]
     for lane in window["lanes"]:
         if lane["los"]:
@@ -27,7 +27,7 @@ def annotate(window, boundaries, calculate):
         sparse = set(lane["reasons"]) <= {"INITIAL_QUEUE", "NO_DEMAND"}
         if sparse and end - start == 60 and len(conditions) == 1:
             for width in (120, 180, 300):
-                if end < width:
+                if end < width or (start >= warmup_end and end - width < warmup_end):
                     break
                 history = [boundaries[t] for t in range(end-width+60, end+1, 60)]
                 if any(r["conditions"].get(node) != conditions or r["errors"].get("*")
