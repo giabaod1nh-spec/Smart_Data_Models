@@ -1,3 +1,4 @@
+import { approachLabel, stopLaneLabel } from '@/utils/operationsLabels'
 import {useState} from 'react'
 import {Link} from 'react-router-dom'
 import {ArrowUpRight} from 'lucide-react'
@@ -38,15 +39,15 @@ export function LosPriority({report,onLocate,liveRows}:{report:LosReport;onLocat
         <div className="los-list" key={filter} aria-label="Các hướng theo thứ tự ưu tiên">
           {visible.map(r=><button key={r.id} aria-pressed={r.id===current.id} onClick={()=>setChoice(r.id)}>
             <strong style={{color:palette[r.grade]}}>LOS {r.grade}</strong>
-            <span>{r.street}<small>{r.direction}</small></span>
-            <small>{r.minutes!=null?r.minutes+' phút':'Nút '+r.intersectionId}</small>
+            <span>{r.street}<small>{approachLabel(r.intersectionId, r.key)} · {r.direction}</small></span>
+            <small>{r.minutes!=null?r.minutes+' phút':'Giao lộ '+r.intersectionId}</small>
           </button>)}
         </div>
         <div className="los-action" aria-live="polite">
-          <div><strong style={{color:palette[current.grade]}}>LOS {current.grade} · {levels[current.grade]}</strong> · Nút {current.intersectionId}</div>
+          <div><strong style={{color:palette[current.grade]}}>LOS {current.grade} · {levels[current.grade]}</strong> · {approachLabel(current.intersectionId, current.key)}</div>
           <h3>{current.street}</h3><small>{current.direction}</small>
           {current.queue!=null?<p>{current.speed} km/h · Hàng chờ {current.queue} / {fmt(current.length,2)} m · {current.residual}/5 chu kỳ còn xe cuối xanh</p>:
-            <p>Làn có LOS xấu nhất tại vạch dừng · {current.lane}</p>}
+            <p>Làn có LOS xấu nhất tại vạch dừng · <span title={current.lane}>{stopLaneLabel(current.lane)}</span> (đếm từ phải theo chiều xe chạy)</p>}
           <p><b>Đề xuất</b> · {advice[current.grade]}</p>
           <div className="los-links">
             <button onClick={()=>onLocate(current.id)}>Định vị trên bản đồ</button>
@@ -57,7 +58,7 @@ export function LosPriority({report,onLocate,liveRows}:{report:LosReport;onLocat
       <p className="los-note">A tốt nhất, F kém nhất. Ưu tiên E–F, theo dõi D. {report.preview?'LOS và đề xuất minh họa, không điều khiển đèn.':'Mỗi hướng hiển thị LOS xấu nhất trong các làn tại vạch dừng của kỳ đã công bố. Kiểm tra lại hiện trạng trước khi xử lý.'}</p>
     </>}
     {stopped&&(report.preview||!ranked.length)&&<p className="los-live">
-      <b>SUMO trực tiếp · Nhiều xe dừng nhất</b> <Link to={detailLink(stopped)}>{stopped.street} · {stopped.direction}</Link>
+      <b>SUMO trực tiếp · Nhiều xe dừng nhất</b> <Link to={detailLink(stopped)}>{approachLabel(stopped.intersectionId, stopped.key)} · {stopped.street} · {stopped.direction}</Link>
       {' · '}{stopped.stopped}/{stopped.count} xe dừng · {fmt(stopped.speed,1)} km/h. Kiểm tra sau pha xanh để phân biệt xe chờ đèn với ùn kéo dài.
     </p>}
   </Panel>

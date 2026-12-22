@@ -62,6 +62,60 @@ def runtime():
     return r
 
 
+def test_dashboard_catalog_and_observed_scenario(monkeypatch):
+    from api import control_api
+    from simulation.backend import SumoBackend
+    backend = SumoBackend(use_gui=False, publish_nodes=["A", "M"])
+    monkeypatch.setattr(control_api, "engine", backend)
+    catalog = control_api.get_scenario()
+    assert [item["id"] for item in catalog["available"]] == [
+        "normal", "morning_peak", "evening_peak", "rain", "accident", "construction"]
+    assert catalog["demand_targets"] == ["A", "B", "C", "D"]
+    backend._traci = fake()
+    backend._started = True
+    backend.runtime.condition_overrides = runtime().condition_overrides
+    for name in (*cfg.DASHBOARD_SCENARIOS, "normal", "peak", "incident"):
+        result = backend.set_scenario(name, "A", dashboard=True)
+        assert result["scenarioId"] == name
+        assert backend._attach_publish_identity("A", {})["scenario"] == name
+        assert backend.scenarios["A"].current_scenario == name
+        assert backend.runtime.state.per_node_scenarios["A"] == name
+        assert backend.per_node_scenario["M"] == "normal"
+    tick_conditions(backend.runtime, backend._traci, 7)
+    backend._sync_recovered_scenarios()
+    assert backend._attach_publish_identity("A", {})["scenario"] == "normal"
+    assert backend.current_scenario == "normal"
+    with pytest.raises(ValueError, match="nguồn cấp xe"):
+        backend.set_scenario("morning_peak", "M", dashboard=True)
+    assert backend.per_node_scenario["M"] == "normal"
+
+
+@pytest.mark.parametrize("mixed", [False, True])
+def test_dashboard_peak_sources_and_switching(mixed):
+    from de.los23.profiles import StudyRegistry, private_actuator
+    reg = get_registry()
+    r = NetworkRuntimeController(["A", "B", "C", "D", "M"])
+    if mixed:
+        r.demand = private_actuator(StudyRegistry(reg, "mixed"), fallback_registry=reg)
+    t = fake()
+    for name in ("morning_peak", "evening_peak", "normal"):
+        expected = reg.demand_profile(name)["source_targets"]
+        for node in "ABCD":
+            r.apply_node_scenario(t, node, name, 1, dashboard=True)
+            assert r.state.per_node_demand_profiles[node] == name
+        for sid, od in r.demand._od_by_source.items():
+            row = od.at(1)
+            assert row["total_vph"] == pytest.approx(sum(expected.values()))
+            rate = row["total_vph"] * row["sources"][sid]
+            assert rate > 0
+            assert rate == pytest.approx(r.demand._buckets[sid].target_delta_vph +
+                reg.boundary_sources().get(sid, {}).get("baseline_veh_per_hour", 0))
+        assert row["sources"]["a_main"] * row["total_vph"] == pytest.approx(expected["a_main"])
+        if mixed:
+            assert len(row["sources"]) == 12
+            assert row["movements"]["a_west_local_branch"] == {"straight": 1.0}
+
+
 def test_exact_six_research_mappings_and_legacy_aliases():
     assert len(cfg.RESEARCH_TRAFFIC_CONDITIONS)==6
     for name in cfg.RESEARCH_TRAFFIC_CONDITIONS:

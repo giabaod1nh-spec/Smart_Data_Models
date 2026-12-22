@@ -88,10 +88,10 @@ export function summarize(rows: ResearchRow[], speedKey: string, qualifiedOnly =
   }
   const critical = [...lanes].filter(([, lane]) => qualifiedOnly || lane.windows === validWindows)
     .map(([id, lane]) => ({ id, arm: lane.arm, mean: lane.seconds / lane.pcu, pcu: lane.pcu, windows: lane.windows }))
-    .sort((a,b) => b.mean - a.mean || a.id.localeCompare(b.id))[0]
+    .sort((a,b) => b.mean - a.mean || a.id.localeCompare(b.id)).at(0)
   const assessed = times.slice(0,6).reduce((a,b) => a+b, 0)
   return { id: ordered[0]?.scopeId, ordered, critical, times, byTime, assessed, longest,
-    result: undefined as {label:string; details:string; clear:boolean; estimated:boolean; partial:boolean} | undefined,
+    meanDelay: critical?.mean,
     ef: assessed ? 100 * (times[4] + times[5]) / assessed : undefined,
     speed: pooled(rows, speedKey), density: pooled(rows, density),
     level: grade(critical?.mean) }
@@ -116,7 +116,7 @@ export function densityStats(rows: ResearchRow[]) {
 export type Order = 'delay' | 'density' | 'speed'
 type Summary = ReturnType<typeof summarize>
 export function sortValue(row: Summary, order: Order) {
-  return order === 'delay' ? row.critical?.mean : row[order]
+  return order === 'delay' ? row.meanDelay : row[order]
 }
 export function orderedBy(rows: Summary[], order: Order) {
   return [...rows].sort((a,b) => {

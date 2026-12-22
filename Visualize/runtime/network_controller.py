@@ -130,10 +130,10 @@ class NetworkRuntimeController:
         self._emit("overlay", {"action": "remove", "overlay_id": overlay_id, "ok": ok})
         return ok
 
-    def apply_node_scenario(self, traci_module, node_id: str, scenario: str, sim_t: float) -> Dict[str, Any]:
+    def apply_node_scenario(self, traci_module, node_id: str, scenario: str, sim_t: float, *, dashboard: bool = False) -> Dict[str, Any]:
         from runtime.scenario_runtime import apply_node_scenario
 
-        return apply_node_scenario(self, traci_module, node_id, scenario, sim_t)
+        return apply_node_scenario(self, traci_module, node_id, scenario, sim_t, dashboard=dashboard)
 
     def on_start(self, traci_module) -> None:
         try:

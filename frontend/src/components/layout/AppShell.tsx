@@ -7,8 +7,8 @@ import { getSystemStatusInfo } from '@/utils/systemStatus'
 import { UI_PREVIEW_MODE } from '@/utils/uiPreviewMode'
 
 const NAV_ITEMS = [
-  { to: '/operations', label: 'Operations', description: 'Network performance', icon: Activity },
-  { to: '/intersections', label: 'Intersections', description: 'Current-run inventory', icon: Network },
+  { to: '/operations', label: 'Vận hành', description: 'Giao thông toàn mạng', icon: Activity },
+  { to: '/intersections', label: 'Giao lộ', description: 'Lượt mô phỏng hiện tại', icon: Network },
   { to: '/analytics', label: 'Traffic Analytics', description: 'Published run evidence', icon: BarChart3 },
   { to: '/adaptive-control', label: 'Điều khiển thích ứng', description: 'Quyết định của DQN', icon: BrainCircuit },
   { to: '/experiments', label: 'Thử nghiệm', description: 'So sánh lượt mô phỏng', icon: FlaskConical },
@@ -16,13 +16,13 @@ const NAV_ITEMS = [
 ] as const
 
 function pageTitle(pathname: string): string {
-  if (pathname.startsWith('/intersections/')) return 'Intersection detail'
-  if (pathname.startsWith('/intersections')) return 'Intersections'
+  if (pathname.startsWith('/intersections/')) return 'Chi tiết giao lộ'
+  if (pathname.startsWith('/intersections')) return 'Giao lộ'
   if (pathname.startsWith('/adaptive-control')) return 'Điều khiển thích ứng'
   if (pathname.startsWith('/experiments')) return 'Thử nghiệm'
   if (pathname.startsWith('/system')) return 'System monitoring'
   if (pathname.startsWith('/analytics')) return 'Gold analytics'
-  return 'Traffic operations'
+  return 'Vận hành giao thông'
 }
 
 export function AppShell() {

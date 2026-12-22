@@ -13,11 +13,11 @@ import { IntersectionSignalPanel } from '@/components/intersection/IntersectionS
 import { IntersectionConditionsPanel } from '@/components/intersection/IntersectionConditionsPanel'
 import { IntersectionScenarioPanel } from '@/components/intersection/IntersectionScenarioPanel'
 import { IntersectionTrends } from '@/components/intersection/IntersectionTrends'
-import { formatScenarioLabel, formatSimSec } from '@/transforms/realtimeTransforms'
+import { operationsError, trafficLabel } from '@/utils/operationsLabels'
 import { buildApproachRows, detailScope, snapshotCaptureAge } from '@/utils/intersectionDetail'
 import { intersectionName } from '@/utils/trafficPresentation'
 import { setStoredSelectedIntersectionId } from '@/utils/navigation'
-import { apiErrorMessage, classifyApiError } from '@/utils/apiErrors'
+import { classifyApiError } from '@/utils/apiErrors'
 import '@/styles/intersection-detail.css'
 
 type RealtimeQuery = ReturnType<typeof useRealtimeIntersection>
@@ -42,7 +42,7 @@ export function IntersectionDetailPage() {
     if (next.toString() !== params.toString()) navigate({ pathname: location.pathname, search: next.toString() }, { replace: true })
   }, [query.data?.metadata, intersectionId, params, navigate, location.pathname])
 
-  if (!intersectionId) return <DataNotice state="error" title="Intersection ID missing" description="Choose an intersection from the inventory." />
+  if (!intersectionId) return <DataNotice state="error" title="Thiếu mã giao lộ" description="Chọn một giao lộ trong danh sách." />
   return <IntersectionDashboard key={scope} scope={scope} intersectionId={intersectionId} query={query}
     onBack={() => navigate(params.get('from')==='operations' ? '/operations' : `/analytics${params.toString() ? `?${params.toString()}` : ''}`)} />
 }
@@ -68,42 +68,42 @@ function IntersectionDashboard({ intersectionId, query, scope, onBack }: {
   const node = intersectionId.replace('urn:ngsi-ld:Intersection:', '')
   const participant = controls.data?.scenarios.intersections.includes(node) === true
   const controlsReady = Boolean(running && !controls.isError && controls.data && participant)
-  const controlMessage = !running ? 'Controls are unavailable while the selected run is not running.'
-    : controls.isLoading ? 'Resolving current engine capabilities…'
-    : controls.isError ? apiErrorMessage(controls.error, 'Control engine unavailable; monitoring continues.')
-    : !participant ? 'This intersection is not advertised as a control target.' : 'Control engine is aligned with the selected run.'
+  const controlMessage = !running ? 'Chỉ có thể điều khiển khi lượt mô phỏng đang chạy.'
+    : controls.isLoading ? 'Đang kiểm tra các lệnh được hỗ trợ…'
+    : controls.isError ? operationsError(controls.error, 'Mất kết nối bộ điều khiển. Hệ thống vẫn tiếp tục giám sát.')
+    : !participant ? 'Bộ điều khiển chưa hỗ trợ giao lộ này.' : 'Bộ điều khiển đã kết nối đúng lượt mô phỏng.'
   const { events, addCommandEvent, clearFeed } = useRealtimeEventFeed(data)
   const completeSensors = rows.length > 0 && rows.every(row => row.sensor !== null)
-  const status = terminal ? run!.status : !data ? isLoading ? 'Loading' : run ? 'Awaiting observation' : 'Idle' : delayed ? 'Awaiting update' : 'Current snapshot'
+  const status = terminal ? trafficLabel(run!.status) : !data ? isLoading ? 'Đang tải' : run ? 'Đang chờ dữ liệu' : 'Đang chờ' : delayed ? 'Đang chờ cập nhật' : 'Dữ liệu hiện tại'
 
   function onAccepted() {
     requestMetricsRefresh()
     void controls.refetch()
-    addCommandEvent('Control request accepted', 'Waiting for engine execution and the next monitoring observation.', 'blue')
+    addCommandEvent('Đã tiếp nhận lệnh điều khiển', 'Đang chờ bộ điều khiển thực thi và cập nhật số liệu.', 'blue')
   }
 
   return <div className="intersection-detail">
     <header className="id-header">
-      <div className="id-breadcrumb"><button className="id-back" onClick={onBack} id="detail-back-btn"><ArrowLeft size={14} /> {params.get('from')==='operations'?'Về bản đồ':'Back to analytics'}</button><span>Intersection monitoring</span></div>
+      <div className="id-breadcrumb"><button className="id-back" onClick={onBack} id="detail-back-btn"><ArrowLeft size={14} /> {params.get('from')==='operations'?'Về bản đồ':'Về phân tích giao thông'}</button><span>Giám sát giao lộ</span></div>
       <div className="id-title-row"><div><p className="id-eyebrow">Giao lộ {node}</p><h1>{intersectionName(intersectionId, intersection?.name)}</h1>
         <p className="id-description">Chọn hướng vào để xem tình trạng giao thông và đèn tín hiệu trên từng đoạn đường.</p></div>
         <div className="id-header-actions"><StatusPill tone={terminal ? 'neutral' : data ? 'info' : 'neutral'}>{status}</StatusPill>
-          <button className="id-button" onClick={() => void query.refetch()} disabled={query.isFetching} aria-label="Refresh intersection data"><RefreshCw size={13} className={query.isFetching ? 'animate-spin' : ''} /> Refresh</button></div>
+          <button className="id-button" onClick={() => void query.refetch()} disabled={query.isFetching} aria-label="Làm mới dữ liệu giao lộ"><RefreshCw size={13} className={query.isFetching ? 'animate-spin' : ''} /> Làm mới</button></div>
       </div>
-      <div className="id-context-bar"><span><Clock3 size={13} /> Simulation <strong>{formatSimSec(metadata?.simulationTime)}</strong></span>
-        <span>Observed condition <strong>{metadata?.scenarioId ? formatScenarioLabel(metadata.scenarioId) : 'Unavailable'}</strong></span>
-        <span>Capture age <strong>{age === null ? 'Unavailable' : `${age.toFixed(1)} s`}</strong></span>
-        <span>Lifecycle <strong>{run?.status ?? 'No selected run'}</strong></span>
-        {data && <span className="id-update-note">{delayed && !terminal ? 'Keeping the last observation · waiting for the next update' : 'Coherent intersection observation'}</span>}
+      <div className="id-context-bar"><span><Clock3 size={13} /> Thời gian mô phỏng <strong>{metadata?.simulationTime == null ? '—' : metadata.simulationTime.toLocaleString('vi-VN') + ' s'}</strong></span>
+        <span>Kịch bản ghi nhận <strong>{metadata?.scenarioId ? trafficLabel(metadata.scenarioId) : 'Chưa có dữ liệu'}</strong></span>
+        <span>Thời gian từ lần ghi nhận <strong>{age === null ? 'Chưa có dữ liệu' : `${age.toFixed(1)} s`}</strong></span>
+        <span>Trạng thái lượt chạy <strong>{run?.status ? trafficLabel(run.status) : 'Chưa chọn lượt'}</strong></span>
+        {data && <span className="id-update-note">{delayed && !terminal ? 'Đang hiển thị lần ghi nhận cuối trong khi chờ cập nhật' : 'Dữ liệu cùng thời điểm tại giao lộ'}</span>}
       </div>
-      <details className="id-run-details"><summary>Run & source details</summary><dl><div><dt>Selected run</dt><dd>{run?.simulationRunId ?? 'None'}</dd></div><div><dt>Generation</dt><dd>{run?.runGeneration ?? 'Unavailable'}</dd></div>
-        <div><dt>Observation</dt><dd>{metadata?.observationId ?? 'Awaiting observation'}</dd></div><div><dt>Captured at</dt><dd>{metadata?.capturedAt ?? 'Unavailable'}</dd></div><div><dt>Source</dt><dd>SUMO → Observation V1 → Projector → Orion → Spring</dd></div></dl></details>
+      <details className="id-run-details"><summary>Lượt mô phỏng và nguồn dữ liệu</summary><dl><div><dt>Lượt đang chọn</dt><dd>{run?.simulationRunId ?? 'Chưa chọn'}</dd></div><div><dt>Phiên chạy</dt><dd>{run?.runGeneration ?? 'Chưa có dữ liệu'}</dd></div>
+        <div><dt>Mã lần ghi nhận</dt><dd>{metadata?.observationId ?? 'Đang chờ dữ liệu'}</dd></div><div><dt>Thời điểm ghi nhận</dt><dd>{metadata?.capturedAt ?? 'Chưa có dữ liệu'}</dd></div><div><dt>Nguồn dữ liệu</dt><dd>SUMO → Bản ghi V1 → Projector → Orion → Spring</dd></div></dl></details>
     </header>
 
     {!data && !isLoading && <DataNotice state={isError && classifyApiError(error) !== 'unavailable' ? 'error' : 'empty'}
-      title={!run ? 'No active simulation selected' : 'Waiting for the first coherent observation'}
-      description={isError ? apiErrorMessage(error, 'Measurements will appear when the next observation is available.') : 'There is no snapshot to display yet. Automatic refresh continues.'} />}
-    {data && !completeSensors && <p className="id-partial-note" role="status">Partial sensor coverage. Unavailable measurements are marked —.</p>}
+      title={!run ? 'Chưa chọn lượt mô phỏng đang chạy' : 'Đang chờ lần ghi nhận đồng bộ đầu tiên'}
+      description={isError ? operationsError(error, 'Số đo sẽ hiển thị khi có bản ghi tiếp theo.') : 'Chưa có dữ liệu hiển thị. Hệ thống sẽ tự cập nhật.'} />}
+    {data && !completeSensors && <p className="id-partial-note" role="status">Một số cảm biến chưa gửi dữ liệu. Dấu — biểu thị số đo còn thiếu.</p>}
 
     {UI_PREVIEW_MODE&&!run&&!data
       ? <PreviewSignalTable node={node}/>
@@ -115,10 +115,10 @@ function IntersectionDashboard({ intersectionId, query, scope, onBack }: {
       <IntersectionConditionsPanel intersection={intersection} /></div>
     <IntersectionTrends data={data} scope={scope} rows={rows} />
     <IntersectionScenarioPanel intersectionId={intersectionId} currentScenario={metadata?.scenarioId ?? null}
-      networkDemand={!controls.isError && controls.data ? controls.data.health.demand_profile_id : null} catalog={controls.isError ? undefined : controls.data?.scenarios}
+      catalog={controls.isError ? undefined : controls.data?.scenarios}
       controlsReady={controlsReady} controlMessage={controlMessage} onAccepted={onAccepted} snapshotUpdatedAt={dataUpdatedAt} />
-    <details className="id-panel id-session-events"><summary>Session event log <span className="id-caption">{events.length} events · this run only</span></summary>
+    <details className="id-panel id-session-events"><summary>Nhật ký sự kiện <span className="id-caption">{events.length} sự kiện trong lượt này</span></summary>
       <div className="id-event-content"><RealtimeEventFeed events={events} onClear={clearFeed} /></div></details>
-    <footer className="id-page-note">Live monitoring snapshots are separate from published TCCS and historical research results.</footer>
+    <footer className="id-page-note">Số liệu giám sát trực tiếp có thể khác kết quả đánh giá TCCS và dữ liệu lịch sử đã công bố.</footer>
   </div>
 }

@@ -1,3 +1,4 @@
+import { approachLabel } from '@/utils/operationsLabels'
 import {Link,useSearchParams} from 'react-router-dom'
 import {DetailSection} from './DetailPrimitives'
 import {arms} from '@/utils/roadReadings'
@@ -47,7 +48,7 @@ export function IntersectionSignalPanel({node,rows,lights,time,preview,stale}:{
         const active=selected?.id===road.id
         return <tr key={road.id} data-selected={active}>
           <th scope="row"><Link to={'?'+next.toString()} replace preventScrollReset aria-current={active?'true':undefined}>
-            {road.street}<small>{road.direction}</small>
+            {road.street}<small>{approachLabel(node, road.key)}</small><small>{road.direction}</small>
           </Link></th>
           {columns.map(([key,,tone],i)=><td key={key} className={'timing-'+tone}>
             {seconds(plan?[plan[i]]:matching.map(l=>l[key]))}

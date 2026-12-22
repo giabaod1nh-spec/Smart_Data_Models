@@ -1,3 +1,4 @@
+import { approachLabel } from '@/utils/operationsLabels'
 import {useMemo,type ReactNode} from 'react'
 import {Link} from 'react-router-dom'
 import {getBundledNetwork} from '@/utils/liveNetworkGeometry'
@@ -46,7 +47,7 @@ export function RoadFocus({roads,selected,link,source,stale,children}:{
           const d=segments.map(e=>e.d).join(' ')
           return <Link key={road.id} to={link(road.id)} replace preventScrollReset
             aria-current={active?'true':undefined} {...inspect.bind(road.id)}
-            aria-label={road.street+' · '+road.direction+' · '+road.signal.label}>
+            aria-label={approachLabel(node, road.key)+' · '+road.street+' · '+road.direction+' · '+road.signal.label}>
             <path className="map-hit" d={d}/>
             <path className="map-trace" d={d} fill="none" strokeLinecap="round"
               stroke={inspect.activeId===road.id?'white':active?'#67dcff':'#7694a8'}
@@ -73,7 +74,7 @@ export function RoadFocus({roads,selected,link,source,stale,children}:{
         </span>
       </div>
       {stale&&<p className="light-stale">Lần ghi nhận cuối · chưa có cập nhật mới</p>}
-      <p>{selected.direction}</p>
+      <p>{approachLabel(node, selected.key)} · {selected.direction}</p>
       {children}
       <dl>
         <div><dt>Vận tốc TB xe đang chạy</dt><dd>{fmt(selected.speed,1)} <small>km/h</small></dd></div>

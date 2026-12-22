@@ -9,7 +9,7 @@ import {
   intersectionListStatusMessage,
   type IntersectionListStatus,
 } from '@/utils/intersectionListStatus'
-import { apiErrorMessage } from '@/utils/apiErrors'
+import { operationsError } from '@/utils/operationsLabels'
 
 export const INTERSECTION_LIST_KEY = ['intersections'] as const
 
@@ -40,8 +40,8 @@ export function useIntersectionList() {
     query.data,
   )
 
-  const statusMessage = current.isError ? apiErrorMessage(current.error, 'Current-run context unavailable') : !current.data ? 'No active simulation registered' : query.isError
-    ? apiErrorMessage(query.error, intersectionListStatusMessage(status))
+  const statusMessage = current.isError ? operationsError(current.error, 'Không tải được thông tin lượt mô phỏng') : !current.data ? 'Chưa có lượt mô phỏng đang chạy' : query.isError
+    ? operationsError(query.error, intersectionListStatusMessage(status))
     : intersectionListStatusMessage(status)
 
   return {

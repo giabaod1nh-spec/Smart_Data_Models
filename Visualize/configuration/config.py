@@ -455,7 +455,15 @@ CANONICAL_SCENARIO_IDS = frozenset(
 )
 
 # Six research selectors; the existing wire aliases remain compatible.
-RESEARCH_TRAFFIC_CONDITIONS = frozenset({"NORMAL", "MORNING_PEAK", "EVENING_PEAK", "RAIN", "ACCIDENT", "CONSTRUCTION"})
+DASHBOARD_SCENARIOS = ("normal", "morning_peak", "evening_peak", "rain", "accident", "construction")
+RESEARCH_TRAFFIC_CONDITIONS = frozenset(name.upper() for name in DASHBOARD_SCENARIOS)
+DIRECTIONAL_PEAKS = ("morning_peak", "evening_peak")
+
+
+def reported_scenario_id(scenario):
+    """Preserve the dashboard selection while accepting legacy command aliases."""
+    name = scenario.strip().lower()
+    return name if name in DASHBOARD_SCENARIOS else normalize_scenario_id(name)
 
 
 def condition_profiles(condition):

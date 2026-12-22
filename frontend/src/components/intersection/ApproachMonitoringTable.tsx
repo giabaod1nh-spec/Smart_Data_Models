@@ -1,3 +1,4 @@
+import { approachLabel, trafficLabel } from '@/utils/operationsLabels'
 import {RoadLos,RoadBadge,useRoadPeriods} from '@/components/analytics/vi/LaneLos'
 import {RoadMetrics} from './RoadMetrics'
 import {movingCount,previewReading} from '@/utils/roadMetrics'
@@ -65,7 +66,7 @@ export function ApproachMonitoringTable({node,rows,loading,time,run,previewFrame
     </RoadFocus>}
     {selected&&<RoadMetrics road={selected} queue={finiteNumber(queue)&&queue>=0?queue:undefined} run={run} time={time}/>}
     {historical&&<p className="id-partial-note">LOS theo lượt đã chọn · {historical}. Các cảm biến và đèn bên trên thuộc lượt vận hành hiện tại.
-      <Link className="lane-link" to={'/analytics?run='+encodeURIComponent(historical)}>Quay lại Analytics</Link>
+      <Link className="lane-link" to={'/analytics?run='+encodeURIComponent(historical)}>Về phân tích giao thông</Link>
       {!period&&' · Chưa có số liệu LOS của lượt này.'}</p>}
     {!entries.length?<p className="id-empty">{loading?'Đang tải…':'Chưa có dữ liệu hướng vào.'}</p>:
     <table className="id-approach-table">
@@ -81,8 +82,8 @@ export function ApproachMonitoringTable({node,rows,loading,time,run,previewFrame
         const active=!!road&&selected?.id===road.id
         return <tr key={road?.id??row?.id} data-selected={active}>
           <th scope="row">{road?<Link to={link(road.id)} replace preventScrollReset aria-current={active?'true':undefined}>
-            <strong>{road.street}</strong><small>{road.direction}</small>
-          </Link>:row?.direction}</th>
+            <strong>{road.street}</strong><small>{approachLabel(node, road.key)}</small><small>{road.direction}</small>
+          </Link>:trafficLabel(row?.direction)}</th>
           <td data-label="Vận tốc xe chạy (km/h)">{fmt(road?road.speed:sensor?.averageSpeed,1)}</td>
           <td data-label="Mật độ (xe/km/làn)">{road?fmt(laneDensity(road,road.count),1):'—'}</td>
           <td data-label="Số xe"><DetailValue value={road?road.count:sensor?.vehicleCount}/></td>

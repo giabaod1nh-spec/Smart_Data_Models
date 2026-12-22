@@ -1,3 +1,4 @@
+import { approachLabel, stopLaneLabel } from '@/utils/operationsLabels'
 import { assessment, resolveLane } from './operationalLos'
 import { TrafficOverview, type OverviewData } from './TrafficOverview'
 import { useState } from 'react'
@@ -58,8 +59,8 @@ function note(l: Lane) {
 function LaneTable({lanes,operational=false}:{lanes:Lane[];operational?:boolean}) {
   const display = operational ? lanes.map(resolveLane) : lanes.map(l=>({...l,clear:false,estimate:undefined}))
   return <div className="lane-scroll"><table><thead><tr>
-    {['Làn SUMO','Qua vạch','q (PCU/h)','Trễ (s/xe)','LOS','Cơ sở tính'].map(h=><th key={h}>{h}</th>)}
-  </tr></thead><tbody>{display.map(l=><tr key={l.id}><td>{l.id}</td><td>{l.served}</td>
+    {['Làn (đếm từ phải theo chiều xe chạy)','Xe qua vạch','Lưu lượng đến (PCU/giờ)','Độ trễ (giây/xe)','LOS','Cơ sở tính'].map(h=><th key={h}>{h}</th>)}
+  </tr></thead><tbody>{display.map(l=><tr key={l.id}><td>{approachLabel(l.node, l.approach)} · {stopLaneLabel(l.id)}<br/><small title="Mã làn SUMO">{l.id}</small></td><td>{l.served}</td>
     <td>{fmt(l.q)}</td><td>{fmt(l.delay)}</td><td style={{color:colors[l.los??'']}}>{l.los??(l.clear?'Thông thoáng':'—')}</td>
     <td>{note(l)}</td></tr>)}</tbody></table></div>
 }
@@ -126,14 +127,33 @@ export function RoadLos({periods,period,scope,select,historical}:{
   </section>
 }
 
-export function LaneHeatmap({run,start,end,overview}:{run:Run;start?:number;end?:number;overview:OverviewData}) {
+export function LaneHeatmap({run, start, end, warmupEnd = 120, overview}: {
+  run: Run
+  start?: number
+  end?: number
+  warmupEnd?: number
+  overview: OverviewData
+}) {
   const [pinned,setPinned] = useState<string>()
-  const minutes = run.windows.filter(w=>w.end-w.start===60 && w.start>=(start??0) && w.end<=(end??run.all.end))
-    .sort((a,b)=>a.start-b.start)
-  const focus = minutes.find(w=>w.start+':'+w.end===pinned) ?? minutes.at(-1)
-  if (!focus) return <p className="research-context">Chưa có khoảng LOS23 đủ 60 giây trong khoảng lọc.</p>
-  return <TrafficOverview {...overview} los={{minutes,periods:minutes,focus}}
-    selectedWindow={focus.start+':'+focus.end}
+  const from = Math.max(start ?? 0, warmupEnd)
+  const minutes = run.windows
+    .filter(w => w.end - w.start === 60 && w.start >= from && w.end <= (end ?? run.all.end))
+    .sort((a,b) => a.start - b.start)
+    .map(w => ({
+      ...w,
+      lanes: w.lanes.map(lane => {
+        const estimate = lane.estimate
+        if (estimate?.source === 'expanded' && w.end - estimate.seconds < warmupEnd) {
+          return { ...lane, estimate: undefined }
+        }
+        return lane
+      }),
+    }))
+  const latest = minutes.at(-1)
+  if (!latest) return <p className="research-context">Chưa có khoảng LOS23 đủ 60 giây sau khởi động trong khoảng lọc.</p>
+  const detail = minutes.find(w => w.start + ':' + w.end === pinned) ?? latest
+  return <TrafficOverview {...overview} los={{minutes}}
+    selectedWindow={detail.start+':'+detail.end}
     followLatest={pinned ? ()=>setPinned(undefined) : undefined}
     select={(id,window)=>{
       if (window) setPinned(window)

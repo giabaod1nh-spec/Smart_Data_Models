@@ -36,16 +36,19 @@ def _lane(runtime,t,node,disturbance,conf):
     return lane
 
 
-def apply_node_scenario(runtime,t,node,scenario,sim_t):
+def apply_node_scenario(runtime,t,node,scenario,sim_t,*,dashboard=False):
     raw=scenario.strip().upper()
     canonical=cfg.normalize_scenario_id(scenario)
     if canonical not in cfg.CANONICAL_SCENARIO_IDS:raise ValueError(f'Unknown scenario {scenario!r}')
+    reported = cfg.reported_scenario_id(raw) if dashboard else canonical
+    if reported in cfg.DIRECTIONAL_PEAKS and node not in runtime.demand.demand_targets():
+        raise ValueError(f'Giao lộ {node} không có nguồn cấp xe trực tiếp để áp dụng cao điểm.')
     if raw in cfg.RESEARCH_TRAFFIC_CONDITIONS:
         demand,disturbance=cfg.condition_profiles(raw)
     else:
         disturbance={'rain':'RAIN','incident':'ACCIDENT','construction':'CONSTRUCTION'}.get(canonical,'NONE')
         demand='NORMAL' if disturbance!='NONE' else None
-    if disturbance!='NONE' and any(other!=node and profile=='peak'
+    if disturbance!='NONE' and any(other!=node and profile in ('peak', *cfg.DIRECTIONAL_PEAKS)
             for other,profile in runtime.state.per_node_demand_profiles.items()):
         raise ValueError('combined peak+disturbance across target nodes is unsupported')
     # Retain the target-node wire contract without silently creating an
@@ -59,17 +62,17 @@ def apply_node_scenario(runtime,t,node,scenario,sim_t):
                     (disturbance!=other_dist or disturbance!='RAIN'))):
             raise ValueError('combined traffic disturbances or peak+disturbance conditions are unsupported')
     prior=runtime._condition_states.get(node)
-    if prior and prior['condition']==raw:return copy.deepcopy(prior['result'])
+    if prior and prior['condition']==raw and prior['phase']!='RECOVERY' and prior['result']['scenarioId']==reported:return copy.deepcopy(prior['result'])
     conf={}
     if disturbance!='NONE':
         conf=copy.deepcopy(get_registry().traffic_conditions()[disturbance.lower()])
         conf.update(runtime.condition_overrides.get(disturbance,{}))
         if disturbance!='RAIN':conf['lane_id']=_lane(runtime,t,node,disturbance,conf)
     clear_node_scenario_effects(runtime,t,node)
-    result=dict(scenarioId=canonical,affectedIntersections=[node],demandProfileChanged=True,
+    result=dict(scenarioId=reported,affectedIntersections=[node],demandProfileChanged=True,
                 overlayIds=[],incidentVehicles=[],failures=[])
     try:
-        profile='peak' if demand in ('MORNING_PEAK','EVENING_PEAK') else ('normal' if demand else canonical)
+        profile = reported if canonical == 'peak' else ('normal' if demand else canonical)
         runtime.set_demand_profile(profile,target_intersection=node)
         if demand:runtime.demand.set_traffic_condition(demand,target_node=node)
         if canonical in ('peak','oversaturated'):
@@ -77,7 +80,7 @@ def apply_node_scenario(runtime,t,node,scenario,sim_t):
             result['demandDeltaVphBySource']=delta
             if canonical=='oversaturated' and delta and min(delta.values())<60000:
                 raise RuntimeError(f'oversaturated delta too low at {node}: min={min(delta.values())}')
-        runtime._condition_states[node]=dict(condition=raw,demand=demand,disturbance=disturbance,
+        runtime._condition_states[node]=dict(condition=raw,demand=demand,disturbance=disturbance,dashboard=dashboard,
             phase='PRE_EVENT',start_s=sim_t+float(conf.get('start_s',0)),
             end_s=sim_t+float(conf.get('start_s',0))+float(conf['duration_s']) if 'duration_s' in conf else None,
             config=conf,result=result)
@@ -86,7 +89,7 @@ def apply_node_scenario(runtime,t,node,scenario,sim_t):
     except Exception as error:
         clear_node_scenario_effects(runtime,t,node)
         raise RuntimeError(f'SUMO scenario apply failed: {error}') from error
-    runtime.state.per_node_scenarios[node]=canonical
+    runtime.state.per_node_scenarios[node]=reported
     return copy.deepcopy(result)
 
 

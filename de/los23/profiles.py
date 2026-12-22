@@ -91,8 +91,14 @@ class StudyRegistry:
             if fallback is None:
                 raise ValueError("Study only supports normal inputs")
             original = fallback.demand_profile(name)
-            return {**original, "source_targets": {
-                k: original["source_targets"].get(k, 0) for k in self.sources}}
+            targets = {k: original["source_targets"].get(k, 0) for k in self.sources}
+            if self.profile == "mixed" and name in ("morning_peak", "evening_peak"):
+                # Keep the mixed feeders within each donor's configured budget.
+                for feeder, donor in (("c_north", "c_main"), ("a_west_local_branch", "a_west_local"),
+                                      ("b_south_west_branch", "b_south_west")):
+                    targets[feeder] = self.targets[feeder]
+                    targets[donor] -= targets[feeder]
+            return {**original, "source_targets": targets}
         return dict(source_targets=self.targets)
 
     def export_effective_config(self):

@@ -52,13 +52,15 @@ class ODDemand:
                 for row in self.segments]
 
 
-def condition_demand(name, registry, *, total_vph=None):
+def condition_demand(name, registry, *, total_vph=None, use_configured_peak=False):
     name = name.upper()
     if name not in ("NORMAL", "MORNING_PEAK", "EVENING_PEAK"):
         raise ValueError("Phase 01 supports NORMAL, MORNING_PEAK, EVENING_PEAK only")
     sources = registry.boundary_sources()
     composition = registry.export_effective_config()["composition"]["weights"]
-    targets = registry.demand_profile("normal" if name == "NORMAL" else "peak")["source_targets"]
+    # Paired research runs retain the shared peak budget. Dashboard commands use YAML targets.
+    profile = name.lower() if name == "NORMAL" or use_configured_peak else "peak"
+    targets = registry.demand_profile(profile)["source_targets"]
     allocation = normalized(targets)
     total = sum(targets.values()) if total_vph is None else total_vph
     normal = {"left": .28, "straight": .42, "right": .30}

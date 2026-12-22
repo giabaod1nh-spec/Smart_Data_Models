@@ -515,7 +515,7 @@ class SumoBackend:
             "force_phase": lambda node_id, phase: self.force_phase(node_id, phase),
             "set_green_duration": lambda node_id, seconds: self.set_green_duration(node_id, seconds),
             "set_scenario": lambda scenario, target_intersection=None, target_direction=None: self.set_scenario(
-                scenario, target_intersection, target_direction
+                scenario, target_intersection, target_direction, dashboard=True
             ),
             "set_demand_profile": lambda profile, target_intersection=None: self.set_demand_profile(
                 profile, target_intersection=target_intersection
@@ -533,6 +533,8 @@ class SumoBackend:
             self.runtime.pre_step_actuators(traci, self.simulation_time_sec)
         except Exception as e:
             log.debug("pre_step_actuators: %s", e)
+
+        self._sync_recovered_scenarios()
 
         # --- simulationStep ---
         if self.analytics is not None:
@@ -968,6 +970,7 @@ class SumoBackend:
         scenario: str,
         target_intersection: Optional[str] = None,
         target_direction: Optional[str] = None,
+        *, dashboard: bool = False,
     ) -> dict:
         """Apply canonical scenario at target_intersection only (physical-first)."""
         self._require_started()
@@ -981,15 +984,28 @@ class SumoBackend:
             raise ValueError(f"Unknown scenario '{scenario}'")
 
         result = self.runtime.apply_node_scenario(
-            self._traci, node, condition, self.simulation_time_sec
+            self._traci, node, condition, self.simulation_time_sec, dashboard=dashboard
         )
         direction = cfg.incident_approach_direction(node) if scenario == "incident" else target_direction
-        self.scenarios[node].set_scenario(self._traci, scenario, direction)
-        self.per_node_scenario[node] = scenario
+        self.scenarios[node].set_scenario(self._traci, result['scenarioId'], direction)
+        self.per_node_scenario[node] = result['scenarioId']
         self.current_scenario = self._scenario_summary()
         self._invalidate_caches()
         self.request_publish_asap()
         return result
+
+    def _sync_recovered_scenarios(self):
+        # Timed dashboard disturbances revert to normal demand when the overlay expires.
+        for node, state in self.runtime._condition_states.items():
+            if (state["phase"] != "RECOVERY" or not state.get("dashboard")
+                    or self.per_node_scenario.get(node) == "normal"):
+                continue
+            self.scenarios[node].set_scenario(self._traci, "normal")
+            self.per_node_scenario[node] = "normal"
+            self.runtime.state.per_node_scenarios[node] = "normal"
+            self.current_scenario = self._scenario_summary()
+            self._invalidate_caches()
+            self.request_publish_asap()
 
     def _scenario_summary(self) -> str:
         vals = set(self.per_node_scenario.values())

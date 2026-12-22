@@ -36,7 +36,7 @@ export function RealtimeEventFeed({ events, onClear }: Props) {
           textTransform: 'uppercase', letterSpacing: '0.04em',
         }}>
           <Activity size={13} style={{ color: '#168CFF' }} />
-          <span>Realtime Event Feed</span>
+          <span>Sự kiện theo thời gian thực</span>
           <span style={{
             fontSize: 10, padding: '1px 6px', borderRadius: 10,
             background: 'rgba(22,140,255,0.12)', color: '#168CFF', fontWeight: 600,
@@ -53,10 +53,10 @@ export function RealtimeEventFeed({ events, onClear }: Props) {
               fontSize: 10, color: 'var(--text-muted)', background: 'transparent',
               border: 'none', cursor: 'pointer', padding: '2px 6px', borderRadius: 4,
             }}
-            title="Clear session events"
-            aria-label="Clear event feed"
+            title="Xóa nhật ký phiên này"
+            aria-label="Xóa danh sách sự kiện"
           >
-            <Trash2 size={11} /> Clear
+            <Trash2 size={11} /> Xóa
           </button>
         )}
       </div>
@@ -74,7 +74,7 @@ export function RealtimeEventFeed({ events, onClear }: Props) {
             padding: '24px 12px', textAlign: 'center',
             color: 'var(--text-muted)', fontSize: 11,
           }}>
-            No events detected in this session yet.
+            Chưa ghi nhận sự kiện trong phiên này.
           </div>
         ) : (
           events.map((evt) => {

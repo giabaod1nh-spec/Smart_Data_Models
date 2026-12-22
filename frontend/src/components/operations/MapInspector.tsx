@@ -1,6 +1,7 @@
 import {useEffect, useId, useRef, useState, type MouseEvent, type PointerEvent, type FocusEvent} from 'react'
 import {Link} from 'react-router-dom'
 import {X} from 'lucide-react'
+import { approachLabel } from '@/utils/operationsLabels'
 import {laneDensity,levels,type Reading} from '@/utils/roadReadings'
 import {numberVi as fmt} from '@/utils/trafficPresentation'
 import '@/styles/map-inspector.css'
@@ -19,7 +20,7 @@ export function roadInfo(row:Reading & {queue?:number}, to:string, source:string
       fmt(row.length,2)+' m · '+row.parallelLanes+' làn',
       row.queue==null?'':'Hàng chờ '+fmt(row.queue)+' m',
     ].filter(Boolean)
-  return {id:row.id,title:row.street,subtitle:row.direction,source,to,facts}
+  return {id:row.id,title:row.street,subtitle:approachLabel(row.intersectionId, row.key)+' · '+row.direction,source,to,facts}
 }
 
 export function useMapInspector(items:Info[]) {

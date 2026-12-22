@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useCommandStatus } from './useControlCommand'
 import type { ControlProxyQueuedResponse } from '@/types/control'
-import { apiErrorMessage } from '@/utils/apiErrors'
+import { operationsError } from '@/utils/operationsLabels'
 
 interface ExpectedObservation { field: string; value: string | number; after: number }
 interface CommandFeedback { label: string; phase: 'accepted' | 'applied' | 'failed'; message: string; commandId: string | null; expected?: ExpectedObservation }
@@ -21,7 +21,7 @@ export function useDetailCommand(onAccepted: () => void, observations: CommandOb
   const phase = canonical?.lifecycleStatus === 'FAILED' || canonical?.lifecycleStatus === 'EXPIRED'
     || canonical?.lifecycleStatus === 'UNKNOWN_OUTCOME' ? 'failed'
     : canonical?.executionStatus === 'APPLIED_AT_SUMO' || confirmed ? 'applied' : feedback?.phase
-  const message = canonical?.error?.message ?? (phase === 'applied' ? 'Applied by the engine. Waiting for the next monitoring observation.' : feedback?.message)
+  const message = canonical?.error?.message ?? (phase === 'applied' ? 'Bộ điều khiển đã áp dụng lệnh. Đang chờ số liệu tiếp theo.' : feedback?.message)
 
   async function execute(label: string, action: () => Promise<ControlProxyQueuedResponse>, expectation?: { field: string; value: string | number }) {
     const startedAt = Date.now()
@@ -32,13 +32,13 @@ export function useDetailCommand(onAccepted: () => void, observations: CommandOb
       if (!mounted.current) return
       const body = response.data as { commandId?: string } | undefined
       setFeedback({ label, phase: response.applied === true ? 'applied' : 'accepted',
-        message: 'Request accepted. Awaiting execution confirmation.', commandId: body?.commandId ?? null,
+        message: 'Đã tiếp nhận lệnh. Đang chờ xác nhận thực thi.', commandId: body?.commandId ?? null,
         expected: expectation ? { ...expectation, after: startedAt } : undefined })
       onAccepted()
     } catch (error) {
       const detail = (error as { response?: { data?: { detail?: string | { message?: string } } } })?.response?.data?.detail
       const detailMessage = typeof detail === 'string' ? detail : detail?.message
-      if (mounted.current) setFeedback({ label, phase: 'failed', message: detailMessage ?? apiErrorMessage(error, 'Command failed.'), commandId: null })
+      if (mounted.current) setFeedback({ label, phase: 'failed', message: operationsError(error, 'Không thực hiện được lệnh.', detailMessage), commandId: null })
     } finally {
       if (mounted.current) setPending(false)
     }

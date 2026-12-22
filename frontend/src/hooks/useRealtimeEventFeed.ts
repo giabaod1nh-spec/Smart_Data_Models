@@ -11,7 +11,8 @@
 
 import { useState, useRef, useEffect, useCallback } from 'react'
 import type { RealtimeIntersectionResponse } from '@/types/realtime'
-import { formatPhaseLabel, formatScenarioLabel, normalizeCardinalDirection } from '@/transforms/realtimeTransforms'
+import { trafficLabel } from '@/utils/operationsLabels'
+import { normalizeCardinalDirection } from '@/transforms/realtimeTransforms'
 
 export type EventSeverity = 'green' | 'blue' | 'yellow' | 'orange' | 'red'
 export type EventCategory = 'phase' | 'scenario' | 'status' | 'incident' | 'spillback' | 'box' | 'command'
@@ -87,35 +88,35 @@ export function useRealtimeEventFeed(
       const int = realtimeData.intersection
       if (int?.currentPhase) {
         initEvents.push({
-          title: `Initial traffic light phase: ${formatPhaseLabel(int.currentPhase)}`,
+          title: `Pha đèn ban đầu · ${trafficLabel(int.currentPhase)}`,
           severity: 'blue',
           category: 'phase',
         })
       }
       if (int?.scenarioId) {
         initEvents.push({
-          title: `Active scenario: ${formatScenarioLabel(int.scenarioId)}`,
+          title: `Kịch bản đang áp dụng · ${trafficLabel(int.scenarioId)}`,
           severity: 'blue',
           category: 'scenario',
         })
       }
       if (int?.hasActiveIncident) {
         initEvents.push({
-          title: 'Active incident detected on intersection',
+          title: 'Phát hiện sự cố tại giao lộ',
           severity: 'red',
           category: 'incident',
         })
       }
       if (int?.hasSpillback) {
         initEvents.push({
-          title: 'Spillback detected on intersection approach',
+          title: 'Phát hiện tràn hàng chờ trên hướng vào',
           severity: 'red',
           category: 'spillback',
         })
       }
       if (int?.isBoxBlocked) {
         initEvents.push({
-          title: 'Intersection box blocked',
+          title: 'Khu vực giữa giao lộ bị chặn',
           severity: 'red',
           category: 'box',
         })
@@ -137,8 +138,8 @@ export function useRealtimeEventFeed(
     const currPhase = currInt?.currentPhase ?? realtimeData.trafficLights[0]?.currentPhase
     if (prevPhase && currPhase && prevPhase !== currPhase) {
       newDiffEvents.push({
-        title: `Traffic light changed: ${prevPhase} → ${currPhase}`,
-        detail: `${formatPhaseLabel(prevPhase)} to ${formatPhaseLabel(currPhase)}`,
+        title: `Chuyển pha đèn`,
+        detail: `${trafficLabel(prevPhase)} → ${trafficLabel(currPhase)}`,
         severity: 'blue',
         category: 'phase',
       })
@@ -149,8 +150,8 @@ export function useRealtimeEventFeed(
     const currScenario = currInt?.scenarioId ?? realtimeData.metadata?.scenarioId
     if (prevScenario && currScenario && prevScenario !== currScenario) {
       newDiffEvents.push({
-        title: `Scenario changed: ${formatScenarioLabel(prevScenario)} → ${formatScenarioLabel(currScenario)}`,
-        detail: `New scenario active: ${currScenario}`,
+        title: `Đổi kịch bản · ${trafficLabel(prevScenario)} → ${trafficLabel(currScenario)}`,
+        detail: `Đang áp dụng kịch bản ${trafficLabel(currScenario)}`,
         severity: 'blue',
         category: 'scenario',
       })
@@ -160,8 +161,8 @@ export function useRealtimeEventFeed(
     if (prevInt?.overallTrafficStatus && currInt?.overallTrafficStatus && prevInt.overallTrafficStatus !== currInt.overallTrafficStatus) {
       const isSevere = currInt.overallTrafficStatus.includes('HIGH') || currInt.overallTrafficStatus.includes('CONGEST') || currInt.overallTrafficStatus.includes('JAM')
       newDiffEvents.push({
-        title: `Intersection traffic status: ${currInt.overallTrafficStatus}`,
-        detail: `Changed from ${prevInt.overallTrafficStatus}`,
+        title: `Tình trạng giao thông · ${trafficLabel(currInt.overallTrafficStatus)}`,
+        detail: `Trước đó · ${trafficLabel(prevInt.overallTrafficStatus)}`,
         severity: isSevere ? 'orange' : 'yellow',
         category: 'status',
       })
@@ -170,7 +171,7 @@ export function useRealtimeEventFeed(
     // 4. Derived Traffic State Change
     if (prevInt?.derivedTrafficState && currInt?.derivedTrafficState && prevInt.derivedTrafficState !== currInt.derivedTrafficState) {
       newDiffEvents.push({
-        title: `Traffic state changed to ${currInt.derivedTrafficState}`,
+        title: `Trạng thái giao thông chuyển sang ${trafficLabel(currInt.derivedTrafficState)}`,
         severity: 'orange',
         category: 'status',
       })
@@ -179,7 +180,7 @@ export function useRealtimeEventFeed(
     // 5. Spillback Detection
     if (!prevInt?.hasSpillback && currInt?.hasSpillback) {
       newDiffEvents.push({
-        title: 'Spillback detected on intersection approach',
+        title: 'Phát hiện tràn hàng chờ trên hướng vào',
         severity: 'red',
         category: 'spillback',
       })
@@ -188,7 +189,7 @@ export function useRealtimeEventFeed(
     // 6. Box Blocked Detection
     if (!prevInt?.isBoxBlocked && currInt?.isBoxBlocked) {
       newDiffEvents.push({
-        title: 'Intersection became blocked (box blocked)',
+        title: 'Khu vực giữa giao lộ bị chặn',
         severity: 'red',
         category: 'box',
       })
@@ -197,7 +198,7 @@ export function useRealtimeEventFeed(
     // 7. Active Incident Detection
     if (!prevInt?.hasActiveIncident && currInt?.hasActiveIncident) {
       newDiffEvents.push({
-        title: 'Incident detected on intersection',
+        title: 'Phát hiện sự cố tại giao lộ',
         severity: 'red',
         category: 'incident',
       })
@@ -213,7 +214,7 @@ export function useRealtimeEventFeed(
         const ts = currS.trafficStatus.toUpperCase()
         const isSevere = ts.includes('HIGH') || ts.includes('CONGEST') || ts.includes('BLOCKED')
         newDiffEvents.push({
-          title: `${dir} approach status changed to ${currS.trafficStatus}`,
+          title: `Hướng ${trafficLabel(dir)} · ${trafficLabel(currS.trafficStatus)}`,
           severity: isSevere ? 'orange' : 'yellow',
           category: 'status',
         })

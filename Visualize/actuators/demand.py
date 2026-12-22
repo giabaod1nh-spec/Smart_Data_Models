@@ -155,6 +155,9 @@ class ScenarioDemandActuator:
             self.node_profiles.clear()
         return self._rebuild_buckets(active_profile=profile_id, scope=target_intersection)
 
+    def demand_targets(self):
+        return {src["demand_scope_node"] for src in get_registry().boundary_sources().values()}
+
     def source_deltas_for_node(self, node_id: str) -> Dict[str, float]:
         """Use the same registry that built the buckets, including mixed LOS feeders."""
         sources = get_registry().boundary_sources()
@@ -516,7 +519,9 @@ class ScenarioDemandActuator:
 
     def set_traffic_condition(self, condition, *, total_vph=None, target_node=None):
         from configuration.od_demand import condition_demand
-        od = condition_demand(condition, get_registry(), total_vph=total_vph)
+        profile = self.node_profiles.get(target_node)
+        od = condition_demand(condition, get_registry(), total_vph=total_vph,
+                              use_configured_peak=profile == condition.lower())
         self._condition_name = condition.upper()
         if target_node is None:
             self._od = od

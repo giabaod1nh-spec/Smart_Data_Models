@@ -1,5 +1,6 @@
 import {LosPriority} from './LosPriority'
 import {palette,type LosReport} from '@/utils/operationsLos'
+import { approachLabel } from '@/utils/operationsLabels'
 import {useMemo,useRef,useState} from 'react'
 import {Link} from 'react-router-dom'
 import {Pause,Play,RotateCcw} from 'lucide-react'
@@ -140,7 +141,7 @@ function Simulation({live,runId,report}:{live:Stream;report?:LosReport;runId?:st
       const signal=lights[signals?.[r.key]??'']
       return <Link key={r.id} to={detailLink(r)}>
         {signal&&<span style={{color:signal[0]}}>● {signal[1]} · </span>}
-        {r.street} · {r.direction} · {r.count??'—'} xe
+        {approachLabel(r.intersectionId, r.key)} · {r.street} · {r.direction} · {r.count??'—'} xe
       </Link>
     })}</div>}
     </Panel>

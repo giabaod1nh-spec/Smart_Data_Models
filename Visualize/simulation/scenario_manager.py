@@ -29,11 +29,12 @@ class SumoScenarioManager:
         target_direction: Optional[str] = None,
     ) -> None:
         """Compat: record metadata only. Physical effects via scenario_runtime."""
+        reported = cfg.reported_scenario_id(scenario)
         scenario = cfg.normalize_scenario_id(scenario)
         if scenario not in cfg.CANONICAL_SCENARIO_IDS:
             if scenario not in cfg.SCENARIO_IDS:
                 raise ValueError(f"Unknown scenario '{scenario}'")
-        self.current_scenario = scenario
+        self.current_scenario = reported
         self.blocked_direction = None
         if scenario == "incident":
             direction = target_direction or cfg.incident_approach_direction(

@@ -1,9 +1,9 @@
 import type { ResearchRow } from '@/types/research'
-import { grade, summarize, fmt, interval } from './trafficRange'
+import { grade, summarize, interval } from './trafficRange'
 import type { Lane, Period } from './LaneLos'
 
 export const operationalDelay = 'operational_delay_sec'
-export type LosView = { periods: Period[]; minutes: Period[]; focus: Period }
+export type LosView = { minutes: Period[] }
 export function resolveLane(l: Lane) {
   if (l.los && l.delay != null) return l
   return l.estimate ? {...l, delay:l.estimate.delay, los:l.estimate.los} : l
@@ -11,7 +11,7 @@ export function resolveLane(l: Lane) {
 
 export function assessment(lanes: Lane[]) {
   const valid = lanes.map(resolveLane).filter(l => l.los && grade(l.delay ?? undefined) < 6)
-  const critical = valid.sort((a,b) => b.delay! - a.delay! || a.id.localeCompare(b.id))[0]
+  const critical = valid.sort((a,b) => b.delay! - a.delay! || a.id.localeCompare(b.id)).at(0)
   const emptyCount = lanes.filter(l=>l.clear && !l.los && !l.estimate).length
   const covered = valid.length + emptyCount
   const clear = !critical && emptyCount > 0
@@ -27,12 +27,14 @@ export function assessment(lanes: Lane[]) {
 
 export function operationalRanking(view: LosView, rows: ResearchRow[], speed: string, byNode: boolean) {
   const key = (l:Lane) => byNode ? l.node : l.node+'/'+l.approach
-  const scopes = [...new Set(view.focus.lanes.map(key))]
+  const scopes = [...new Set(view.minutes.flatMap(w => w.lanes.map(key)))]
   return scopes.map(scopeId => {
     const base = rows.filter(r=>r.scopeId===scopeId)
     const original = new Map(base.map(r=>[interval(r),r]))
+    const samples: Lane[] = []
     function row(w:Period): ResearchRow {
       const {critical, label, estimated, partial, clear} = assessment(w.lanes.filter(l=>key(l)===scopeId))
+      if (critical) samples.push(critical)
       const raw = original.get(w.start+':'+w.end)
       return {
         grain:byNode?'intersection':'direction', scopeId, startTime:w.start,endTime:w.end,
@@ -46,17 +48,22 @@ export function operationalRanking(view: LosView, rows: ResearchRow[], speed: st
         }}
       }
     }
-    const records = view.periods.map(row)
     const summary = summarize(view.minutes.map(row), speed, true, operationalDelay)
     const traffic = summarize(base, speed)
-    const result = assessment(view.focus.lanes.filter(l=>key(l)===scopeId))
-    const c = result.critical
-    const byTime = new Map(records.map(r=>[interval(r),r]))
-    const focus = row(view.focus)
-    byTime.set(interval(focus),focus)
-    const critical = c && {id:c.id, arm:c.node+'/'+c.approach, mean:c.delay!, windows:1, pcu:(c.q ?? 0)*(view.focus.end-view.focus.start)/3600}
-    const details = result.label + (c ? ' · '+fmt(c.delay!)+' giây/xe' : '')
-    return {...summary, speed:traffic.speed, density:traffic.density, id:scopeId, ordered:records, byTime, level:result.clear ? 0 : grade(critical?.mean), critical,
-      result:{...result,details}}
-  }).sort((a,b)=>(b.critical?.mean ?? (b.result.clear ? -1 : -2))-(a.critical?.mean ?? (a.result.clear ? -1 : -2)) || a.id.localeCompare(b.id))
+    // Each measured 60 s cell contributes once, even when the worst lane changes.
+    const meanDelay = samples.length
+      ? samples.reduce((sum, lane) => sum + lane.delay!, 0) / samples.length
+      : undefined
+    const peak = samples.sort((a, b) => b.delay! - a.delay! || a.id.localeCompare(b.id)).at(0)
+    const critical = peak && {
+      id: peak.id, arm: peak.node + '/' + peak.approach,
+      mean: peak.delay!, windows: 1, pcu: (peak.q ?? 0) / 60,
+    }
+    const clear = meanDelay == null && summary.assessed > 0
+    return {
+      ...summary, id: scopeId, density: traffic.density, speed: traffic.speed,
+      meanDelay, critical, level: clear ? 0 : grade(meanDelay),
+    }
+  }).sort((a, b) => (b.meanDelay ?? -1) - (a.meanDelay ?? -1)
+    || a.level - b.level || a.id.localeCompare(b.id))
 }

@@ -1,6 +1,7 @@
+import {stopLaneLabel} from '@/utils/operationsLabels'
 import type {TrafficLightResponse} from '@/types/realtime'
 import {approachSignal} from '@/utils/approachSignals'
-import {cleanup,fireEvent,render,screen,within} from '@testing-library/react'
+import {cleanup,fireEvent,render as renderView,screen,within} from '@testing-library/react'
 import {afterEach,expect,it} from 'vitest'
 import {MemoryRouter,Routes,Route} from 'react-router-dom'
 import {TrafficMap} from '@/components/operations/TrafficMap'
@@ -9,7 +10,20 @@ import {arms,laneDensity} from '@/utils/roadReadings'
 import {getBundledNetwork} from '@/utils/liveNetworkGeometry'
 import type {VehicleSensorResponse} from '@/types/realtime'
 
+import {QueryClient,QueryClientProvider} from '@tanstack/react-query'
+
+function render(ui: React.ReactElement) {
+  const client = new QueryClient({defaultOptions:{queries:{retry:false}}})
+  return renderView(ui,{wrapper:({children})=><QueryClientProvider client={client}>{children}</QueryClientProvider>})
+}
+
 afterEach(cleanup)
+
+it('numbers stop lanes from one and preserves unknown lane identifiers',()=>{
+  expect(stopLaneLabel('408246393#6_0')).toBe('Làn 1')
+  expect(stopLaneLabel('-654858471#8_2')).toBe('Làn 3')
+  expect(stopLaneLabel('unknown')).toBe('unknown')
+})
 
 it('uses all lane lengths once per monitored direction, including serial edges',()=>{
   const network=getBundledNetwork()
@@ -37,6 +51,7 @@ it('opens the clicked approach, keeps opposite directions distinct and handles e
   expect(road.getAttribute('href')).toContain('Intersection%3AM?road=M-South')
   fireEvent.click(road)
   const table=within(screen.getByRole('table'))
+  expect(table.getByText('Giao lộ M · Hướng Nam')).toBeTruthy()
   expect(table.getByText('Trương Định → Trần Quốc Thảo').closest('tr')?.dataset.selected).toBe('true')
   expect(table.getByText('13,5')).toBeTruthy()
   expect(table.getByText('88,3')).toBeTruthy()

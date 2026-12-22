@@ -138,7 +138,7 @@ describe('useRealtimeEventFeed', () => {
 
     // Event feed should record the phase transition
     const phaseEvent = result.current.events.find((e) =>
-      e.title.includes('Traffic light changed') && e.title.includes('EW_GREEN'),
+      e.title === 'Chuyển pha đèn' && e.detail?.includes('Xanh Đông – Tây'),
     )
     expect(phaseEvent).toBeDefined()
     expect(phaseEvent?.severity).toBe('blue')
@@ -158,7 +158,7 @@ describe('useRealtimeEventFeed', () => {
     rerender()
 
     const scenarioEvent = result.current.events.find((e) =>
-      e.title === 'Scenario changed: Normal → Peak',
+      e.title === 'Đổi kịch bản · Bình thường → Cao điểm',
     )
     expect(scenarioEvent).toBeDefined()
     expect(scenarioEvent?.severity).toBe('blue')
@@ -180,7 +180,7 @@ describe('useRealtimeEventFeed', () => {
     rerender()
 
     const statusEvent = result.current.events.find((e) =>
-      e.title.includes('West approach status changed to MODERATE'),
+      e.title.includes('Hướng Tây · Vừa phải'),
     )
     expect(statusEvent).toBeDefined()
     expect(statusEvent?.severity).toBe('yellow')

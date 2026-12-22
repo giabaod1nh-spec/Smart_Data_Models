@@ -10,6 +10,7 @@ export interface DetailControlHealth {
 export interface DetailScenarioCatalog {
   available: { id: string; description?: string }[]
   intersections: string[]
+  demand_targets?: string[]
 }
 
 /** One independent control context, tagged by the run reported by Control API. */
@@ -19,15 +20,15 @@ export function useIntersectionControlContext(runId: string | undefined, generat
     enabled: Boolean(runId) && running,
     queryFn: async ({ signal }) => {
       const health = (await httpClient.get<DetailControlHealth>('/api/control/health', { signal })).data
-      if (health.simulation_run_id !== runId) throw new Error('Control engine belongs to a different simulation run.')
-      if (health.status !== 'ok') throw new Error('Control engine is not ready.')
+      if (health.simulation_run_id !== runId) throw new Error('Bộ điều khiển đang kết nối với lượt mô phỏng khác.')
+      if (health.status !== 'ok') throw new Error('Bộ điều khiển chưa sẵn sàng.')
       const scenarios = (await httpClient.get<DetailScenarioCatalog>('/api/control/scenario', { signal })).data
       // Fence the catalog read too: a run replacement must not enable commands for the old run.
       const after = (await httpClient.get<DetailControlHealth>('/api/control/health', { signal })).data
-      if (after.simulation_run_id !== runId) throw new Error('Control engine changed run during the read.')
-      if (after.status !== 'ok') throw new Error('Control engine is not ready.')
+      if (after.simulation_run_id !== runId) throw new Error('Bộ điều khiển đã chuyển lượt khi đang tải dữ liệu.')
+      if (after.status !== 'ok') throw new Error('Bộ điều khiển chưa sẵn sàng.')
       if (!Array.isArray(scenarios.available) || !Array.isArray(scenarios.intersections)) {
-        throw new Error('Control capabilities are unavailable.')
+        throw new Error('Chưa lấy được danh sách lệnh hỗ trợ.')
       }
       return { health: after, scenarios }
     },

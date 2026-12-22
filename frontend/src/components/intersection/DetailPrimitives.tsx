@@ -12,15 +12,15 @@ export function DetailSection({ title, description, action, children, className 
 
 export function DetailValue({ value, unit, decimals = 0 }: { value: number | null | undefined; unit?: string; decimals?: number }) {
   return finiteNumber(value)
-    ? <span className="id-number">{value.toLocaleString('en-US', { maximumFractionDigits: decimals })}{unit && <small> {unit}</small>}</span>
-    : <span className="id-unavailable" aria-label="Unavailable">—</span>
+    ? <span className="id-number">{value.toLocaleString('vi-VN', { maximumFractionDigits: decimals })}{unit && <small> {unit}</small>}</span>
+    : <span className="id-unavailable" aria-label="Chưa có dữ liệu">—</span>
 }
 
 export function SignalState({ status }: { status: string | null | undefined }) {
   const normalized = status?.toUpperCase()
   // Preserve MIXED/unknown strings verbatim; never derive a color from phase names.
   const tone = normalized === 'GREEN' ? 'green' : normalized === 'YELLOW' ? 'yellow' : normalized === 'RED' ? 'red' : 'neutral'
-  return <span className={`id-signal id-signal-${tone}`}><i aria-hidden="true" />{status || 'Unavailable'}</span>
+  return <span className={`id-signal id-signal-${tone}`}><i aria-hidden="true" />{status || 'Chưa có dữ liệu'}</span>
 }
 
 export function DetailConfirmDialog({ title, children, onConfirm, onCancel }: {
@@ -45,8 +45,8 @@ export function DetailConfirmDialog({ title, children, onConfirm, onCancel }: {
         if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
       }}>
       <h2 id="id-confirm-title">{title}</h2><div className="id-dialog-copy">{children}</div>
-      <div className="id-actions"><button className="id-button" onClick={onCancel}>Cancel</button>
-        <button className="id-button id-button-primary" onClick={onConfirm}>Confirm & apply</button></div>
+      <div className="id-actions"><button className="id-button" onClick={onCancel}>Hủy</button>
+        <button className="id-button id-button-primary" onClick={onConfirm}>Xác nhận và áp dụng</button></div>
     </div>
   </div>
 }

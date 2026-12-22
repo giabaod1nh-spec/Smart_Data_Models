@@ -225,7 +225,7 @@ def set_orion_publish(req: OrionPublishRequest):
 @app.get("/scenario")
 def get_scenario():
     eng = _require_engine()
-    available = [{"id": s, "description": s} for s in cfg.CANONICAL_SCENARIO_IDS]
+    available = [{"id": s, "description": s} for s in cfg.DASHBOARD_SCENARIOS]
     net = eng.get_network_state() if eng._started else {}
     return {
         "current": eng.current_scenario,
@@ -233,6 +233,7 @@ def get_scenario():
         "control_mode": net.get("control_mode"),
         "overlays": net.get("overlays") or [],
         "available": available,
+        "demand_targets": sorted(eng.runtime.demand.demand_targets()),
         "intersections": list(cfg.NODE_TO_TLS.keys()),
         "directions": cfg.DIRECTIONS,
         "per_node": eng.per_node_scenario,
@@ -298,8 +299,8 @@ def set_scenario(req: ScenarioRequest):
     return {
         "queued": False,
         "applied": True,
-        "current": scenario,
-        "result": result if isinstance(result, dict) else {"scenarioId": scenario},
+        "current": cfg.reported_scenario_id(req.scenario),
+        "result": result if isinstance(result, dict) else {"scenarioId": cfg.reported_scenario_id(req.scenario)},
     }
 
 

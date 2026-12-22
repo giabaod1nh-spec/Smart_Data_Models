@@ -37,7 +37,11 @@ export function ResearchAnalyticsPage() {
   const laneRun = useLaneRun(runId)
   const network = useResearchDataset(runId, 'network', filters)
   const evaluation = useResearchDataset(runId, 'evaluation', filters)
-  const chosen = network.data?.items.find(r => windowId(r) === params.get('window')) ?? network.data?.items.at(-1)
+  const warmup = at(selected?.metadata, 'manifest', 'measurement', 'warmup_duration')
+  const warmupEnd = typeof warmup === 'number' && warmup >= 0 ? warmup : 120
+  const afterWarmup = (row: { startTime: number }) => row.startTime >= warmupEnd
+  const networkRows = network.data?.items.filter(afterWarmup) ?? []
+  const chosen = networkRows.find(r => windowId(r) === params.get('window')) ?? networkRows.at(-1)
   const allIntersections = useResearchDataset(runId, 'intersections', filters, Boolean(chosen))
   const allDirections = useResearchDataset(runId, 'directions', filters, Boolean(chosen))
   const intersection = params.get('intersection') ?? ''
@@ -49,15 +53,14 @@ export function ResearchAnalyticsPage() {
   const hasError = queries.find(q => q.isError)
   const mismatch = queries.some(q => q.data && selected && !samePublication(q.data.publication, selected.publication))
   const activeRun: ResearchRun | undefined = selected
-  const rows = (queries.flatMap(q => q.data?.items ?? []))
   const missingOfficial = purpose === 'OFFICIAL' && !chosen
   const signalRow = !intersection ? chosen : direction
     ? directions.find(r => r.scopeId === intersection + '/' + direction)
     : intersections.find(r => r.scopeId === intersection)
   const overview = {
-    network: mismatch ? [] : network.data?.items ?? [],
-    directions: mismatch ? [] : allDirections.data?.items ?? [],
-    intersections: mismatch ? [] : allIntersections.data?.items ?? [],
+    network: mismatch ? [] : networkRows,
+    directions: mismatch ? [] : allDirections.data?.items.filter(afterWarmup) ?? [],
+    intersections: mismatch ? [] : allIntersections.data?.items.filter(afterWarmup) ?? [],
     cycle: typeof cycle === 'number' ? cycle : undefined,
     scope: [intersection,direction].filter(Boolean).join('/'),
     select: (id:string, window?:string) => {
@@ -75,11 +78,11 @@ export function ResearchAnalyticsPage() {
       <label>Chiến lược điều khiển<select value={strategy} onChange={e => set({ strategy: e.target.value, run: '', intersection: '', direction: '', window: '' })}><option value="">Tất cả chiến lược</option>{strategies.map(s => <option key={s} value={s}>{viText(s)}</option>)}</select></label>
       <label className="research-run-filter">Lượt mô phỏng<select value={runId} onChange={e => set({ run: e.target.value, intersection: '', direction: '', window: '' })}>{!runs.length && <option value="">Chưa có lượt mô phỏng</option>}<RunOptions runs={runs} /></select></label>
       <label>Loại phân tích<select value={purpose} onChange={e => set({ purpose: e.target.value, window: '' })}>{PURPOSES.map(p => <option key={p} value={p}>{viText(p)}</option>)}</select></label>
-      <label>Khoảng xem chi tiết kỹ thuật<select value={chosen ? windowId(chosen) : ''} onChange={e => set({ window: e.target.value })}>{!chosen && <option value="">Chưa có khoảng dữ liệu</option>}{network.data?.items.map(r => <option key={windowId(r)} value={windowId(r)}>[{r.startTime}, {r.endTime}) s · {r.endTime - r.startTime}s</option>)}</select></label>
+      <label>Khoảng xem chi tiết kỹ thuật<select value={chosen ? windowId(chosen) : ''} onChange={e => set({ window: e.target.value })}>{!chosen && <option value="">Chưa có khoảng dữ liệu</option>}{networkRows.map(r => <option key={windowId(r)} value={windowId(r)}>[{r.startTime}, {r.endTime}) s · {r.endTime - r.startTime}s</option>)}</select></label>
       <label>Từ (giây mô phỏng)<input type="number" min="0" value={params.get('start') ?? ''} placeholder="Tất cả" onChange={e => set({ start: e.target.value, window: '' })} /></label>
       <label>Đến (giây mô phỏng)<input type="number" min="0" value={params.get('end') ?? ''} placeholder="Tất cả" onChange={e => set({ end: e.target.value, window: '' })} /></label>
     </div></Panel>
-    {laneRun && <LaneHeatmap key={runId} overview={overview} run={laneRun} start={filters.startTime} end={filters.endTime} />}
+    {laneRun && <LaneHeatmap key={runId} overview={overview} run={laneRun} warmupEnd={warmupEnd} start={filters.startTime} end={filters.endTime} />}
     {laneRun && selected?.metadata.publication_stage === 'INTERRUPTED_PREFIX' &&
       <p className="research-context">Gold gốc bị gián đoạn tại {text(selected.metadata.actual_cutoff)} s. Heatmap LOS phía trên dùng tệp SUMO của cùng lượt, không bù dữ liệu thiếu cho các biểu đồ khác.</p>}
     {catalog.isLoading ? <DataNotice state="loading" title="Đang tải danh sách lượt mô phỏng" description="Đang tải thông tin kết quả Gold qua máy chủ." /> : catalog.isError ? <DataNotice state="error" title="Không tải được danh sách lượt mô phỏng" description="Kiểm tra cấu hình Analytics của Spring và kết nối ClickHouse, sau đó làm mới dữ liệu." /> : !runs.length ? <DataNotice state="empty" title="Chưa có lượt mô phỏng phù hợp với bộ lọc" description="Gold công bố các khoảng đo đã kết thúc sau giai đoạn khởi động và chốt kết quả theo thời điểm dừng thực tế. Danh sách tự cập nhật mỗi 15 giây." /> : <>
@@ -89,18 +92,14 @@ export function ResearchAnalyticsPage() {
           ? <DataNotice state="loading" title="Đang tổng hợp theo hướng" description="Đang tải các khoảng đo đã công bố." />
           : <TrafficOverview {...overview} selectedWindow={windowId(chosen)} />}
 
-        <details><summary className="research-button">Xem số liệu kỹ thuật · [{chosen.startTime}, {chosen.endTime}) s</summary>
-        <div className="research-context"><span>Khoảng [{chosen.startTime}, {chosen.endTime}) s</span><span>Độ bao phủ dữ liệu {text(chosen.metrics.valid_queue_coverage_pct?.value)}%</span><span>{intersections.length} giao lộ được theo dõi</span><span>Hàng chờ tổng hợp theo thời gian và làn được theo dõi; tốc độ trong vùng đo</span></div>
-        {rows.filter(r => windowId(r) === windowId(chosen)).some(r => Object.values(r.metrics).some(m => m.status === 'PARTIAL')) && <DataNotice state="warning" title="Khoảng này có dữ liệu chưa đầy đủ" description="Có thể thiếu mẫu đo, hàng chờ vượt vùng đo hoặc lượt qua vạch chưa xác định. Xem chú thích từng giá trị để biết nguyên nhân." />}
-        </details>
         <details><summary className="research-button">Xu hướng chung của vùng giám sát · toàn khoảng đã lọc</summary>
         {!purpose.startsWith('OPERATIONAL') ? <p className="research-empty">Chọn Vận hành · 60 giây hoặc Vận hành · 300 giây để xem diễn biến theo thời gian.</p> : <div className="research-chart-grid">
-          <ResearchTrend rows={network.data?.items ?? []} names={['average_queue_spatial_length_m']} title="Diễn biến hàng chờ" unit="m/làn theo dõi" />
-          <ResearchTrend rows={network.data?.items ?? []} names={['average_density_veh_km_lane']} title="Mật độ xe toàn mạng" unit="xe/km/làn" />
-          <ResearchTrend rows={network.data?.items ?? []} names={[chosen.metrics.time_weighted_speed_kmh ? 'time_weighted_speed_kmh' : 'average_speed_kmh']} title="Diễn biến tốc độ" unit="km/h" />
-          <ResearchTrend rows={network.data?.items ?? []} names={['approach_arrival_flow_veh_h', 'stop_line_served_flow_veh_h']} title="Lưu lượng xe đến và xe qua vạch dừng" unit="xe/giờ" />
-          <ResearchTrend rows={network.data?.items ?? []} names={['approach_arrival_flow_pcu_h', 'stop_line_served_flow_pcu_h']} title="Lưu lượng xe con quy đổi qua ranh giới đo" unit="PCU/giờ" />
-          <ResearchTrend rows={network.data?.items ?? []} names={['stopped_vehicle_ratio_pct']} title="Tỷ lệ mẫu xe dừng" unit="%" />
+          <ResearchTrend rows={networkRows} names={['average_queue_spatial_length_m']} title="Diễn biến hàng chờ" unit="m/làn theo dõi" />
+          <ResearchTrend rows={networkRows} names={['average_density_veh_km_lane']} title="Mật độ xe toàn mạng" unit="xe/km/làn" />
+          <ResearchTrend rows={networkRows} names={[chosen.metrics.time_weighted_speed_kmh ? 'time_weighted_speed_kmh' : 'average_speed_kmh']} title="Diễn biến tốc độ" unit="km/h" />
+          <ResearchTrend rows={networkRows} names={['approach_arrival_flow_veh_h', 'stop_line_served_flow_veh_h']} title="Lưu lượng xe đến và xe qua vạch dừng" unit="xe/giờ" />
+          <ResearchTrend rows={networkRows} names={['approach_arrival_flow_pcu_h', 'stop_line_served_flow_pcu_h']} title="Lưu lượng xe con quy đổi qua ranh giới đo" unit="PCU/giờ" />
+          <ResearchTrend rows={networkRows} names={['stopped_vehicle_ratio_pct']} title="Tỷ lệ mẫu xe dừng" unit="%" />
         </div>}
         </details>
         <details open><summary className="research-button">Đối chiếu giao lộ và hướng vào · [{chosen.startTime}, {chosen.endTime}) s</summary>

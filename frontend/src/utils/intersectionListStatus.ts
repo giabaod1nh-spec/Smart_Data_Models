@@ -35,17 +35,17 @@ export function deriveIntersectionListStatus(
 export function intersectionListStatusMessage(status: IntersectionListStatus): string {
   switch (status) {
     case 'empty':
-      return 'No intersections exist in Orion for the current run.'
+      return 'Orion chưa có dữ liệu giao lộ cho lượt này.'
     case 'unauthorized':
-      return 'Session expired. Please sign in again.'
+      return 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'
     case 'forbidden':
-      return 'You do not have permission to view intersections.'
+      return 'Bạn chưa có quyền xem danh sách giao lộ.'
     case 'unavailable':
-      return 'Orion or upstream services are temporarily unavailable.'
+      return 'Orion hoặc dịch vụ cung cấp dữ liệu tạm thời gián đoạn.'
     case 'network_error':
-      return 'Unable to reach the server. Check that Spring is running on the configured port.'
+      return 'Không thể kết nối máy chủ. Kiểm tra Spring và cổng kết nối.'
     case 'error':
-      return 'Unable to load intersections.'
+      return 'Không tải được danh sách giao lộ.'
     default:
       return ''
   }
