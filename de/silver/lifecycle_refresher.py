@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
@@ -30,14 +30,15 @@ class LifecycleSnapshot:
 
 
 class LifecycleRefresher:
-    def __init__(self, state_path: Path, resolver: ArchiveResolver, interval_seconds: int = 5):
+    def __init__(self, state_path: Path, resolver: ArchiveResolver, interval_seconds: int = 5, *, write_scope=None):
         if not 1 <= interval_seconds <= 300:
             raise ValueError("poll interval must be 1..300 seconds")
+        self.write_scope = write_scope or nullcontext
         self.path = Path(state_path)
         self.resolver = resolver
         self.interval_seconds = interval_seconds
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self._connect() as db:
+        with self.write_scope("lifecycle_schema"), self._connect() as db:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS silver_known_runs_v1 (
                     run_id TEXT PRIMARY KEY, generation INTEGER NOT NULL,
@@ -89,7 +90,7 @@ class LifecycleRefresher:
         expected = (context.generation, context.topology_digest, context.manifest_identity)
         query = ("SELECT generation,topology_digest,manifest_identity "
                  "FROM silver_known_runs_v1 WHERE run_id=?")
-        with self._connect() as db:
+        with self.write_scope("lifecycle_register"), self._connect() as db:
             row = db.execute(query, (run_id,)).fetchone()
             if row is None:
                 db.execute("INSERT OR IGNORE INTO silver_known_runs_v1 "
@@ -114,7 +115,7 @@ class LifecycleRefresher:
             encoded = json.dumps(snapshot.__dict__, sort_keys=True, separators=(",", ":"))
             observations.append((row, snapshot, encoded, _now()))
         changed = []
-        with self._connect() as db:
+        with self.write_scope("lifecycle_poll"), self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             for row, snapshot, encoded, observed_at in observations:
                 updated = db.execute(
@@ -191,7 +192,7 @@ class LifecycleRefresher:
                 repository.insert_v1_rows(target, [row], replay_run_id=replay_run_id)
                 if not repository.reconcile_v1_row(target, row, replay_run_id=replay_run_id):
                     raise RuntimeError("lifecycle projection did not reconcile")
-            with self._connect() as db:
+            with self.write_scope("lifecycle_project"), self._connect() as db:
                 db.execute("UPDATE silver_lifecycle_history_v1 SET projected_at=? "
                            "WHERE run_id=? AND version=? AND projected_at IS NULL",
                            (_now(), item["run_id"], item["version"]))
@@ -208,7 +209,7 @@ class LifecycleRefresher:
 
     def record_poll_result(self, retry_count: int, delay: float, error: str) -> None:
         now = datetime.now(timezone.utc)
-        with self._connect() as db:
+        with self.write_scope("lifecycle_result"), self._connect() as db:
             db.execute('INSERT INTO silver_lifecycle_poll_state_v1 VALUES (1,?,?,?,?,?) '
                 'ON CONFLICT(singleton) DO UPDATE SET retry_count=excluded.retry_count,'
                 'last_attempt_at=excluded.last_attempt_at,'
@@ -230,7 +231,7 @@ class LifecycleRefresher:
         """Durably publish missed-poll freshness changes once, retaining authority values."""
         now = datetime.now(timezone.utc)
         changed = 0
-        with self._connect() as db:
+        with self.write_scope("lifecycle_stale"), self._connect() as db:
             db.execute('BEGIN IMMEDIATE')
             for row in db.execute('SELECT run_id,snapshot_json,last_polled_at FROM silver_known_runs_v1').fetchall():
                 if not row['snapshot_json'] or not row['last_polled_at']:

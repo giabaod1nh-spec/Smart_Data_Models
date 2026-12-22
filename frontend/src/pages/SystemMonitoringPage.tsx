@@ -13,28 +13,28 @@ export function SystemMonitoringPage() {
   const query = useQuery({ queryKey: ['system', 'health', 'details-page'], queryFn: getSystemHealth, refetchInterval: 15_000, retry: 1 })
   const health = query.data as Record<string, unknown> | undefined
   const components = [
-    { name: 'Spring API', key: 'server', purpose: 'Authenticated dashboard API boundary' },
-    { name: 'FIWARE Orion-LD', key: 'orion', purpose: 'Current traffic context and entity projection' },
-    { name: 'Context provider', key: 'contextProvider', purpose: 'Context-source dependency reported by Spring' },
-    { name: 'Control API / TraCI', key: 'controlApi', purpose: 'SUMO runtime and reverse-control path' },
+    { name: 'API Spring', key: 'server', purpose: 'Xác thực và xử lý yêu cầu từ bảng điều khiển' },
+    { name: 'FIWARE Orion-LD', key: 'orion', purpose: 'Cập nhật dữ liệu giao thông hiện tại của các giao lộ' },
+    { name: 'Dịch vụ cung cấp ngữ cảnh', key: 'contextProvider', purpose: 'Cung cấp dữ liệu ngữ cảnh cho hệ thống' },
+    { name: 'API điều khiển / TraCI', key: 'controlApi', purpose: 'Kết nối và gửi lệnh điều khiển đến SUMO' },
   ]
   const upCount = components.filter((component) => String(health?.[component.key]).toUpperCase() === 'UP').length
 
   return <div className="ops-page">
-    <PageHeader title="System monitoring" description="Infrastructure and data-path health is isolated here so it cannot be confused with congestion or traffic performance." actions={<button className="secondary-action" onClick={() => void query.refetch()} disabled={query.isFetching}><RefreshCw size={15} />{query.isFetching ? 'Refreshing…' : 'Refresh health'}</button>} />
-    {query.isLoading ? <DataNotice state="loading" title="Checking system health" description="Spring is probing its configured dependencies." /> : query.isError ? <DataNotice state="error" title="Spring API is unreachable" description="The dashboard cannot retrieve system health. Check the server process and the Vite proxy." action={<button className="secondary-action" onClick={() => void query.refetch()}>Retry</button>} /> : (
+    <PageHeader title="Giám sát hệ thống" description="Theo dõi kết nối đến các dịch vụ cung cấp dữ liệu giao thông và điều khiển mô phỏng." actions={<button className="secondary-action" onClick={() => void query.refetch()} disabled={query.isFetching}><RefreshCw size={15} />{query.isFetching ? 'Đang cập nhật…' : 'Cập nhật trạng thái'}</button>} />
+    {query.isLoading ? <DataNotice state="loading" title="Đang kiểm tra hệ thống" description="Spring đang kiểm tra kết nối đến từng dịch vụ." /> : query.isError ? <DataNotice state="error" title="Không thể kết nối đến API Spring" description="Không tải được trạng thái hệ thống. Hãy kiểm tra máy chủ Spring và cấu hình proxy của Vite." action={<button className="secondary-action" onClick={() => void query.refetch()}>Thử lại</button>} /> : (
       <>
-        <div className="system-summary"><ServerCog size={22} /><div><strong>{upCount} of {components.length} reported components are up</strong><span>Last checked {new Date(query.dataUpdatedAt).toLocaleTimeString('vi-VN')}</span></div><StatusPill tone={upCount === components.length ? 'healthy' : upCount === 0 ? 'critical' : 'warning'}>{upCount === components.length ? 'Operational' : upCount === 0 ? 'Offline' : 'Degraded'}</StatusPill></div>
+        <div className="system-summary"><ServerCog size={22} /><div><strong>{upCount}/{components.length} dịch vụ đang hoạt động</strong><span>Kiểm tra lần cuối lúc {new Date(query.dataUpdatedAt).toLocaleTimeString('vi-VN')}</span></div><StatusPill tone={upCount === components.length ? 'healthy' : upCount === 0 ? 'critical' : 'warning'}>{upCount === components.length ? 'Hoạt động bình thường' : upCount === 0 ? 'Mất kết nối' : 'Gián đoạn một phần'}</StatusPill></div>
         <Panel>
-          <PanelHeader title="Component health" description="Direct Spring health results; traffic KPIs are intentionally absent" />
+          <PanelHeader title="Trạng thái dịch vụ" description="Kết quả kiểm tra kết nối do Spring cung cấp" />
           <div className="component-grid">{components.map((component) => {
             const value = health?.[component.key]
-            return <div className="component-health" key={component.key}><div><strong>{component.name}</strong><p>{component.purpose}</p></div><StatusPill tone={healthTone(value)}>{String(value ?? 'Unknown')}</StatusPill></div>
+            return <div className="component-health" key={component.key}><div><strong>{component.name}</strong><p>{component.purpose}</p></div><StatusPill tone={healthTone(value)}>{String(value).toUpperCase() === 'UP' ? 'Đang hoạt động' : String(value).toUpperCase() === 'DOWN' ? 'Mất kết nối' : 'Chưa xác định'}</StatusPill></div>
           })}</div>
         </Panel>
         <div className="system-grid">
-          <Panel><PanelHeader title="Not exposed by this endpoint" description="Avoids false-green infrastructure claims" /><div className="evidence-list"><div><span>Kafka broker and topic</span><strong>Not reported</strong><small>No broker status, message rate or consumer lag is returned by /api/system/health.</small></div><div><span>Projector offset / lag</span><strong>Not reported</strong><small>Realtime metadata exposes freshness and projector state per intersection, not infrastructure lag.</small></div><div><span>Gold analytics services</span><strong>Feature-dependent</strong><small>Analytics errors are displayed on the pages that query those contracts.</small></div></div></Panel>
-          <Panel><PanelHeader title="Diagnostic boundary" description="How to interpret this page" /><div className="evidence-list"><div><span>Traffic congestion</span><strong>Operations / Intersections</strong><small>Never inferred from component health.</small></div><div><span>Simulation runtime</span><strong>Control API status</strong><small>A healthy Spring server does not prove SUMO is running.</small></div><div><span>Data freshness</span><strong>Realtime metadata</strong><small>Freshness qualifies traffic observations and appears next to those observations.</small></div></div></Panel>
+          <Panel><PanelHeader title="Thông tin ngoài phạm vi kiểm tra" description="Các mục này chưa được tính vào trạng thái chung ở trên" /><div className="evidence-list"><div><span>Máy chủ và chủ đề Kafka</span><strong>Chưa có thông tin</strong><small>API /api/system/health chưa cung cấp trạng thái máy chủ Kafka, tốc độ nhận bản tin hay số bản tin tồn đọng.</small></div><div><span>Tiến độ và độ trễ của bộ cập nhật dữ liệu</span><strong>Chưa có thông tin</strong><small>Dữ liệu thời gian thực chỉ cho biết độ mới của dữ liệu và trạng thái cập nhật tại từng giao lộ.</small></div><div><span>Dịch vụ phân tích Gold</span><strong>Tùy tính năng</strong><small>Lỗi phân tích được hiển thị tại màn hình sử dụng dữ liệu Gold.</small></div></div></Panel>
+          <Panel><PanelHeader title="Hướng dẫn đọc trạng thái" description="Nơi kiểm tra từng loại thông tin" /><div className="evidence-list"><div><span>Ùn tắc giao thông</span><strong>Vận hành / Giao lộ</strong><small>Xem mật độ, vận tốc và hàng chờ tại từng giao lộ để đánh giá ùn tắc.</small></div><div><span>Trạng thái mô phỏng</span><strong>Trạng thái API điều khiển</strong><small>Máy chủ Spring có thể hoạt động ngay cả khi SUMO đã dừng.</small></div><div><span>Độ mới của dữ liệu</span><strong>Dữ liệu thời gian thực</strong><small>Thông tin về độ mới hiển thị cạnh số liệu giao thông tương ứng.</small></div></div></Panel>
         </div>
       </>
     )}

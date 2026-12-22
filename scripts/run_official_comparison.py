@@ -24,12 +24,8 @@ def checkpoint_hashes(folder):
     hashes = {
         f"agent_{node}.{suffix}": hashlib.sha256((folder / f"agent_{node}.{suffix}").read_bytes()).hexdigest()
         for node in ("A", "B", "C", "D", "M")
-        for suffix in ("pt", "meta.json")
+        for suffix in ("npz", "meta.json")
     }
-    for suffix in ("pt", "meta.json"):
-        global_path = folder / f"global_q_net.{suffix}"
-        if global_path.is_file():
-            hashes[f"global_q_net.{suffix}"] = hashlib.sha256(global_path.read_bytes()).hexdigest()
     return hashes
 
 
@@ -137,9 +133,8 @@ def main(argv=None):
     if args.results_only and not args.resume:
         parser.error('--results-only requires --resume with the saved pair directory')
     models = args.models.expanduser().resolve()
-    from AI_Control_Traffic_Light.config.settings import load_rl_config
-    from AI_Control_Traffic_Light.agents.agent_manager import AgentManager
-    AgentManager(load_rl_config(), trainable=False).load_models(models, strict=True)
+    from AI_Control_Traffic_Light.runtime.npz.policy import load_policies
+    load_policies(models)
     frozen_models = checkpoint_hashes(models)
     import configuration.config as cfg
     if cfg.SIM_END_SEC != 420:

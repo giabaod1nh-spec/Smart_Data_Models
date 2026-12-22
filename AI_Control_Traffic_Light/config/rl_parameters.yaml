@@ -1,53 +1,49 @@
-# FedDQN v3 (PyTorch): Masked Double DQN + Soft FedAvg
+# Cooperative Multi-Agent DQN hyperparameters
 num_agents: 5
-agent_nodes: [A, B, C, D, M]
-observation_version: fed-dqn-v3-density-speed-torch
-training_mode: federated
-use_neighbor_messages: false
+agent_nodes: ["A", "B", "C", "D", "M"]
 
-# DQN core
-gamma: 0.9
+# DQN
+gamma: 0.95
 epsilon_start: 1.0
 epsilon_min: 0.05
-epsilon_decay_steps: 10000
-learning_rate: 0.0005
+epsilon_decay: 0.995
+learning_rate: 0.001
 batch_size: 64
-memory_size: 15000
-target_tau: 0.005
-grad_clip_norm: 1.0
-hidden_layers: [64, 64]
-device: auto
+memory_size: 50000
+target_update_frequency: 10
 
-# Federated Learning (Soft FedAvg)
-fed_sync_episodes: 5
-fed_alpha: 0.1
-fed_weight_mode: uniform
-fed_min_weight: 0.05
-fed_target_sync: hard
-fed_reset_optimizer: false
-fed_finetune_episodes: 0
-
-# Traffic signal & environment
+# Decision cadence (simulation seconds between agent actions)
 decision_interval_sec: 5.0
-min_green_sec: 10.0
-max_green_sec: 60.0
+
+# Reward mixing
 local_reward_weight: 0.5
 global_reward_weight: 0.5
-local_w_queue: 1.0
-global_w_queue: 1.0
-switch_penalty: 0.02
-spillback_weight: 0.1
+
+# Local reward coefficients
+w_queue: 0.1
+w_waiting: 0.15
+w_halted: 0.05
+w_throughput: 0.2
+
+# Global reward coefficients
+W_queue: 0.05
+W_waiting: 0.08
+W_throughput: 0.15
+spillback_fixed_penalty: 5.0
 spillback_occ_threshold: 0.7
-num_episodes: 100
-episode_seconds: 420.0
-warmup_seconds: 120.0
-sumo_step_length: 0.1
+
+# Training
+num_episodes: 500
 seed: 42
+training_mode: cooperative  # fixed | independent | cooperative
+
+# State normalization caps
 max_queue_veh: 50.0
 max_waiting: 30.0
-max_density_pcu_per_km: 200.0
-max_speed_kmh: 50.0
-action_size: 2
-max_neighbors: 4
-local_state_dim: 21
-neighbor_block_dim: 14
+
+# Network architecture
+hidden_layers: [128, 64, 32]
+action_size: 4
+max_neighbors: 2
+local_state_dim: 17
+neighbor_block_dim: 12

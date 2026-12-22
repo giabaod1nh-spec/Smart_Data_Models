@@ -5,6 +5,9 @@ import sqlite3
 import json
 import hashlib
 import threading
+import logging
+import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import Enum
@@ -145,6 +148,25 @@ class SilverCheckpointStore:
             self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
         self._conn: Optional[sqlite3.Connection] = None
+
+    @contextmanager
+    def write_scope(self, operation: str):
+        """Serialize lifecycle writes with journal transactions on this checkpoint."""
+        start = time.monotonic()
+        with self._lock:
+            acquired = time.monotonic()
+            try:
+                yield
+            except sqlite3.OperationalError as exc:
+                if (getattr(exc, "sqlite_errorcode", 0) & 255) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                    logging.warning("Silver SQLite busy: %s path=%s", operation, self.db_path, exc_info=True)
+                    raise CheckpointBusyError(f"{operation}: {exc}") from exc
+                raise
+            finally:
+                end = time.monotonic()
+        if end - start >= 0.25:
+            logging.warning("Silver SQLite %s wait_ms=%.1f held_ms=%.1f", operation,
+                            (acquired - start) * 1000, (end - acquired) * 1000)
 
     def open(self) -> None:
         with self._lock:
@@ -397,7 +419,7 @@ class SilverCheckpointStore:
                      and "simulation_time_seconds" in row), None)
         if fact is None:
             raise ValueError("V1 bundle needs event coordinates")
-        with self._lock:
+        with self.write_scope("journal_batch"):
             db = self.conn
             db.execute("BEGIN IMMEDIATE")
             try:
@@ -432,7 +454,7 @@ class SilverCheckpointStore:
 
     def publish_v1_valid(self, namespace: str, event_id: str, revision: int,
                          change_sequence: int) -> None:
-        with self._lock:
+        with self.write_scope("journal_batch"):
             db = self.conn
             db.execute("BEGIN IMMEDIATE")
             try:
@@ -456,7 +478,7 @@ class SilverCheckpointStore:
     def finalize_v1_event(self, namespace: str, event_id: str, revision: int,
                           sequence: int, expected_generation: int) -> int:
         """Atomically publish reconciled validity and CAS its source cursor."""
-        with self._lock:
+        with self.write_scope("finalize_event"):
             db = self.conn
             db.execute('BEGIN IMMEDIATE')
             try:
@@ -487,6 +509,10 @@ class SilverCheckpointStore:
 
     def freeze_v1_obligation(self, namespace: str, kind: str, sequence: int,
                              event_id: str, target: str, row: dict) -> str:
+        return self._freeze_prepared(namespace, kind, sequence, event_id, target, self._prepare_row(target, row))
+
+    @staticmethod
+    def _prepare_row(target, row):
         encoded = json.dumps(row, sort_keys=True, separators=(",", ":"), allow_nan=False)
         digest = hashlib.sha256(encoded.encode()).hexdigest()
         key_fields = ("simulation_run_id", "topology_digest", "event_id", "intersection_id",
@@ -496,6 +522,10 @@ class SilverCheckpointStore:
         if target in ANALYTICS_TABLES:
             key_fields += ("family", "record_id")
         row_key = json.dumps([row.get(key) for key in key_fields], separators=(",", ":"))
+        return encoded, digest, row_key
+
+    def _freeze_prepared(self, namespace, kind, sequence, event_id, target, prepared):
+        encoded, digest, row_key = prepared
         with self._lock:
             existing = self.conn.execute("SELECT expected_hash FROM silver_v1_obligation "
                 "WHERE namespace=? AND source_kind=? AND source_sequence=? AND target_table=? AND row_key=?",
@@ -511,19 +541,24 @@ class SilverCheckpointStore:
         return digest
 
     def reconcile_v1_obligation(self, namespace: str, kind: str, sequence: int,
-                                target: str, expected_hash: str) -> None:
+                                target: str, expected_hash: str, row_key: str | None = None) -> None:
         """Acknowledge only the exact frozen row that was read back from CH."""
+        # Use the full primary key when available, retaining the hash check.
+        suffix = " AND row_key=?" if row_key is not None else ""
+        identity = (namespace, kind, sequence, target, expected_hash)
+        if row_key is not None:
+            identity += (row_key,)
         with self._lock:
             row = self.conn.execute("SELECT expected_hash,status FROM silver_v1_obligation "
-                "WHERE namespace=? AND source_kind=? AND source_sequence=? AND target_table=? AND expected_hash=?",
-                (namespace, kind, sequence, target, expected_hash)).fetchone()
+                "WHERE namespace=? AND source_kind=? AND source_sequence=? AND target_table=? AND expected_hash=?" + suffix,
+                identity).fetchone()
             if row is None:
                 raise CheckpointError("V1 obligation identity/content mismatch")
             if row[1] != "RECONCILED":
                 self.conn.execute("UPDATE silver_v1_obligation SET status='RECONCILED',"
                     "attempts=attempts+1,last_error=NULL,updated_at=? WHERE namespace=? "
-                    "AND source_kind=? AND source_sequence=? AND target_table=? AND expected_hash=?",
-                    (_utc_now(), namespace, kind, sequence, target, expected_hash))
+                    "AND source_kind=? AND source_sequence=? AND target_table=? AND expected_hash=?" + suffix,
+                    (_utc_now(), *identity))
 
     def reconcile_v1_obligations(self, obligations: list[dict]) -> None:
         """Commit only CH-verified acknowledgements in one bounded transaction."""
@@ -531,12 +566,13 @@ class SilverCheckpointStore:
             raise ValueError('bounded acknowledgement batch required')
         if not obligations:
             return
-        with self._lock:
+        with self.write_scope("ack_obligations"):
             self.conn.execute('BEGIN IMMEDIATE')
             try:
                 for obligation in obligations:
                     self.reconcile_v1_obligation(obligation['namespace'], obligation['source_kind'],
-                        obligation['source_sequence'], obligation['target_table'], obligation['expected_hash'])
+                        obligation['source_sequence'], obligation['target_table'], obligation['expected_hash'],
+                        obligation.get('row_key'))
                 self.conn.execute('COMMIT')
             except BaseException:
                 self.conn.execute('ROLLBACK')
@@ -568,7 +604,8 @@ class SilverCheckpointStore:
 
     def freeze_v1_analytics(self, namespace, sequence, event_id, rows):
         """Add analytics to the same obligation journal, including bounded backfill."""
-        with self._lock:
+        prepared = [(target, self._prepare_row(target, row)) for target, row in rows]
+        with self.write_scope("freeze_analytics"):
             db = self.conn
             db.execute("BEGIN IMMEDIATE")
             try:
@@ -576,8 +613,8 @@ class SilverCheckpointStore:
                     "AND source_kind='changes' AND source_sequence=? AND target_table='silver_analytics_source_v1'",
                     (namespace, sequence)).fetchone()
                 if not exists:
-                    for target, row in rows:
-                        self.freeze_v1_obligation(namespace, "changes", sequence, event_id, target, row)
+                    for target, values in prepared:
+                        self._freeze_prepared(namespace, "changes", sequence, event_id, target, values)
                 db.execute("COMMIT")
             except Exception:
                 db.execute("ROLLBACK")
@@ -595,7 +632,7 @@ class SilverCheckpointStore:
                              sort_keys=True, separators=(",", ":"))
         digest = hashlib.sha256(payload.encode()).hexdigest()
         column = "change_cursor" if kind == "changes" else "invalidation_cursor"
-        with self._lock:
+        with self.write_scope("journal_batch"):
             db = self.conn
             db.execute("BEGIN IMMEDIATE")
             try:
@@ -633,7 +670,7 @@ class SilverCheckpointStore:
         digest = hashlib.sha256(encoded.encode()).hexdigest()
         row_key = json.dumps([invalidation_row.get("invalidation_id")], separators=(",", ":"))
         now = _utc_now()
-        with self._lock:
+        with self.write_scope("journal_batch"):
             db = self.conn
             db.execute("BEGIN IMMEDIATE")
             try:
@@ -674,7 +711,7 @@ class SilverCheckpointStore:
         if kind not in {"changes", "invalidations"}:
             raise ValueError("invalid journal kind")
         column = "change_cursor" if kind == "changes" else "invalidation_cursor"
-        with self._lock:
+        with self.write_scope("journal_batch"):
             db = self.conn
             db.execute("BEGIN IMMEDIATE")
             try:

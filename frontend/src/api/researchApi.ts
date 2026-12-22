@@ -31,9 +31,7 @@ export async function researchDataset(run: string, dataset: Dataset, filters: Re
 export function useResearchDataset(run: string, dataset: Dataset, filters: ResearchFilters, enabled = true) {
   return useQuery({ queryKey: ['research', run, dataset, filters], queryFn: () => researchDataset(run, dataset, filters), enabled: Boolean(run) && enabled, staleTime: 15000, refetchInterval: 15000, retry: 1 })
 }
-export function useResearchComparison(fixed: string, adaptive: string) {
-  return useQuery({ queryKey: ['research-comparison', fixed, adaptive], queryFn: async () => {
-    const response = await httpClient.get<ApiResponse<ResearchComparison>>('/api/analytics/compare', { params: { fixedRunId: fixed, adaptiveRunId: adaptive } })
-    return response.data.data
-  }, enabled: Boolean(fixed && adaptive), staleTime: 15000, refetchInterval: 15000, retry: 1 })
+export async function researchComparison(fixed: string, adaptive: string): Promise<ResearchComparison> {
+  const response = await httpClient.get<ApiResponse<ResearchComparison>>('/api/analytics/compare', { params: { fixedRunId: fixed, adaptiveRunId: adaptive } })
+  return response.data.data
 }

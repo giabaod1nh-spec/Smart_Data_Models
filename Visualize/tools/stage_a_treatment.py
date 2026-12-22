@@ -31,13 +31,13 @@ def validate_offered_demand(path):
 
 
 def adaptive_spec(models, participants):
-    from AI_Control_Traffic_Light.config.settings import load_rl_config
+    from AI_Control_Traffic_Light.runtime.npz.settings import RLConfig
 
-    config = load_rl_config()
+    config = RLConfig()
     interval = round(config.decision_interval_sec * 1_000_000)
     if set(config.agent_nodes) != set(participants) or interval < 10_000 or interval % 10_000:
         raise ValueError("Existing Adaptive configuration differs from the experiment participants")
-    files = {node: models / f"agent_{node}.keras" for node in participants}
+    files = {f"{node}.{ext}": models / f"agent_{node}.{ext}" for node in participants for ext in ("npz", "meta.json")}
     missing = [node for node, path in files.items() if not path.is_file()]
     if missing:
         raise ValueError("Missing qualified Adaptive model checkpoints for " + ", ".join(missing))

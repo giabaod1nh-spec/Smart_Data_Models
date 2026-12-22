@@ -2,76 +2,77 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, Optional
 
-from AI_Control_Traffic_Light.agents.agent_manager import AgentManager
-from AI_Control_Traffic_Light.config.settings import RLConfig, load_rl_config
-from AI_Control_Traffic_Light.environment.action_executor import ActionExecutor
+from .npz.manager import AgentManager
+from .npz.settings import RLConfig
 
 log = logging.getLogger(__name__)
-
-_controller: Optional["MultiAgentController"] = None
+_controller = None
 
 
 class MultiAgentController:
-    """Lazy-loaded singleton for SumoBackend ADAPTIVE mode."""
-
-    def __init__(self, config: Optional[RLConfig] = None) -> None:
-        self.config = config or load_rl_config()
-        self.manager = AgentManager(
-            self.config,
-            cooperative=self.config.use_neighbor_messages,
-            trainable=False,
-            federated=self.config.training_mode == "federated",
-            centralized=self.config.training_mode == "centralized",
-        )
-        self.action_exec = ActionExecutor(self.config)
-        self._last_decision_t = -1e9
-        self._enabled = False
-        self._models_loaded = False
-
-    def enable(self, backend) -> None:
-        if not self._models_loaded:
-            self.manager.load_models()
-            self._models_loaded = True
-        self.manager.reset_episode()
-        self.action_exec.enter_adaptive_mode(backend.signals, backend._traci)
-        self._enabled = True
-        self._last_decision_t = backend.simulation_time_sec
-        log.info("MultiAgentController ADAPTIVE enabled")
-
-    def disable(self, backend) -> None:
-        self.action_exec.exit_adaptive_mode(backend.signals, backend._traci)
-        self._enabled = False
-        log.info("MultiAgentController ADAPTIVE disabled")
+    def __init__(self, config=None):
+        self.config = config or RLConfig()
+        self.manager = AgentManager(self.config)
+        self._backend = None
 
     @property
-    def enabled(self) -> bool:
-        return self._enabled
+    def action_exec(self):
+        return self.manager.action_exec
 
-    def maybe_tick(self, backend) -> None:
-        if not self._enabled or backend is None:
-            return
-        dt = backend.simulation_time_sec - self._last_decision_t
-        if dt < self.config.decision_interval_sec:
-            return
+    @property
+    def enabled(self):
+        return self._backend is not None
+
+    def enable(self, backend):
+        # Stage the complete policy set before touching any signals.
+        candidate = AgentManager(self.config)
+        candidate.load_models()
+        if set(backend.signals) != set(candidate.node_ids):
+            raise ValueError("ADAPTIVE requires signals A, B, C, D and M")
+        prior = [(s, s.manual_mode, s.preemption_enabled, s.preemption_active)
+                 for s in backend.signals.values()]
+        try:
+            candidate.action_exec.enter_adaptive_mode(backend.signals, backend._traci)
+        except Exception:
+            for signal, manual, enabled, active in prior:
+                if signal.manual_mode != manual:
+                    signal.set_manual_mode(backend._traci, manual)
+                signal.preemption_enabled = enabled
+                signal.preemption_active = active
+            raise
+        self.manager = candidate
+        self._backend = backend
         self._last_decision_t = backend.simulation_time_sec
+
+    def disable(self, backend):
+        self._backend = None
+        self.action_exec.exit_adaptive_mode(backend.signals, backend._traci)
+
+    def maybe_tick(self, backend):
+        if backend is None or backend is not self._backend:
+            return
+        now = backend.simulation_time_sec
+        if now - self._last_decision_t + 1e-8 < self.config.decision_interval_sec:
+            return
+        self._last_decision_t = now
         try:
             self.manager.decision_step(backend, train=False, greedy=True)
-        except Exception as e:
-            log.warning("RL decision tick failed: %s", e)
+        except Exception:
+            log.exception("DQN decision failed, reverting to FIXED")
+            backend.set_control_mode("FIXED")
 
-    def get_agent_status(self) -> List[dict]:
+    def get_agent_status(self):
         return self.manager.get_agent_status()
 
-    def get_decision_history(self) -> List[dict]:
+    def get_decision_history(self):
         return self.manager.get_decision_history()
 
-    def get_global_metrics(self) -> dict:
+    def get_global_metrics(self):
         return self.manager.get_global_metrics()
 
 
-def get_multi_agent_controller() -> MultiAgentController:
+def get_multi_agent_controller():
     global _controller
     if _controller is None:
         _controller = MultiAgentController()

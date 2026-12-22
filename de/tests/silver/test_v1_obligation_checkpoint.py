@@ -4,6 +4,52 @@ import sqlite3
 from de.silver.checkpoint_store import CheckpointError, SilverCheckpointStore
 
 
+def test_lifecycle_waits_for_journal_before_opening_writer(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from de.silver.lifecycle_refresher import LifecycleRefresher
+
+    store = SilverCheckpointStore(tmp_path / "shared.sqlite3")
+    store.open()
+    started = Event()
+
+    def guard(operation):
+        if operation == "lifecycle_result":
+            started.set()
+        return store.write_scope(operation)
+
+    try:
+        lifecycle = LifecycleRefresher(store.db_path, None, write_scope=guard)
+        with ThreadPoolExecutor(1) as pool:
+            with store.write_scope("journal"):
+                store.conn.execute("BEGIN IMMEDIATE")
+                pending = pool.submit(lifecycle.record_poll_result, 0, 5, "")
+                assert started.wait(2)
+                assert not pending.done()
+                store.conn.execute("COMMIT")
+            pending.result(timeout=3)
+        assert lifecycle.poll_state()["retry_count"] == 0
+    finally:
+        store.close()
+
+
+def test_ack_checks_row_key_and_rolls_back_entire_batch(tmp_path):
+    store = SilverCheckpointStore(tmp_path / "ack.sqlite3")
+    store.open()
+    try:
+        for item in ("a", "b"):
+            store.freeze_v1_obligation("live", "changes", 1, "e", "fact", {"intersection_id": item})
+        rows = store.pending_v1_obligations("live")
+        with pytest.raises(CheckpointError):
+            store.reconcile_v1_obligations([rows[0], dict(rows[1], row_key=rows[0]["row_key"])])
+        assert len(store.pending_v1_obligations("live")) == 2
+        store.reconcile_v1_obligations(rows)
+        store.reconcile_v1_obligations(rows)
+        assert not store.pending_v1_obligations("live")
+    finally:
+        store.close()
+
+
 def test_backlog_index_excludes_reconciled_history_and_retains_faults(tmp_path):
     store = SilverCheckpointStore(tmp_path / 'backlog.sqlite3')
     store.open()

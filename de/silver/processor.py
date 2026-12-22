@@ -127,7 +127,8 @@ class SilverProcessor:
             self.archive_resolver.verify_registry()
             self.lifecycle = LifecycleRefresher(Path(self.settings.checkpoint_path),
                                                 self.archive_resolver,
-                                                interval_seconds=self.settings.v1_lifecycle_interval_sec)
+                                                interval_seconds=self.settings.v1_lifecycle_interval_sec,
+                                                write_scope=self.checkpoint.write_scope)
         except Exception:
             self._schema_ok = False
             raise
@@ -255,11 +256,15 @@ class SilverProcessor:
     def _run_lifecycle(self) -> None:
         """Poll independently of event batches with an independent CH connection."""
         repo = SilverClickHouseRepository(self.settings)
-        prior = self.lifecycle.poll_state()
-        failures = prior['retry_count'] if prior else 0
+        failures = 0
+        initialized = False
         try:
             while not self._stop.is_set():
                 try:
+                    if not initialized:
+                        prior = self.lifecycle.poll_state()
+                        failures = prior['retry_count'] if prior else 0
+                        initialized = True
                     self.lifecycle.mark_stale(self.settings.v1_lifecycle_interval_sec *
                                               self.settings.v1_lifecycle_stale_intervals)
                     self.lifecycle.poll()
@@ -288,7 +293,8 @@ class SilverProcessor:
                 delay = min(30.0, 2 ** (failures - 1)) if failures else self.lifecycle.interval_seconds
                 try:
                     self.lifecycle.record_poll_result(failures, delay, self._lifecycle_error)
-                except sqlite3.Error:
+                except (sqlite3.Error, CheckpointBusyError) as exc:
+                    self._lifecycle_error = str(exc)
                     self._lifecycle_ok = False
                 self._publish_snapshot()
                 self._stop.wait(delay)
